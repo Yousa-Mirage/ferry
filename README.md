@@ -79,7 +79,7 @@ pak::pak("Yousa-Mirage/ferry")
 ```
 
 This compiles the Rust code, so it needs the [Rust
-toolchain](https://rustup.rs) (1.95 or later).
+toolchain](https://rustup.rs) (1.88 or later).
 
 ## Usage
 

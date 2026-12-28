@@ -21,7 +21,7 @@ BugReports: https://github.com/Yousa-Mirage/ferry/issues
 Config/roxygen2/version: 8.1.2
 Encoding: UTF-8
 Roxygen: list(markdown = TRUE)
-SystemRequirements: Cargo (Rust's package manager), rustc (>= 1.95)
+SystemRequirements: Cargo (Rust's package manager), rustc (>= 1.88)
 Imports:
     cli,
     hms,

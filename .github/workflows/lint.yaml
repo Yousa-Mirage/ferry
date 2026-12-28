@@ -72,3 +72,24 @@ jobs:
 
       - name: Unit tests
         run: cargo test --manifest-path src/rust/Cargo.toml --workspace
+
+  minimum-rust:
+    name: Minimum Rust version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Read the version from Cargo.toml
+        id: rust
+        run: sed -n 's/^rust-version = "\(.*\)"$/version=\1/p' src/rust/Cargo.toml >> "$GITHUB_OUTPUT"
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ steps.rust.outputs.version }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src/rust
+
+      - name: Check
+        run: cargo check --manifest-path src/rust/Cargo.toml --workspace --locked
