@@ -20,7 +20,7 @@
 #'   * `format`: the file format, as for the `format` argument.
 #'   * `n_rows`: the number of rows [read_readstat()] returns (for SAS, rows
 #'     marked as deleted aren't counted), or `NA` if the file doesn't record it
-#'     (SAS transport and SPSS portable files). For SPSS files whose header
+#'     (SAS transport v5 and SPSS portable files). For SPSS files whose header
 #'     doesn't record it, the rows are counted, which reads the whole file.
 #'   * `label`: the label of the whole dataset, or `NA`.
 #'   * `encoding`: the character encoding the file's text is read in (for

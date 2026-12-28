@@ -55,7 +55,7 @@ A \code{readstat_metadata} object: a list with
 \item \code{format}: the file format, as for the \code{format} argument.
 \item \code{n_rows}: the number of rows \code{\link[=read_readstat]{read_readstat()}} returns (for SAS, rows
 marked as deleted aren't counted), or \code{NA} if the file doesn't record it
-(SAS transport and SPSS portable files). For SPSS files whose header
+(SAS transport v5 and SPSS portable files). For SPSS files whose header
 doesn't record it, the rows are counted, which reads the whole file.
 \item \code{label}: the label of the whole dataset, or \code{NA}.
 \item \code{encoding}: the character encoding the file's text is read in (for

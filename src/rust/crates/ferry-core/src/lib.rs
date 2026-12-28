@@ -189,7 +189,7 @@ pub fn readstat_batches_from_source(
 /// What a file says about its data.
 #[derive(Debug, Clone)]
 pub struct ReadStatMetadata {
-    /// Rows the data has, if the file records it (`.xpt` and `.por` don't).
+    /// Rows the data has, if the file records it (`.por` and `.xpt` v5 don't).
     pub row_count: Option<u64>,
     /// The dataset's label.
     pub file_label: Option<String>,
@@ -229,7 +229,7 @@ pub fn readstat_metadata(
         ReadStatFormat::SasXpt => {
             let meta = sas::read_xpt_metadata(source.as_ref())?;
             ReadStatMetadata {
-                row_count: None,
+                row_count: meta.row_count.map(|count| count as u64),
                 file_label: non_empty(&meta.file_label),
                 encoding: None,
                 variables: meta.table,
