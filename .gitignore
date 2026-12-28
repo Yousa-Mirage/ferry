@@ -30,3 +30,6 @@ docs
 # Test Files
 tests/testthat/fixtures
 tests/testthat/fixtures.lock
+# What testthat leaves of failed tests
+tests/testthat/_problems
+tests/testthat/testthat-problems.rds
