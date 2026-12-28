@@ -49,10 +49,10 @@
       Error in `read_readstat()`:
       ! `value_labels` must be `TRUE` or `FALSE`, not `NA`.
     Code
-      read_readstat("data.dta", empty_string_as_null = "yes")
+      read_readstat("data.dta", empty_as_na = "yes")
     Condition
       Error in `read_readstat()`:
-      ! `empty_string_as_null` must be `TRUE` or `FALSE`, not a string.
+      ! `empty_as_na` must be `TRUE` or `FALSE`, not a string.
     Code
       read_readstat("data.dta", user_na = NA)
     Condition

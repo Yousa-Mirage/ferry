@@ -9,7 +9,7 @@ test_that("every fixture is read like haven reads it", {
   }
 })
 
-test_that("empty_string_as_null = FALSE keeps empty strings like haven", {
+test_that("empty_as_na = FALSE keeps empty strings like haven", {
   files <- c(
     "sas/data_pandas/test1.sas7bdat",
     "spss/sample_missing.sav",
@@ -20,8 +20,8 @@ test_that("empty_string_as_null = FALSE keeps empty strings like haven", {
     path <- fixture(file)
 
     expect_equal(
-      read_ours(path, empty_string_as_null = FALSE),
-      read_haven(path, empty_string_as_null = FALSE)
+      read_ours(path, empty_as_na = FALSE),
+      read_haven(path, empty_as_na = FALSE)
     )
   }
 })

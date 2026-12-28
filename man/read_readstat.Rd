@@ -17,7 +17,7 @@ read_readstat(
   skip = 0,
   n_max = NULL,
   value_labels = TRUE,
-  empty_string_as_null = TRUE,
+  empty_as_na = TRUE,
   user_na = FALSE,
   missing_codes = FALSE,
   catalog_file = NULL,
@@ -54,7 +54,7 @@ rows.}
 \item{value_labels}{If \code{TRUE} (default), labelled values are returned as
 their labels; if \code{FALSE}, the stored codes are kept. See Details.}
 
-\item{empty_string_as_null}{If \code{TRUE} (default), empty strings are read as
+\item{empty_as_na}{If \code{TRUE} (default), empty strings are read as
 \code{NA}; if \code{FALSE}, they are kept as \code{""}. See Details.}
 
 \item{user_na}{\emph{\strong{Only for SPSS files.}} If \code{TRUE}, SPSS user-defined
@@ -147,7 +147,7 @@ values and the labels of their codes (\code{missing_labels} for Stata and SAS,
 
 These formats have no missing value for strings and store an empty string
 instead, so empty strings are read as \code{NA} by default. Set
-\code{empty_string_as_null = FALSE} to keep them as \code{""}, like \pkg{haven} does.
+\code{empty_as_na = FALSE} to keep them as \code{""}, like \pkg{haven} does.
 Strings of spaces are data and are always kept.
 }
 

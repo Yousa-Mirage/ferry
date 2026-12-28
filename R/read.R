@@ -59,7 +59,7 @@
 #'
 #' These formats have no missing value for strings and store an empty string
 #' instead, so empty strings are read as `NA` by default. Set
-#' `empty_string_as_null = FALSE` to keep them as `""`, like \pkg{haven} does.
+#' `empty_as_na = FALSE` to keep them as `""`, like \pkg{haven} does.
 #' Strings of spaces are data and are always kept.
 #'
 #' ## Value labels
@@ -121,7 +121,7 @@
 #'   rows.
 #' @param value_labels If `TRUE` (default), labelled values are returned as
 #'   their labels; if `FALSE`, the stored codes are kept. See Details.
-#' @param empty_string_as_null If `TRUE` (default), empty strings are read as
+#' @param empty_as_na If `TRUE` (default), empty strings are read as
 #'   `NA`; if `FALSE`, they are kept as `""`. See Details.
 #' @param user_na ***Only for SPSS files.*** If `TRUE`, SPSS user-defined
 #'   missing values are kept as values; if `FALSE` (default), they are read as
@@ -164,7 +164,7 @@ read_readstat <- function(
   skip = 0,
   n_max = NULL,
   value_labels = TRUE,
-  empty_string_as_null = TRUE,
+  empty_as_na = TRUE,
   user_na = FALSE,
   missing_codes = FALSE,
   catalog_file = NULL,
@@ -178,7 +178,7 @@ read_readstat <- function(
     skip = skip,
     n_max = n_max,
     value_labels = value_labels,
-    empty_string_as_null = empty_string_as_null,
+    empty_as_na = empty_as_na,
     user_na = user_na,
     missing_codes = missing_codes,
     catalog_file = catalog_file,
@@ -234,7 +234,7 @@ read_impl <- function(
   skip = 0,
   n_max = NULL,
   value_labels = TRUE,
-  empty_string_as_null = TRUE,
+  empty_as_na = TRUE,
   user_na = FALSE,
   missing_codes = FALSE,
   catalog_file = NULL,
@@ -251,7 +251,7 @@ read_impl <- function(
     check_whole_number(n_max, call = call)
   }
   check_bool(value_labels, call = call)
-  check_bool(empty_string_as_null, call = call)
+  check_bool(empty_as_na, call = call)
   check_bool(user_na, call = call)
   if (!is.null(threads)) {
     check_whole_number(threads, min = 1, call = call)
@@ -281,7 +281,7 @@ read_impl <- function(
           n_max = n_max,
           threads = threads,
           value_labels = value_labels,
-          empty_string_as_null = empty_string_as_null,
+          empty_as_na = empty_as_na,
           user_na = user_na,
           catalog_file = catalog_file,
           encoding = encoding,

@@ -14,7 +14,7 @@ test_that("arguments are checked before reading, naming the function called", {
       read_readstat("data.dta", n_max = 1.5)
       read_readstat("data.dta", n_max = Inf)
       read_readstat("data.dta", value_labels = NA)
-      read_readstat("data.dta", empty_string_as_null = "yes")
+      read_readstat("data.dta", empty_as_na = "yes")
       read_readstat("data.dta", user_na = NA)
       read_readstat("data.dta", threads = 0)
       read_readstat("data.dta", col_select = 1:2)

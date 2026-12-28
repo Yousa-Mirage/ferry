@@ -62,10 +62,10 @@ test_that("empty rows at the end of a SAS transport v8 file are kept, like haven
     df <- data.frame(x = text)
     haven::write_xpt(df, path, version = 8, name = "blank")
 
-    expect_equal(read_ours(path, empty_string_as_null = FALSE), df)
+    expect_equal(read_ours(path, empty_as_na = FALSE), df)
     expect_equal(
-      read_ours(path, empty_string_as_null = FALSE),
-      read_haven(path, empty_string_as_null = FALSE)
+      read_ours(path, empty_as_na = FALSE),
+      read_haven(path, empty_as_na = FALSE)
     )
   }
 })
@@ -75,10 +75,10 @@ test_that("empty rows at the end of a SAS transport v5 file are kept if too long
   df <- data.frame(x = c(strrep("a", 80), "", ""))
   haven::write_xpt(df, path, version = 5, name = "blank")
 
-  expect_equal(read_ours(path, empty_string_as_null = FALSE), df)
+  expect_equal(read_ours(path, empty_as_na = FALSE), df)
   expect_equal(
-    read_ours(path, empty_string_as_null = FALSE),
-    read_haven(path, empty_string_as_null = FALSE)
+    read_ours(path, empty_as_na = FALSE),
+    read_haven(path, empty_as_na = FALSE)
   )
 })
 

@@ -140,7 +140,7 @@ Where `ferry` and `haven` differ, it is on purpose:
 | SAS `MONNAME` formats | day counts | dates |
 | Stata formats 102 and 103 | error | read |
 | SAS files with no variables | error | empty tibble |
-| Empty strings | `""` | `NA` (`empty_string_as_null = FALSE` keeps `""`) |
+| Empty strings | `""` | `NA` (`empty_as_na = FALSE` keeps `""`) |
 
 ## Benchmark
 

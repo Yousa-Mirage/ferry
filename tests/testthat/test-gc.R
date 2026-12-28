@@ -27,7 +27,7 @@ test_that("data is protected from the garbage collector", {
     n_max = NULL,
     threads = 1,
     value_labels = TRUE,
-    empty_string_as_null = TRUE,
+    empty_as_na = TRUE,
     user_na = FALSE,
     catalog_file = NULL,
     encoding = NULL,

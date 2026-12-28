@@ -6,7 +6,7 @@ test_that("the data of ReadStat's test files is what its tests expect", {
   read <- function(file) {
     columns <- read_ours(
       file$path,
-      empty_string_as_null = FALSE,
+      empty_as_na = FALSE,
       user_na = is_spss_file(file)
     )
     skip <- vapply(file$case$columns, `[[`, logical(1), "skip_values")

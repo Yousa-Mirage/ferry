@@ -111,7 +111,7 @@ haven_reader <- function(path) {
 read_haven <- function(
   path,
   value_labels = FALSE,
-  empty_string_as_null = TRUE,
+  empty_as_na = TRUE,
   user_na = FALSE,
   catalog_file = NULL,
   encoding = NULL
@@ -139,7 +139,7 @@ read_haven <- function(
     haven::zap_label() |>
     haven::zap_meta()
 
-  if (empty_string_as_null) {
+  if (empty_as_na) {
     df[] <- lapply(df, function(col) {
       if (is.character(col)) {
         col[!nzchar(col, keepNA = TRUE) & !is.na(col)] <- NA

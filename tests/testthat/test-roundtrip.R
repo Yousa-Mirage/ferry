@@ -70,7 +70,7 @@ test_that("missing strings are empty when empty strings are kept, as files have 
   expect_roundtrip(
     data.frame(chr = c(NA, "", "a")),
     data.frame(chr = c("", "", "a")),
-    empty_string_as_null = FALSE
+    empty_as_na = FALSE
   )
 })
 
