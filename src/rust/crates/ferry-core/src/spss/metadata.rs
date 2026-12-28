@@ -845,6 +845,11 @@ fn parse_long_string_missing_values(
         pos += 4;
         let mut values = Vec::with_capacity(n_missing);
         for _ in 0..n_missing {
+            // Old versions of PSPP repeat the length, always 8, before each
+            // value; no value starts with these bytes.
+            if len == 8 && read_u32_from(data, pos, header.endian).is_ok_and(|l| l == 8) {
+                pos += 4;
+            }
             if pos + len > data.len() {
                 return Err(Error::ParseError(
                     "invalid long string missing value".to_string(),
@@ -854,7 +859,8 @@ fn parse_long_string_missing_values(
             values.push(s);
             pos += len;
         }
-        if let Some(&idx) = name_to_idx.get(name.as_str()) {
+        let idx = name_to_idx.get(name.as_str()).copied();
+        if let Some(idx) = idx.filter(|&i| table[i].is_string) {
             table[idx].missing_values.clone_from(&values);
             variables[idx].missing_strings = values;
         }
@@ -1017,5 +1023,69 @@ mod open_end_tests {
         assert_eq!(open_end(f64::MAX), f64::INFINITY);
         assert_eq!(open_end(-5.0), -5.0);
         assert_eq!(open_end(1e300), 1e300);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The missing values read from a record 7/22 of variable `V`, whose
+    /// data after its name and their number is `values`.
+    fn long_string_missing_values(n: u8, values: &[&[u8]]) -> Vec<String> {
+        let header = Header {
+            version: 2,
+            endian: Endian::Little,
+            compression: 0,
+            nominal_case_size: 2,
+            row_count: 0,
+            bias: 100.0,
+            file_label: Vec::new(),
+        };
+        let mut buf = vec![0u8; 28];
+        buf[0] = 12;
+        buf[20..].copy_from_slice(b"V       ");
+        let mut table = Vec::new();
+        let mut variables = Vec::new();
+        let plan = read_variable_record(
+            &mut std::io::Cursor::new(buf),
+            &header,
+            encoding_rs::UTF_8,
+            None,
+            &mut variables,
+            &mut table,
+            &mut 0,
+        );
+        variables.push(plan.unwrap().unwrap());
+
+        let data = [b"\x01\0\0\0V", &[n][..], &values.concat()].concat();
+        parse_long_string_missing_values(
+            &data,
+            &header,
+            encoding_rs::UTF_8,
+            &mut variables,
+            &mut table,
+        )
+        .unwrap();
+        assert_eq!(variables[0].missing_strings, table[0].missing_values);
+        table[0].missing_values.clone()
+    }
+
+    #[test]
+    fn missing_values_of_long_strings_have_one_length() {
+        let values: [&[u8]; 3] = [b"\x08\0\0\0", b"MISSING ", b"MISSING2"];
+        assert_eq!(
+            long_string_missing_values(2, &values),
+            ["MISSING", "MISSING2"]
+        );
+    }
+
+    #[test]
+    fn missing_values_of_long_strings_can_repeat_their_length() {
+        let values: [&[u8]; 4] = [b"\x08\0\0\0", b"MISSING ", b"\x08\0\0\0", b"MISSING2"];
+        assert_eq!(
+            long_string_missing_values(2, &values),
+            ["MISSING", "MISSING2"]
+        );
     }
 }
