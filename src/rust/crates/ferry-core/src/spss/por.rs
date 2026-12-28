@@ -335,8 +335,15 @@ impl<R: Read> PorStream<R> {
     // Read a string field: <base30_len>/<n_bytes> (mapped through byte2char).
     fn read_string_field(&mut self) -> Result<String> {
         let len = self.read_integer()? as usize;
+        self.read_text(len)
+    }
+
+    // Read `len` characters of text, without the spaces it is padded with: an
+    // empty string is written as one space.
+    fn read_text(&mut self, len: usize) -> Result<String> {
         let raw = self.read_chars(len)?;
-        Ok(String::from_utf8_lossy(&raw).into_owned())
+        let text = String::from_utf8_lossy(&raw);
+        Ok(text.trim_end_matches(' ').to_string())
     }
 
     // Like read_double but returns None if first char is 'Z' (end-of-data).
@@ -355,8 +362,7 @@ impl<R: Read> PorStream<R> {
             return Ok(None);
         }
         let len = self.read_double_peek(c)? as usize;
-        let raw = self.read_chars(len)?;
-        Ok(Some(String::from_utf8_lossy(&raw).into_owned()))
+        self.read_text(len).map(Some)
     }
 }
 
@@ -795,5 +801,36 @@ fn describe(var: &PorVariable) -> VariableMetadata {
         },
         missing_range: var.missing.ranges.first().copied(),
         ..VariableMetadata::default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A stream of `bytes` whose characters stand for themselves, as in the
+    /// files SPSS writes.
+    fn stream(bytes: &[u8]) -> PorStream<&[u8]> {
+        let mut table = [b'0'; 256];
+        for (byte, &ch) in table.iter_mut().zip(&POR_ASCII_LOOKUP) {
+            if ch != 0 {
+                *byte = ch;
+            }
+        }
+        let mut stream = PorStream::new(bytes);
+        stream.set_char_table(&table);
+        stream
+    }
+
+    #[test]
+    fn text_has_no_padding() {
+        // An empty string is written as a space.
+        let mut stream = stream(b"1/ 5/ ab  Z");
+        assert_eq!(stream.read_string_field().unwrap(), "");
+        assert_eq!(
+            stream.maybe_read_string_field().unwrap().as_deref(),
+            Some(" ab")
+        );
+        assert_eq!(stream.maybe_read_string_field().unwrap(), None);
     }
 }
