@@ -56,9 +56,10 @@ fn read_xmlish_header<R: Read>(reader: &mut R) -> Result<Header> {
 
     let mut release = [0u8; 3];
     read_chunk(reader, b"<release>", &mut release, b"</release>")?;
-    let ds_format = 100 * (release[0] - b'0') as u16
-        + 10 * (release[1] - b'0') as u16
-        + (release[2] - b'0') as u16;
+    let ds_format = std::str::from_utf8(&release)
+        .ok()
+        .and_then(|digits| digits.parse().ok())
+        .ok_or_else(|| Error::UnsupportedFormat("invalid release tag".to_string()))?;
 
     let mut byteorder = [0u8; 3];
     read_chunk(reader, b"<byteorder>", &mut byteorder, b"</byteorder>")?;

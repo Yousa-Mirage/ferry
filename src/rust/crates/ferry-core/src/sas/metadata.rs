@@ -29,6 +29,15 @@ pub fn read_metadata_from_source(
     endian: Endian,
     format: Format,
 ) -> Result<(Metadata, Vec<DataSubheader>, usize, usize)> {
+    // Pages are read whole, so a damaged length must not decide how much memory
+    // that takes.
+    let file_len = source.byte_len()?;
+    if header.page_length as u64 > file_len {
+        return Err(Error::ParseError(format!(
+            "page of {} bytes in a file of {file_len}",
+            header.page_length
+        )));
+    }
     let mut file = BufReader::new(source.open_reader()?);
     file.seek(SeekFrom::Start(header.header_length as u64))?;
     if let Ok(result) = read_metadata_inner(file, header, endian, format, true) {
@@ -871,6 +880,16 @@ impl MetadataBuilder {
         let row_count = total_row_count - deleted_row_count;
         let row_length = self.row_length.ok_or(Error::MissingMetadata)?;
         let column_count = resolved_column_count.ok_or(Error::MissingMetadata)?;
+        let described = self.column_name_entries.len();
+        if column_count > described {
+            return Err(Error::ParseError(format!(
+                "header records {column_count} columns, but the file describes {described}"
+            )));
+        }
+        // Rows of gigabytes can only be damage, and would take that much memory.
+        if i32::try_from(row_length).is_err() {
+            return Err(Error::ParseError(format!("rows of {row_length} bytes")));
+        }
         let mix_page_row_count = self.mix_page_row_count.unwrap_or(total_row_count);
 
         let mut columns = vec![ColumnBuilder::default(); column_count];

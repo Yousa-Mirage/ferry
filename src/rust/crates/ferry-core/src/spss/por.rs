@@ -142,7 +142,7 @@ impl<R: Read> PorStream<R> {
     }
 
     fn read_n_raw(&mut self, n: usize) -> Result<Vec<u8>> {
-        let mut out = Vec::with_capacity(n);
+        let mut out = Vec::with_capacity(crate::source::capacity(n));
         for _ in 0..n {
             out.push(self.read_byte()?);
         }

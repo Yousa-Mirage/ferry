@@ -4,7 +4,7 @@ use crate::output::{
 };
 use crate::parallel::FixedRows;
 use crate::sas::columns::{sas_date_to_days, sas_datetime_to_micros, sas_time_to_nanos, TimeKind};
-use crate::source::ReadSource;
+use crate::source::{read_bytes, ReadSource};
 use crate::text_utils::trim_trailing_pad;
 use crate::variables::VariableMetadata;
 use crate::ScanOptions;
@@ -316,8 +316,7 @@ pub fn read_xpt_metadata(source: &dyn ReadSource) -> ReadResult<XptMetadata> {
     // 9. Variable namestr records (padded to 80-byte boundary)
     let namestr_bytes = var_count * NAMESTR_SIZE;
     let namestr_padded = namestr_bytes.div_ceil(LINE_LEN) * LINE_LEN;
-    let mut namestr_buf = vec![0u8; namestr_padded];
-    r.read_exact(&mut namestr_buf)
+    let namestr_buf = read_bytes(&mut r, namestr_padded)
         .map_err(|e| ReadError::Message(format!("XPT namestr read: {e}")))?;
 
     let mut columns: Vec<XptColumn> = (0..var_count)

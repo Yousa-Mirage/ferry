@@ -40,6 +40,27 @@ pub trait ReadSource: Send + Sync + 'static {
     }
 }
 
+/// The next `n` bytes of `reader`. A length that a file records may be damaged:
+/// this only allocates what the file has bytes for, where a buffer of `n` bytes
+/// could be too large to allocate, which aborts the whole process.
+pub(crate) fn read_bytes(reader: &mut impl Read, n: usize) -> std::io::Result<Vec<u8>> {
+    let mut bytes = Vec::with_capacity(capacity(n));
+    reader.by_ref().take(n as u64).read_to_end(&mut bytes)?;
+    if bytes.len() < n {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::UnexpectedEof,
+            "failed to fill whole buffer",
+        ));
+    }
+    Ok(bytes)
+}
+
+/// The capacity to give a collection that a file says will hold `n` elements,
+/// if that is what it says: see [`read_bytes`].
+pub(crate) fn capacity(n: usize) -> usize {
+    n.min(1 << 16)
+}
+
 /// A source backed by a local file path — opens a fresh [`std::fs::File`]
 /// handle on every call, matching the crate's previous behavior exactly.
 #[derive(Debug, Clone)]
@@ -91,6 +112,15 @@ impl ReadSource for InMemorySource {
 mod tests {
     use super::*;
     use std::io::{Read, SeekFrom};
+
+    #[test]
+    fn read_bytes_reads_as_many_bytes_as_asked() {
+        let mut reader = Cursor::new(vec![7u8; 100_000]);
+        assert_eq!(read_bytes(&mut reader, 0).unwrap(), []);
+        assert_eq!(read_bytes(&mut reader, 99_999).unwrap(), [7; 99_999]);
+        let error = read_bytes(&mut reader, usize::MAX).unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::UnexpectedEof);
+    }
 
     #[test]
     fn in_memory_source_readers_are_independent() {

@@ -6,7 +6,7 @@ use crate::output::{
     RowDecoder, TextDecoder,
 };
 use crate::parallel::FixedRows;
-use crate::source::ReadSource;
+use crate::source::{read_bytes, ReadSource};
 use crate::stata::dates::{
     stata_date_to_days, stata_datetime_to_millis, stata_time_format_kind, StataTimeFormatKind,
 };
@@ -78,7 +78,9 @@ fn check_data_tags(
     }
     if rows.end as u64 == metadata.row_count {
         let data_len = metadata.row_count.saturating_mul(row_len as u64);
-        let end = start.saturating_add(DATA_TAG.len() as u64 + data_len);
+        let end = start
+            .saturating_add(DATA_TAG.len() as u64)
+            .saturating_add(data_len);
         reader.seek(SeekFrom::Start(end))?;
         read_tag(&mut reader, b"</data>")?;
     }
@@ -366,8 +368,7 @@ fn load_strls(
             // Text, or bytes that needn't be text, of which this reads what is
             // before the first NUL, like ReadStat.
             if matches!(data_type, 0x81 | 0x82) {
-                let mut buf = vec![0u8; len];
-                reader.read_exact(&mut buf)?;
+                let buf = read_bytes(reader, len)?;
                 let mut s = String::new();
                 let had_errors = crate::text_utils::decode_field_into(
                     str_bytes(&buf),

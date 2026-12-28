@@ -4,7 +4,7 @@ use std::io::{BufReader, Read, Seek, SeekFrom};
 use crate::sas::constants::MAGIC_NUMBER;
 use crate::sas::encoding;
 use crate::sas::error::{Error, Result};
-use crate::source::ReadSource;
+use crate::source::{read_bytes, ReadSource};
 
 pub const CATALOG_MAGIC_NUMBER: &[u8; 32] = &[
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xc2, 0xea, 0x81, 0x63,
@@ -251,6 +251,8 @@ fn parse_value_labels(
     }
 
     // Pass 1: walk value entries to build value_offsets[label_pos] = byte_offset
+    // No label takes less than a byte: a larger count is a damaged one.
+    let label_count_used = label_count_used.min(payload.len());
     let mut value_offsets = vec![0usize; label_count_used];
     let mut vpos = 0usize;
 
@@ -470,8 +472,7 @@ pub(crate) fn read_catalog(
     // Read any remaining header bytes needed for page info
     let mut full_hdr = hdr;
     if header_size as usize > 288 {
-        full_hdr.resize(header_size as usize, 0);
-        reader.read_exact(&mut full_hdr[288..])?;
+        full_hdr.extend(read_bytes(&mut reader, header_size as usize - 288)?);
     }
 
     let page_size = r4(&full_hdr, 200 + align1, bswap) as i64;
@@ -494,6 +495,12 @@ pub(crate) fn read_catalog(
         block_pointers: Vec::with_capacity(200),
     };
 
+    let file_len = i64::try_from(source.byte_len()?).unwrap_or(i64::MAX);
+    if page_size > file_len {
+        return Err(Error::ParseError(format!(
+            "page of {page_size} bytes in a catalog of {file_len}"
+        )));
+    }
     let mut page_buf = vec![0u8; page_size as usize];
 
     // Pass 1a: index page (CATALOG_FIRST_INDEX_PAGE)

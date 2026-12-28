@@ -1,8 +1,9 @@
 use crate::buffer::Buffer;
 use crate::constants::*;
 use crate::error::{Error, Result};
+use crate::source::read_bytes;
 use crate::types::{Endian, Format, Header, Platform};
-use chrono::{DateTime, TimeZone, Utc};
+use chrono::{DateTime, Utc};
 use std::io::{Read, Seek, SeekFrom};
 
 /// Check the file header, validate magic number, and detect endian/format
@@ -61,8 +62,7 @@ pub fn read_header<R: Read + Seek>(
     // Read header length and extend buffer if needed
     let header_length = buf.get_u32(196 + align1)? as usize;
     if header_length > HEADER_SIZE {
-        let mut extended_bytes = vec![0u8; header_length - HEADER_SIZE];
-        reader.read_exact(&mut extended_bytes)?;
+        let extended_bytes = read_bytes(reader, header_length - HEADER_SIZE)?;
         let mut full_header = buf.data().to_vec();
         full_header.extend(extended_bytes);
         let buf = Buffer::from_vec(full_header, endian);
@@ -148,12 +148,13 @@ fn extract_header_fields(
 /// Convert SAS datetime (seconds since 1960-01-01 00:00:00) to UTC DateTime
 fn sas_date_to_datetime(sas_seconds: f64) -> DateTime<Utc> {
     if sas_seconds.is_nan() || sas_seconds == 0.0 {
-        return Utc.timestamp_opt(0, 0).unwrap();
+        return DateTime::default();
     }
 
     // Convert from SAS epoch (1960-01-01) to Unix epoch (1970-01-01)
-    let unix_seconds = sas_seconds as i64 - (SAS_EPOCH_OFFSET_DAYS as i64 * SECONDS_PER_DAY);
-    Utc.timestamp_opt(unix_seconds, 0).unwrap()
+    let offset = SAS_EPOCH_OFFSET_DAYS as i64 * SECONDS_PER_DAY;
+    let unix_seconds = (sas_seconds as i64).saturating_sub(offset);
+    DateTime::from_timestamp(unix_seconds, 0).unwrap_or_default()
 }
 
 #[cfg(test)]

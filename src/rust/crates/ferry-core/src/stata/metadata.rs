@@ -1,3 +1,4 @@
+use crate::source::read_bytes;
 use crate::stata::encoding;
 use crate::stata::error::{Error, Result};
 use crate::stata::types::{
@@ -120,7 +121,7 @@ pub fn read_metadata<R: Read + Seek>(
             let data_bytes = record_len
                 .checked_mul(metadata.row_count)
                 .ok_or_else(|| Error::ParseError("data size overflow".to_string()))?;
-            metadata.value_labels_offset = Some(data_offset + data_bytes);
+            metadata.value_labels_offset = Some(data_offset.saturating_add(data_bytes));
         }
     }
 
@@ -339,12 +340,11 @@ fn read_typlist<R: Read>(
     nvar: usize,
     layout: &Layout,
 ) -> Result<Vec<u16>> {
-    let mut buf = vec![0u8; nvar * layout.typlist_entry_len];
-    read_chunk(
+    let buf = read_chunk(
         reader,
         layout.file_is_xmlish,
         b"<variable_types>",
-        &mut buf,
+        nvar * layout.typlist_entry_len,
         b"</variable_types>",
     )?;
     let mut typlist = vec![0u16; nvar];
@@ -370,8 +370,7 @@ fn read_string_table<R: Read>(
     end_tag: &[u8],
     encoding: &'static encoding_rs::Encoding,
 ) -> Result<Vec<String>> {
-    let mut buf = vec![0u8; nvar * entry_len];
-    read_chunk(reader, xmlish, start_tag, &mut buf, end_tag)?;
+    let buf = read_chunk(reader, xmlish, start_tag, nvar * entry_len, end_tag)?;
     let mut out = Vec::with_capacity(nvar);
     for i in 0..nvar {
         let start = i * entry_len;
@@ -390,8 +389,7 @@ fn read_sortlist<R: Read>(
 ) -> Result<Vec<u32>> {
     let count = nvar + 1;
     let size = count * entry_len;
-    let mut buf = vec![0u8; size];
-    read_chunk(reader, xmlish, b"<sortlist>", &mut buf, b"</sortlist>")?;
+    let buf = read_chunk(reader, xmlish, b"<sortlist>", size, b"</sortlist>")?;
 
     let mut out = Vec::with_capacity(count);
     let mut cursor = std::io::Cursor::new(&buf);
@@ -462,21 +460,31 @@ fn read_string(bytes: &[u8], encoding: &'static encoding_rs::Encoding) -> String
     encoding::decode_string(&bytes[..len], encoding)
 }
 
+/// The next `n` bytes, or `None` if the file ends before.
+fn read_all<R: Read>(reader: &mut R, n: usize) -> Result<Option<Vec<u8>>> {
+    match read_bytes(reader, n) {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => Ok(None),
+        Err(e) => Err(e.into()),
+    }
+}
+
+/// The `len` bytes between the tags `start` and `end`.
 fn read_chunk<R: Read>(
     reader: &mut R,
     xmlish: bool,
     start: &[u8],
-    dst: &mut [u8],
+    len: usize,
     end: &[u8],
-) -> Result<()> {
+) -> Result<Vec<u8>> {
     if xmlish {
         read_tag(reader, start)?;
     }
-    reader.read_exact(dst)?;
+    let bytes = read_bytes(reader, len)?;
     if xmlish {
         read_tag(reader, end)?;
     }
-    Ok(())
+    Ok(bytes)
 }
 
 fn read_tag<R: Read>(reader: &mut R, tag: &[u8]) -> Result<()> {
@@ -531,28 +539,25 @@ fn read_value_labels<R: Read + Seek>(
     let mut labels = Vec::new();
     loop {
         let len = if layout.value_label_table_len_len == 2 {
-            let mut buf = [0u8; 2];
-            if reader.read(&mut buf)? < 2 {
+            let Some(buf) = read_all(reader, 2)? else {
                 break;
-            }
+            };
             let mut cursor = std::io::Cursor::new(&buf);
             read_u16_endian(&mut cursor, header.endian)? as usize
         } else {
             if layout.file_is_xmlish && read_tag(reader, b"<lbl>").is_err() {
                 break;
             }
-            let mut buf = [0u8; 4];
-            if reader.read(&mut buf)? < 4 {
+            let Some(buf) = read_all(reader, 4)? else {
                 break;
-            }
+            };
             let mut cursor = std::io::Cursor::new(&buf);
             read_u32_endian(&mut cursor, header.endian)? as usize
         };
 
-        let mut labname_buf = vec![0u8; layout.value_label_table_labname_len];
-        if reader.read(&mut labname_buf)? < labname_buf.len() {
+        let Some(labname_buf) = read_all(reader, layout.value_label_table_labname_len)? else {
             break;
-        }
+        };
         let labname = read_string(&labname_buf, metadata.encoding);
 
         reader.seek(SeekFrom::Current(
@@ -561,10 +566,9 @@ fn read_value_labels<R: Read + Seek>(
 
         // Old tables hold `len` 2-byte values, then as many 8-byte labels.
         let old_style = layout.value_label_table_len_len == 2;
-        let mut table = vec![0u8; if old_style { len * 10 } else { len }];
-        if reader.read(&mut table)? < table.len() {
+        let Some(table) = read_all(reader, if old_style { len * 10 } else { len })? else {
             break;
-        }
+        };
 
         if old_style {
             let (values, texts) = table.split_at(len * 2);

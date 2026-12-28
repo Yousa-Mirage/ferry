@@ -60,7 +60,7 @@ fn skipped_leap_days(days: f64) -> i32 {
 /// fraction of a day it may have.
 pub(crate) fn sas_date_to_days(days: f64) -> i32 {
     let days = days.floor();
-    days as i32 + skipped_leap_days(days) - SAS_EPOCH_OFFSET_DAYS
+    (days as i32).saturating_add(skipped_leap_days(days) - SAS_EPOCH_OFFSET_DAYS)
 }
 
 /// SAS datetime (seconds since 1960-01-01) → microseconds since 1970-01-01.

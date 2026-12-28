@@ -7,7 +7,7 @@ use crate::output::{
     ReadError, ReadResult, RowDecoder, TextDecoder,
 };
 use crate::parallel::{FixedRows, MIN_PARALLEL_ROWS};
-use crate::source::{ReadSeek, ReadSource};
+use crate::source::{read_bytes, ReadSeek, ReadSource};
 use crate::spss::error::{Error, Result};
 use crate::spss::reader::SpssReader;
 use crate::spss::types::{
@@ -630,8 +630,7 @@ impl BytecodeBlocks {
                     let mut compressed = Vec::with_capacity(end - *next);
                     for entry in &entries[*next..end] {
                         reader.seek(SeekFrom::Start(entry.start))?;
-                        let mut buf = vec![0u8; entry.compressed_len];
-                        reader.read_exact(&mut buf)?;
+                        let buf = read_bytes(reader, entry.compressed_len)?;
                         compressed.push((buf, entry.len));
                     }
                     *next = end;
@@ -647,9 +646,15 @@ impl BytecodeBlocks {
     }
 }
 
+/// How many times shorter zlib can make data at most.
+const MAX_ZLIB_RATIO: usize = 1032;
+
 fn inflate_zsav_block(compressed: &[u8], size: usize) -> Result<Vec<u8>> {
-    let mut out = Vec::with_capacity(size);
-    ZlibDecoder::new(compressed).read_to_end(&mut out)?;
+    let mut out = Vec::with_capacity(size.min(MAX_ZLIB_RATIO * compressed.len()));
+    // One byte more shows that the block is longer.
+    ZlibDecoder::new(compressed)
+        .take(size as u64 + 1)
+        .read_to_end(&mut out)?;
     if out.len() != size {
         return Err(Error::ParseError("zsav block size mismatch".to_string()));
     }
@@ -910,8 +915,7 @@ fn read_zsav_index(
     let n_blocks = usize::try_from(read_i32(&header, 20, endian))
         .map_err(|_| Error::ParseError("negative zsav block count".to_string()))?;
 
-    let mut entries = vec![0u8; n_blocks * ENTRY_LEN];
-    file.read_exact(&mut entries)?;
+    let entries = read_bytes(file, n_blocks * ENTRY_LEN)?;
     let block_len = |entry: &[u8], at: usize| {
         usize::try_from(read_i32(entry, at, endian))
             .map_err(|_| Error::ParseError("negative zsav block size".to_string()))
