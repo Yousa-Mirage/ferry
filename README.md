@@ -56,6 +56,8 @@ read_readstat(path)
 - **Proper types**: dates, datetimes and times become `Date`, `POSIXct`
   (UTC) and `hms`, including Stata’s weekly to yearly periods, and SPSS
   durations become `difftime`; Stata `byte`/`int`/`long` are integers.
+- **Variable labels** are kept as the `label` attribute of the columns,
+  which RStudio’s data viewer shows.
 - **Value labels** become text (`value_labels = TRUE`, the default) or
   keep their codes. SAS value labels are read from a format catalog
   (`catalog_file`).
@@ -106,6 +108,10 @@ read_spss(path)
 #> 10          4.9         3.1          1.5         0.1 setosa 
 #> # ℹ 140 more rows
 ```
+
+`haven` has functions of the same names. If you load both packages, the
+one loaded last provides them, so write `ferry::read_dta()` or
+`haven::read_dta()` to be sure which one you call.
 
 Labelled values come back as their labels. Set `value_labels = FALSE` to
 keep the codes, and use `col_select`, `skip` and `n_max` to read part of
@@ -206,19 +212,26 @@ written by many programs and versions, from Stata 104 to 119 and from
 
 563 files read the identical values column by column as `haven`. The
 other 9 differ only in the ways listed below, and their tests check that
-the rest of the file still matches. And the metadata of all files is the
-same too.
+the rest of the file still matches. The metadata of all files is the
+same too. The files of the test suites of `haven` and
+[`ReadStat`](https://github.com/WizardMac/ReadStat) are part of the
+tests as well.
 
 Where `ferry` and `haven` differ, it is on purpose:
 
 |  | `haven` | `ferry` |
 |----|----|----|
 | Stata integers | double | integer |
-| Labelled values | `labelled` vectors (codes + labels) | labels as text, or codes |
+| Labelled values | `labelled` vectors (codes + labels) | labels as text, or codes (`value_labels = FALSE`) |
+| Special missing values | tagged `NA`s | `NA`, and a column of codes with `missing_codes` |
+| Display formats and widths | attributes of the columns | in `read_readstat_metadata()` |
 | Stata `%tw`, `%tm`, `%tq`, `%th`, `%ty` | period counts | dates (start of the period) |
-| SAS `MONNAME` formats | day counts | dates |
+| SAS `MONNAME` and `MINGUO` formats | day counts | dates |
+| Dates with a part of a day | keep it | whole days |
+| SPSS `DTIME` durations | `hms` | `difftime` |
 | Stata formats 102 and 103 | error | read |
 | SAS files with no variables | error | empty tibble |
+| Bytes that aren’t valid in the file’s encoding | an error, or invalid text | U+FFFD, with a warning |
 | Empty strings | `""` | `NA` (`empty_as_na = FALSE` keeps `""`) |
 
 ## Benchmark

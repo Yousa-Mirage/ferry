@@ -120,7 +120,7 @@ test_that("a SAS file with no recorded encoding reads without a warning", {
 })
 
 test_that("the invalid text warning counts the values and suggests encoding for Stata", {
-  # A Stata 118 file holding Latin-1 text, which haven reads as U+FFFD too.
+  # A Stata 118 file holding Latin-1 text.
   local_fixtures_dir()
 
   expect_snapshot(df <- read_dta("stata/stata1_encoding_118.dta"))

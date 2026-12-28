@@ -1,5 +1,17 @@
 # ferry (development version)
 
-- Initial version, split off from
-  [`polarsreadstat`](https://github.com/Yousa-Mirage/PolarsReadStat) 0.2.2: the
-  same readers, returning tibbles.
+First version, split off from
+[`polarsreadstat`](https://github.com/Yousa-Mirage/PolarsReadStat) 0.2.2.
+
+- `read_readstat()` reads SAS (`.sas7bdat`, `.xpt`), Stata (`.dta`) and SPSS
+  (`.sav`, `.zsav`, `.por`) files into tibbles, or only some of their columns
+  and rows. `read_dta()`, `read_sas()`, `read_xpt()`, `read_sav()` and
+  `read_por()` read one format.
+
+- Columns have the labels of their variables as the `"label"` attribute. Value
+  labels become text, or are left out with `value_labels = FALSE`.
+
+- `missing_codes` adds columns that tell which special or user-defined missing
+  value each `NA` was.
+
+- `read_readstat_metadata()` reads the metadata of a file without its data.
