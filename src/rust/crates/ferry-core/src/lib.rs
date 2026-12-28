@@ -13,11 +13,13 @@ pub mod source;
 pub mod spss;
 pub mod stata;
 pub(crate) mod text_utils;
+pub mod times;
 pub mod variables;
 
 pub use diagnostics::{Diagnostics, WarningKind, WarningReport};
 pub use output::{Batches, ReadError, ReadResult};
 pub use source::{InMemorySource, LocalFileSource, ReadSeek, ReadSource};
+pub use times::TimeKind;
 pub use variables::VariableMetadata;
 
 pub(crate) use sas::buffer;

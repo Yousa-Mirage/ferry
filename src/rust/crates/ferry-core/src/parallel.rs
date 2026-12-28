@@ -267,7 +267,7 @@ impl FixedRows {
             let n = block_rows.min(rows.len() - batch.rows());
             let block = &mut block[..n * row_len];
             reader.read_exact(block)?;
-            batch.push(block)?;
+            batch.push(block);
         }
         batch.finish()
     }

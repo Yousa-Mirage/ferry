@@ -7,9 +7,10 @@
 
 use crate::diagnostics::InvalidTextTally;
 use crate::text_utils::decode_field_into;
+use crate::times::TimeKind;
 use crate::ScanOptions;
 use arrow_array::builder::{PrimitiveBuilder, StringViewBuilder};
-use arrow_array::types::ArrowPrimitiveType;
+use arrow_array::types::{ArrowPrimitiveType, Float64Type};
 use arrow_array::{ArrayRef, RecordBatch, RecordBatchOptions};
 use arrow_schema::{ArrowError, DataType, Field, Schema, SchemaRef};
 use encoding_rs::Encoding;
@@ -95,7 +96,7 @@ impl Iterator for Batches {
 /// Decodes one column of a batch.
 pub(crate) trait ColumnDecoder {
     /// Decode the column's cell of each of `rows`, `row_len` bytes each.
-    fn push(&mut self, rows: &[u8], row_len: usize) -> ReadResult<()>;
+    fn push(&mut self, rows: &[u8], row_len: usize);
 
     fn finish(self: Box<Self>) -> ArrayRef;
 }
@@ -103,8 +104,7 @@ pub(crate) trait ColumnDecoder {
 /// A column of a read: `new_decoder` makes the decoder of a batch, given the
 /// rows it will hold.
 pub(crate) struct OutputColumn {
-    name: String,
-    data_type: DataType,
+    field: Field,
     new_decoder: Box<dyn Fn(usize) -> Box<dyn ColumnDecoder> + Send + Sync>,
 }
 
@@ -116,18 +116,8 @@ impl OutputColumn {
         field: Range<usize>,
         read: impl Fn(&[u8]) -> Option<T::Native> + Clone + Send + Sync + 'static,
     ) -> Self {
-        Self::try_values::<T>(name, field, move |cell| Ok(read(cell)))
-    }
-
-    /// [`Self::values`] where a cell may be an error.
-    pub(crate) fn try_values<T: ArrowPrimitiveType>(
-        name: impl Into<String>,
-        field: Range<usize>,
-        read: impl Fn(&[u8]) -> ReadResult<Option<T::Native>> + Clone + Send + Sync + 'static,
-    ) -> Self {
         Self {
-            name: name.into(),
-            data_type: T::DATA_TYPE,
+            field: Field::new(name, T::DATA_TYPE, true),
             new_decoder: Box::new(move |rows| {
                 Box::new(Values::<T, _> {
                     field: field.clone(),
@@ -136,6 +126,18 @@ impl OutputColumn {
                 })
             }),
         }
+    }
+
+    /// [`Self::values`] of times, which `read` returns as `kind` says.
+    pub(crate) fn times(
+        name: impl Into<String>,
+        field: Range<usize>,
+        kind: TimeKind,
+        read: impl Fn(&[u8]) -> Option<f64> + Clone + Send + Sync + 'static,
+    ) -> Self {
+        let mut column = Self::values::<Float64Type>(name, field, read);
+        column.field = kind.mark(column.field);
+        column
     }
 
     /// A text column: `new_writer` makes the closure that appends each cell of
@@ -150,8 +152,7 @@ impl OutputColumn {
         W: FnMut(&[u8], &mut StringViewBuilder) + 'static,
     {
         Self {
-            name: name.into(),
-            data_type: DataType::Utf8View,
+            field: Field::new(name, DataType::Utf8View, true),
             new_decoder: Box::new(move |rows| {
                 Box::new(Text {
                     field: field.clone(),
@@ -172,17 +173,13 @@ struct Values<T: ArrowPrimitiveType, F> {
 impl<T, F> ColumnDecoder for Values<T, F>
 where
     T: ArrowPrimitiveType,
-    F: Fn(&[u8]) -> ReadResult<Option<T::Native>>,
+    F: Fn(&[u8]) -> Option<T::Native>,
 {
-    fn push(&mut self, rows: &[u8], row_len: usize) -> ReadResult<()> {
+    fn push(&mut self, rows: &[u8], row_len: usize) {
         for row in rows.chunks_exact(row_len) {
-            let value = match row.get(self.field.clone()) {
-                Some(cell) => (self.read)(cell)?,
-                None => None,
-            };
-            self.builder.append_option(value);
+            let cell = row.get(self.field.clone());
+            self.builder.append_option(cell.and_then(&self.read));
         }
-        Ok(())
     }
 
     fn finish(mut self: Box<Self>) -> ArrayRef {
@@ -197,14 +194,13 @@ struct Text<W> {
 }
 
 impl<W: FnMut(&[u8], &mut StringViewBuilder)> ColumnDecoder for Text<W> {
-    fn push(&mut self, rows: &[u8], row_len: usize) -> ReadResult<()> {
+    fn push(&mut self, rows: &[u8], row_len: usize) {
         for row in rows.chunks_exact(row_len) {
             match row.get(self.field.clone()) {
                 Some(cell) => (self.write)(cell, &mut self.builder),
                 None => self.builder.append_null(),
             }
         }
-        Ok(())
     }
 
     fn finish(mut self: Box<Self>) -> ArrayRef {
@@ -221,10 +217,7 @@ pub(crate) struct RowDecoder {
 
 impl RowDecoder {
     pub(crate) fn new(columns: Vec<OutputColumn>, row_len: usize) -> Self {
-        let fields: Vec<Field> = columns
-            .iter()
-            .map(|c| Field::new(&c.name, c.data_type.clone(), true))
-            .collect();
+        let fields: Vec<Field> = columns.iter().map(|c| c.field.clone()).collect();
         Self {
             columns,
             schema: Arc::new(Schema::new(fields)),
@@ -263,19 +256,18 @@ impl BatchBuilder<'_> {
     pub(crate) const BLOCK_BYTES: usize = 256 << 10;
 
     /// Decode `rows`: whole rows, one after another.
-    pub(crate) fn push(&mut self, rows: &[u8]) -> ReadResult<()> {
+    pub(crate) fn push(&mut self, rows: &[u8]) {
         let row_len = self.decoder.row_len;
         if row_len == 0 {
-            return Ok(());
+            return;
         }
         let block_rows = (Self::BLOCK_BYTES / row_len).max(1);
         for block in rows.chunks(block_rows * row_len) {
             for column in &mut self.columns {
-                column.push(block, row_len)?;
+                column.push(block, row_len);
             }
             self.rows += block.len() / row_len;
         }
-        Ok(())
     }
 
     pub(crate) fn rows(&self) -> usize {

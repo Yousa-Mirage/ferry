@@ -210,9 +210,7 @@ fn next_batch(
         if n == 0 {
             break;
         }
-        batch
-            .get_or_insert_with(|| decoder.batch(rows))
-            .push(block)?;
+        batch.get_or_insert_with(|| decoder.batch(rows)).push(block);
         remaining -= n;
     }
     batch.map(BatchBuilder::finish).transpose()

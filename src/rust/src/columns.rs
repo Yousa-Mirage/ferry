@@ -12,13 +12,11 @@ use std::sync::mpsc::channel;
 use ahash::RandomState;
 use arrow_array::cast::AsArray;
 use arrow_array::types::{
-    ArrowPrimitiveType, Date32Type, DurationMicrosecondType, Float32Type, Float64Type, Int8Type,
-    Int16Type, Int32Type, Int64Type, Time64NanosecondType, TimestampMicrosecondType,
-    TimestampMillisecondType,
+    ArrowPrimitiveType, Float32Type, Float64Type, Int8Type, Int16Type, Int32Type, Int64Type,
 };
 use arrow_array::{Array, ArrayRef, RecordBatch, StringViewArray};
-use arrow_schema::{DataType, Field, TimeUnit};
-use ferry_core::{Batches, ReadError};
+use arrow_schema::{DataType, Field};
+use ferry_core::{Batches, ReadError, TimeKind};
 use hashbrown::HashTable;
 use hashbrown::hash_table::Entry;
 use savvy::{
@@ -99,24 +97,25 @@ impl Vector {
             Self::Text(x) => return x.into(),
             Self::Real(x) => x,
         };
-        match field.data_type() {
-            DataType::Date32 => x.set_class(["Date"])?,
-            // They have no time zone. In UTC, like haven's, R shows the clock
-            // time that is stored whatever its own time zone is.
-            DataType::Timestamp(..) => {
-                x.set_class(["POSIXct", "POSIXt"])?;
+        let class: &[&str] = match TimeKind::of_field(field) {
+            Some(TimeKind::Date) => &["Date"],
+            // In UTC, like haven's, R shows the clock time that is stored
+            // whatever its own time zone is.
+            Some(TimeKind::DateTime) => {
                 set_text(&mut x, "tzone", "UTC")?;
+                &["POSIXct", "POSIXt"]
             }
-            DataType::Time64(_) => {
-                x.set_class(["hms", "difftime"])?;
+            Some(TimeKind::Time) => {
                 set_text(&mut x, "units", "secs")?;
+                &["hms", "difftime"]
             }
-            DataType::Duration(_) => {
-                x.set_class(["difftime"])?;
+            Some(TimeKind::Duration) => {
                 set_text(&mut x, "units", "secs")?;
+                &["difftime"]
             }
-            _ => {}
-        }
+            None => return x.into(),
+        };
+        x.set_class(class)?;
         x.into()
     }
 }
@@ -275,19 +274,6 @@ fn write_reals(column: &ArrayRef, out: &mut [f64], na: f64) -> Result<(), String
         DataType::Int64 => write::<Int64Type, _>(column, out, na, |v| v as f64),
         DataType::Float32 => write::<Float32Type, _>(column, out, na, f64::from),
         DataType::Float64 => write::<Float64Type, _>(column, out, na, |v| v),
-        DataType::Date32 => write::<Date32Type, _>(column, out, na, f64::from),
-        DataType::Timestamp(TimeUnit::Millisecond, _) => {
-            write::<TimestampMillisecondType, _>(column, out, na, |v| v as f64 / 1e3)
-        }
-        DataType::Timestamp(TimeUnit::Microsecond, _) => {
-            write::<TimestampMicrosecondType, _>(column, out, na, |v| v as f64 / 1e6)
-        }
-        DataType::Time64(TimeUnit::Nanosecond) => {
-            write::<Time64NanosecondType, _>(column, out, na, |v| v as f64 / 1e9)
-        }
-        DataType::Duration(TimeUnit::Microsecond) => {
-            write::<DurationMicrosecondType, _>(column, out, na, |v| v as f64 / 1e6)
-        }
         other => return Err(unexpected_type(other)),
     }
     Ok(())

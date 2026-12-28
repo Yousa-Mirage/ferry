@@ -1,3 +1,4 @@
+use crate::times::TimeKind;
 use crate::variables::VariableMetadata;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -10,14 +11,6 @@ pub enum Endian {
 pub enum VarType {
     Numeric,
     Str,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum FormatClass {
-    Date,
-    DateTime,
-    Time,
-    Duration,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -47,7 +40,7 @@ pub struct ColumnPlan {
     pub var_type: VarType,
     pub width: usize,      // number of 8-byte segments
     pub string_len: usize, // declared string length in bytes (0 for numeric)
-    pub format_class: Option<FormatClass>,
+    pub time_kind: Option<TimeKind>,
     pub value_label: Option<String>,
     pub offset: usize, // segment offset within row
     pub missing_range: bool,

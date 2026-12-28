@@ -28,8 +28,8 @@
 #'
 #' Datetimes are stored as clock times without a time zone. They are returned
 #' in UTC, like \pkg{haven}, so the clock time stays the same whatever R's time
-#' zone is. Fractional seconds are kept, to the millisecond, or the
-#' microsecond for SAS. A Stata `%tc` column is a datetime even when its display
+#' zone is. Fractional seconds are kept as exactly as the file has them; Stata
+#' stores whole milliseconds. A Stata `%tc` column is a datetime even when its display
 #' format shows only the time of day.
 #'
 #' In Stata files older than format 113, `long` -2147483648 is a valid value,

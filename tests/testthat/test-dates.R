@@ -37,6 +37,46 @@ test_that("times of day keep their fraction of a second, like haven", {
   }
 })
 
+test_that("microseconds of SPSS and SAS datetimes are kept, like haven", {
+  expected <- data.frame(
+    t = as.POSIXct(c(0.123456, -1.5, 2.000007), tz = "UTC")
+  )
+
+  for (ext in c("sas7bdat", "xpt", "sav")) {
+    path <- local_written(expected, ext)
+
+    # As exactly as SPSS files can: it counts from 1582.
+    expect_equal(read_ours(path), expected, tolerance = 1e-6)
+    expect_equal(read_ours(path), read_haven(path), tolerance = 1e-6)
+  }
+})
+
+test_that("times of any length are read as they are, like haven", {
+  # From 104 days they aren't whole nanoseconds in a double, and from 292
+  # years they don't fit a 64-bit integer of them.
+  expected <- data.frame(t = hms::hms(c(9e6 + 0.5, 1e10 + 0.25, -1e10, 1e14)))
+
+  for (ext in c("sas7bdat", "xpt", "sav")) {
+    path <- local_written(expected, ext)
+
+    expect_no_warning(df <- read_ours(path))
+    expect_equal(df, expected, tolerance = 1e-15)
+    expect_equal(df, read_haven(path), tolerance = 1e-15)
+  }
+})
+
+test_that("SPSS durations of any length are read as they are", {
+  seconds <- c(0.25, 9e6 + 0.5, 1e14, -1e14)
+  path <- local_written(
+    data.frame(t = structure(seconds, format.spss = "DTIME20")),
+    "sav"
+  )
+  expected <- data.frame(t = as.difftime(seconds, units = "secs"))
+
+  expect_no_warning(df <- read_ours(path))
+  expect_equal(df, expected, tolerance = 1e-15)
+})
+
 test_that("SAS formats decide what is a date, a datetime or a time, like haven", {
   formats <- c(
     # Datetimes

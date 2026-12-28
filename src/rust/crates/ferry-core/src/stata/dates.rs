@@ -61,7 +61,7 @@ fn stata_period_to_days(value: f64, unit: StataDateUnit) -> Option<i32> {
     }
     let v = v as i64;
     let (year, month, extra_days) = match unit {
-        StataDateUnit::Day => return i32::try_from(v - 3653).ok(),
+        StataDateUnit::Day => (1960, 1, v),
         StataDateUnit::Week => (1960 + v.div_euclid(52), 1, 7 * v.rem_euclid(52)),
         StataDateUnit::Month => (1960 + v.div_euclid(12), v.rem_euclid(12) + 1, 0),
         StataDateUnit::Quarter => (1960 + v.div_euclid(4), 3 * v.rem_euclid(4) + 1, 0),
@@ -115,35 +115,25 @@ pub(crate) fn stata_time_format_kind(
 }
 
 /// Days from 1960-01-01, Stata's epoch, to 1970-01-01.
-const EPOCH_DAYS: i64 = 3653;
-const EPOCH_MILLIS: i64 = EPOCH_DAYS * 86_400_000;
+const EPOCH_DAYS: f64 = 3653.0;
 
-/// `value` truncated to a whole number; `None` if it has none in range.
-fn whole(value: f64) -> Option<i64> {
-    // `i64::MAX as f64` is 2^63, one too many.
-    (value >= i64::MIN as f64 && value < i64::MAX as f64).then_some(value as i64)
-}
-
-/// The days since 1970-01-01 of a value of a date format.
-pub(crate) fn stata_date_to_days(value: f64, unit: StataDateUnit) -> Option<i32> {
+/// The days since 1970-01-01 of a value of a date format, whole ones.
+pub(crate) fn stata_date(value: f64, unit: StataDateUnit) -> Option<f64> {
     match unit {
-        StataDateUnit::Day => i32::try_from(whole(value.floor())?.checked_sub(EPOCH_DAYS)?).ok(),
-        _ => stata_period_to_days(value, unit),
+        StataDateUnit::Day => Some(value.floor() - EPOCH_DAYS),
+        _ => stata_period_to_days(value, unit).map(f64::from),
     }
 }
 
-/// The milliseconds since 1970-01-01 00:00 of a value of a datetime format,
-/// rounded to whole ones.
-pub(crate) fn stata_datetime_to_millis(value: f64) -> Option<i64> {
-    whole(value.round())?.checked_sub(EPOCH_MILLIS)
+/// The seconds since 1970-01-01 00:00 of a value of a datetime format. Stata
+/// counts whole milliseconds, so it is rounded to them.
+pub(crate) fn stata_datetime(value: f64) -> f64 {
+    (value.round() - EPOCH_DAYS * 86_400_000.0) / 1_000.0
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        days_from_civil, stata_date_to_days, stata_datetime_to_millis, stata_period_to_days,
-        StataDateUnit,
-    };
+    use super::{days_from_civil, stata_date, stata_datetime, stata_period_to_days, StataDateUnit};
 
     fn days(y: i64, m: i64, d: i64) -> Option<i32> {
         i32::try_from(days_from_civil(y, m, d)).ok()
@@ -210,20 +200,17 @@ mod tests {
 
     #[test]
     fn days_are_counted_from_1960_without_their_fraction() {
-        let day = |v| stata_date_to_days(v, StataDateUnit::Day);
-        assert_eq!(day(0.0), days(1960, 1, 1));
-        assert_eq!(day(3653.9), days(1970, 1, 1));
-        assert_eq!(day(-0.5), days(1959, 12, 31));
-        assert_eq!(day(1e10), None);
-        assert_eq!(day(f64::NAN), None);
+        let day = |v| stata_date(v, StataDateUnit::Day);
+        assert_eq!(day(0.0), Some(-3653.0));
+        assert_eq!(day(3653.9), Some(0.0));
+        assert_eq!(day(-0.5), Some(-3654.0));
+        assert_eq!(day(1e10), Some(1e10 - 3653.0));
     }
 
     #[test]
     fn datetimes_are_milliseconds_from_1960() {
-        assert_eq!(stata_datetime_to_millis(315_619_200_000.0), Some(0));
-        assert_eq!(stata_datetime_to_millis(315_619_200_001.9), Some(2));
-        assert_eq!(stata_datetime_to_millis(i64::MIN as f64), None);
-        assert_eq!(stata_datetime_to_millis(1e19), None);
-        assert_eq!(stata_datetime_to_millis(f64::NAN), None);
+        assert_eq!(stata_datetime(315_619_200_000.0), 0.0);
+        assert_eq!(stata_datetime(315_619_200_001.9), 0.002);
+        assert_eq!(stata_datetime(1e19), (1e19 - 315_619_200_000.0) / 1e3);
     }
 }

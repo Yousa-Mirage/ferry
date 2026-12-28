@@ -3,12 +3,12 @@ use crate::output::{
     select_columns, Batches, OutputColumn, ReadError, ReadResult, RowDecoder, TextDecoder,
 };
 use crate::parallel::FixedRows;
-use crate::sas::columns::{sas_date_to_days, sas_datetime_to_micros, sas_time_to_nanos, TimeKind};
+use crate::sas::columns::{sas_time, time_kind};
 use crate::source::{read_bytes, ReadSource};
 use crate::text_utils::trim_trailing_pad;
 use crate::variables::VariableMetadata;
 use crate::ScanOptions;
-use arrow_array::types::{Date32Type, Float64Type, Time64NanosecondType, TimestampMicrosecondType};
+use arrow_array::types::Float64Type;
 use std::io::{BufReader, Read, Seek, SeekFrom};
 use std::sync::Arc;
 
@@ -553,20 +553,10 @@ fn output_column(i: usize, column: &XptColumn, opts: &ScanOptions) -> OutputColu
         });
     }
     let read = decode_xpt_numeric;
-    match TimeKind::of_format(&column.format) {
-        Some(TimeKind::Date) => {
-            OutputColumn::values::<Date32Type>(name, field, move |b| read(b).map(sas_date_to_days))
-        }
-        Some(TimeKind::DateTime) => {
-            OutputColumn::values::<TimestampMicrosecondType>(name, field, move |b| {
-                read(b).map(sas_datetime_to_micros)
-            })
-        }
-        Some(TimeKind::Time) => {
-            OutputColumn::values::<Time64NanosecondType>(name, field, move |b| {
-                read(b).map(sas_time_to_nanos)
-            })
-        }
+    match time_kind(&column.format) {
+        Some(kind) => OutputColumn::times(name, field, kind, move |b| {
+            read(b).map(|value| sas_time(kind, value))
+        }),
         None => OutputColumn::values::<Float64Type>(name, field, read),
     }
 }

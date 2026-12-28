@@ -13,37 +13,29 @@ use crate::sas::types::{Column, ColumnType, Endian, Metadata};
 use crate::sas::value::{decode_missing_tag, decode_number, sas_offset_to_label};
 use crate::sas::value_labels::catalog_format;
 use crate::text_utils::trim_padded_c_string;
+use crate::times::{since_1970, TimeKind};
 use crate::ScanOptions;
-use arrow_array::types::{Date32Type, Float64Type, Time64NanosecondType, TimestampMicrosecondType};
+use arrow_array::types::Float64Type;
 use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::Arc;
 
-/// What the numbers of a column stand for, if its display format says so.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum TimeKind {
-    Date,
-    DateTime,
-    Time,
-}
-
-impl TimeKind {
-    /// What `format`, e.g. `DATE9.`, `DATETIME20.3` or `BEST12.`, displays.
-    /// Its whole name has to match, as users can define formats of their own
-    /// whose names start like SAS's, e.g. `DAYSV`.
-    pub(crate) fn of_format(format: &str) -> Option<Self> {
-        let format = format.trim().to_ascii_uppercase();
-        let name = format.split('.').next().unwrap_or_default();
-        let name = name.trim_end_matches(|c: char| c.is_ascii_digit());
-        if DATETIME_FORMATS.contains(&name) || name.starts_with("NLDATM") {
-            Some(Self::DateTime)
-        } else if DATE_FORMATS.contains(&name) || name.starts_with("NLDATE") {
-            Some(Self::Date)
-        } else if TIME_FORMATS.contains(&name) || name.starts_with("NLTIM") {
-            Some(Self::Time)
-        } else {
-            None
-        }
+/// What the numbers of a column stand for if its display format is `format`,
+/// e.g. `DATE9.`, `DATETIME20.3` or `BEST12.`. The whole name of the format
+/// has to match, as users can define formats of their own whose names start
+/// like SAS's, e.g. `DAYSV`.
+pub(crate) fn time_kind(format: &str) -> Option<TimeKind> {
+    let format = format.trim().to_ascii_uppercase();
+    let name = format.split('.').next().unwrap_or_default();
+    let name = name.trim_end_matches(|c: char| c.is_ascii_digit());
+    if DATETIME_FORMATS.contains(&name) || name.starts_with("NLDATM") {
+        Some(TimeKind::DateTime)
+    } else if DATE_FORMATS.contains(&name) || name.starts_with("NLDATE") {
+        Some(TimeKind::Date)
+    } else if TIME_FORMATS.contains(&name) || name.starts_with("NLTIM") {
+        Some(TimeKind::Time)
+    } else {
+        None
     }
 }
 
@@ -56,23 +48,18 @@ fn skipped_leap_days(days: f64) -> i32 {
     MARCH_1.iter().take_while(|&&first| days >= first).count() as i32
 }
 
-/// SAS date (days since 1960-01-01) → days since 1970-01-01, without the
-/// fraction of a day it may have.
-pub(crate) fn sas_date_to_days(days: f64) -> i32 {
-    let days = days.floor();
-    (days as i32).saturating_add(skipped_leap_days(days) - SAS_EPOCH_OFFSET_DAYS)
-}
-
-/// SAS datetime (seconds since 1960-01-01) → microseconds since 1970-01-01.
-pub(crate) fn sas_datetime_to_micros(seconds: f64) -> i64 {
-    let days = skipped_leap_days(seconds / SECONDS_PER_DAY as f64) - SAS_EPOCH_OFFSET_DAYS;
-    let unix_seconds = seconds + days as f64 * SECONDS_PER_DAY as f64;
-    (unix_seconds * 1_000_000.0).round() as i64
-}
-
-/// SAS time (seconds since midnight) → nanoseconds.
-pub(crate) fn sas_time_to_nanos(seconds: f64) -> i64 {
-    (seconds * 1_000_000_000.0).round() as i64
+/// A SAS value counted as `kind` says. SAS counts days, without the fraction
+/// a date may have, and seconds from 1960-01-01.
+pub(crate) fn sas_time(kind: TimeKind, value: f64) -> f64 {
+    let shift = |days: f64| f64::from(SAS_EPOCH_OFFSET_DAYS - skipped_leap_days(days));
+    match kind {
+        TimeKind::Date => value.floor() - shift(value.floor()),
+        TimeKind::DateTime => {
+            let day = SECONDS_PER_DAY as f64;
+            since_1970(value, shift(value / day) * day)
+        }
+        TimeKind::Time | TimeKind::Duration => value,
+    }
 }
 
 /// The columns `opts` asks for, each followed by its column of missing codes
@@ -138,20 +125,10 @@ fn number_column(
     let name = column.name.as_str();
     let field = field(column);
     let read = move |cell: &[u8]| decode_number(endian, cell);
-    match (TimeKind::of_format(&column.format), labels) {
-        (Some(TimeKind::Date), _) => {
-            OutputColumn::values::<Date32Type>(name, field, move |b| read(b).map(sas_date_to_days))
-        }
-        (Some(TimeKind::DateTime), _) => {
-            OutputColumn::values::<TimestampMicrosecondType>(name, field, move |b| {
-                read(b).map(sas_datetime_to_micros)
-            })
-        }
-        (Some(TimeKind::Time), _) => {
-            OutputColumn::values::<Time64NanosecondType>(name, field, move |b| {
-                read(b).map(sas_time_to_nanos)
-            })
-        }
+    match (time_kind(&column.format), labels) {
+        (Some(kind), _) => OutputColumn::times(name, field, kind, move |b| {
+            read(b).map(|value| sas_time(kind, value))
+        }),
         (None, None) => OutputColumn::values::<Float64Type>(name, field, read),
         (None, Some(labels)) => {
             // Labels of missing values never apply: those values are null.
@@ -229,50 +206,59 @@ impl SasText {
 
 #[cfg(test)]
 mod tests {
-    use super::{sas_date_to_days, TimeKind};
-    use crate::sas::constants::SAS_EPOCH_OFFSET_DAYS;
+    use super::{sas_time, time_kind, TimeKind};
+
+    /// Days from 1960-01-01 to 1970-01-01.
+    const EPOCH: f64 = 3653.0;
+
+    /// The days since 1970-01-01 of a SAS date.
+    fn days(sas: f64) -> f64 {
+        sas_time(TimeKind::Date, sas)
+    }
 
     #[test]
     fn dates_far_in_the_future_are_not_taken_for_seconds() {
-        assert_eq!(sas_date_to_days(156_936.0), 156_936 - SAS_EPOCH_OFFSET_DAYS);
-        assert_eq!(sas_date_to_days(200_000.0), 200_000 - SAS_EPOCH_OFFSET_DAYS);
+        assert_eq!(days(156_936.0), 156_936.0 - EPOCH);
+        assert_eq!(days(200_000.0), 200_000.0 - EPOCH);
     }
 
     #[test]
     fn leap_days_sas_skips_are_added_from_1_march() {
         // Days since 1970-01-01 of 1 March 4000, 8000, 12000 and 16000, as R
         // counts them.
-        let march_1 = [741_502, 2_202_472, 3_663_442, 5_124_412];
+        let march_1 = [741_502.0, 2_202_472.0, 3_663_442.0, 5_124_412.0];
         for (skipped, day) in march_1.into_iter().enumerate() {
-            let sas = f64::from(day + SAS_EPOCH_OFFSET_DAYS) - (skipped + 1) as f64;
-            assert_eq!(sas_date_to_days(sas), day);
+            let sas = day + EPOCH - (skipped + 1) as f64;
+            assert_eq!(days(sas), day);
             // The day before is 28 February.
-            assert_eq!(sas_date_to_days(sas - 1.0), day - 2);
+            assert_eq!(days(sas - 1.0), day - 2.0);
+            let noon = sas_time(TimeKind::DateTime, (sas + 0.5) * 86_400.0);
+            assert_eq!(noon, (day + 0.5) * 86_400.0);
         }
     }
 
     #[test]
     fn the_fraction_of_a_date_is_dropped() {
-        assert_eq!(sas_date_to_days(100.6), 100 - SAS_EPOCH_OFFSET_DAYS);
-        assert_eq!(sas_date_to_days(-100.6), -101 - SAS_EPOCH_OFFSET_DAYS);
+        assert_eq!(days(100.6), 100.0 - EPOCH);
+        assert_eq!(days(-100.6), -101.0 - EPOCH);
     }
 
     #[test]
     fn formats_say_what_numbers_stand_for() {
-        assert_eq!(TimeKind::of_format("DATETIME20."), Some(TimeKind::DateTime));
-        assert_eq!(TimeKind::of_format("date9."), Some(TimeKind::Date));
-        assert_eq!(TimeKind::of_format("TIME8."), Some(TimeKind::Time));
-        assert_eq!(TimeKind::of_format("BEST12."), None);
-        assert_eq!(TimeKind::of_format("E8601DA10."), Some(TimeKind::Date));
-        assert_eq!(TimeKind::of_format("NLDATMW30."), Some(TimeKind::DateTime));
-        assert_eq!(TimeKind::of_format("MMSS8.2"), Some(TimeKind::Time));
-        assert_eq!(TimeKind::of_format(""), None);
+        assert_eq!(time_kind("DATETIME20."), Some(TimeKind::DateTime));
+        assert_eq!(time_kind("date9."), Some(TimeKind::Date));
+        assert_eq!(time_kind("TIME8."), Some(TimeKind::Time));
+        assert_eq!(time_kind("BEST12."), None);
+        assert_eq!(time_kind("E8601DA10."), Some(TimeKind::Date));
+        assert_eq!(time_kind("NLDATMW30."), Some(TimeKind::DateTime));
+        assert_eq!(time_kind("MMSS8.2"), Some(TimeKind::Time));
+        assert_eq!(time_kind(""), None);
     }
 
     #[test]
     fn formats_that_only_start_like_sas_formats_say_nothing() {
         for format in ["DAYSV", "DATEFMT5.", "TIMES2X.", "YEARS4.", "MONTHLY"] {
-            assert_eq!(TimeKind::of_format(format), None, "{format}");
+            assert_eq!(time_kind(format), None, "{format}");
         }
     }
 }

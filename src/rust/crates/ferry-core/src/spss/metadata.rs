@@ -1,9 +1,10 @@
 use crate::source::{capacity, read_bytes};
 use crate::spss::error::{Error, Result};
 use crate::spss::types::{
-    ColumnPlan, Endian, FormatClass, Header, Metadata, ValueLabel, ValueLabelKey, VarType,
+    ColumnPlan, Endian, Header, Metadata, ValueLabel, ValueLabelKey, VarType,
 };
 use crate::text_utils::decode_field;
+use crate::times::TimeKind;
 use crate::variables::VariableMetadata;
 use std::io::{Read, Seek, SeekFrom};
 
@@ -403,7 +404,7 @@ fn read_variable_record<R: Read + Seek>(
     *current_offset += width;
 
     let (format_type, format_width, format_decimals) = decode_format(print_format);
-    let format_class = format_class_from_type(format_type);
+    let time_kind = time_kind_of_type(format_type);
 
     let mut label: Option<String> = None;
     if has_label != 0 {
@@ -466,7 +467,7 @@ fn read_variable_record<R: Read + Seek>(
         var_type,
         width,
         string_len,
-        format_class,
+        time_kind,
         value_label: None,
         offset,
         missing_range,
@@ -555,12 +556,12 @@ fn alignment_str_from_i32(value: i32) -> Option<&'static str> {
     }
 }
 
-fn format_class_from_type(code: u8) -> Option<FormatClass> {
+fn time_kind_of_type(code: u8) -> Option<TimeKind> {
     match code {
-        20 | 23 | 24 | 38 | 39 => Some(FormatClass::Date),
-        21 => Some(FormatClass::Time),
-        22 | 41 => Some(FormatClass::DateTime),
-        25 => Some(FormatClass::Duration),
+        20 | 23 | 24 | 38 | 39 => Some(TimeKind::Date),
+        21 => Some(TimeKind::Time),
+        22 | 41 => Some(TimeKind::DateTime),
+        25 => Some(TimeKind::Duration),
         _ => None,
     }
 }

@@ -8,7 +8,7 @@ use crate::output::{
 use crate::parallel::FixedRows;
 use crate::source::{read_bytes, ReadSource};
 use crate::stata::dates::{
-    stata_date_to_days, stata_datetime_to_millis, stata_time_format_kind, StataTimeFormatKind,
+    stata_date, stata_datetime, stata_time_format_kind, StataTimeFormatKind,
 };
 use crate::stata::error::{Error, Result};
 use crate::stata::reader::StataReader;
@@ -17,11 +17,9 @@ use crate::stata::value::{
     missing_rules, offset_to_stata_label, read_f32, read_f32_tagged, read_f64, read_f64_tagged,
     read_i16, read_i16_tagged, read_i32, read_i32_tagged, read_i8, read_i8_tagged, MissingRules,
 };
+use crate::times::TimeKind;
 use crate::ScanOptions;
-use arrow_array::types::{
-    Date32Type, Float32Type, Float64Type, Int16Type, Int32Type, Int64Type, Int8Type,
-    TimestampMillisecondType,
-};
+use arrow_array::types::{Float32Type, Float64Type, Int16Type, Int32Type, Int64Type, Int8Type};
 use byteorder::ReadBytesExt;
 use std::collections::HashMap;
 use std::io::{BufReader, Read, Seek, SeekFrom};
@@ -253,13 +251,13 @@ fn time_column(
 ) -> OutputColumn {
     match time {
         StataTimeFormatKind::Date(unit) => {
-            OutputColumn::values::<Date32Type>(name, field, move |bytes| {
-                stata_date_to_days(cell.read(bytes)?, unit)
+            OutputColumn::times(name, field, TimeKind::Date, move |bytes| {
+                stata_date(cell.read(bytes)?, unit)
             })
         }
         StataTimeFormatKind::DateTime => {
-            OutputColumn::values::<TimestampMillisecondType>(name, field, move |bytes| {
-                stata_datetime_to_millis(cell.read(bytes)?)
+            OutputColumn::times(name, field, TimeKind::DateTime, move |bytes| {
+                cell.read(bytes).map(stata_datetime)
             })
         }
     }

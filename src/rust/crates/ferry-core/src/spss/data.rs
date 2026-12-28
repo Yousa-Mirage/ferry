@@ -10,19 +10,14 @@ use crate::parallel::{FixedRows, MIN_PARALLEL_ROWS};
 use crate::source::{plausible_rows, read_bytes, ReadSeek, ReadSource, MAX_COMPRESSION};
 use crate::spss::error::{Error, Result};
 use crate::spss::reader::SpssReader;
+use crate::spss::spss_time;
 use crate::spss::types::{
-    ColumnPlan, Endian, FormatClass, Header, Metadata, ValueLabel, ValueLabelKey, VarType,
-};
-use crate::spss::{
-    spss_date_to_days, spss_datetime_to_millis, spss_duration_to_micros, spss_time_to_nanos,
+    ColumnPlan, Endian, Header, Metadata, ValueLabel, ValueLabelKey, VarType,
 };
 use crate::text_utils::trim_trailing_pad;
 use crate::ScanOptions;
 use arrow_array::builder::StringViewBuilder;
-use arrow_array::types::{
-    Date32Type, DurationMicrosecondType, Float64Type, Time64NanosecondType,
-    TimestampMillisecondType,
-};
+use arrow_array::types::Float64Type;
 use arrow_array::RecordBatch;
 use flate2::read::ZlibDecoder;
 use rayon::prelude::*;
@@ -255,25 +250,10 @@ fn number_column(
             }
         });
     }
-    match variable.format_class {
-        Some(FormatClass::Date) => OutputColumn::values::<Date32Type>(name, field, move |b| {
-            cell.value(b).map(spss_date_to_days)
+    match variable.time_kind {
+        Some(kind) => OutputColumn::times(name, field, kind, move |b| {
+            cell.value(b).map(|value| spss_time(kind, value))
         }),
-        Some(FormatClass::DateTime) => {
-            OutputColumn::values::<TimestampMillisecondType>(name, field, move |b| {
-                cell.value(b).map(spss_datetime_to_millis)
-            })
-        }
-        Some(FormatClass::Time) => {
-            OutputColumn::values::<Time64NanosecondType>(name, field, move |b| {
-                cell.value(b).map(spss_time_to_nanos)
-            })
-        }
-        Some(FormatClass::Duration) => {
-            OutputColumn::try_values::<DurationMicrosecondType>(name, field, move |b| {
-                Ok(cell.value(b).map(spss_duration_to_micros).transpose()?)
-            })
-        }
         None => OutputColumn::values::<Float64Type>(name, field, move |b| cell.value(b)),
     }
 }
@@ -553,7 +533,7 @@ impl CompressedBatches {
         let (input, decoder) = (&mut self.input, &self.decoder);
         let decode = |rows: &Vec<u8>| {
             let mut batch = decoder.batch(rows.len() / decoder.row_len());
-            batch.push(rows)?;
+            batch.push(rows);
             batch.finish()
         };
         if !self.parallel {

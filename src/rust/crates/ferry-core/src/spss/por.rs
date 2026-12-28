@@ -2,16 +2,11 @@ use crate::output::{select_columns, Batches, NumberLabels, ReadResult};
 use crate::source::ReadSource;
 use crate::spss::base30;
 use crate::spss::error::{Error, Result};
-use crate::spss::types::FormatClass;
-use crate::spss::{
-    spss_date_to_days, spss_datetime_to_millis, spss_duration_to_micros, spss_time_to_nanos,
-};
+use crate::spss::spss_time;
+use crate::times::TimeKind;
 use crate::variables::VariableMetadata;
 use crate::ScanOptions;
-use arrow_array::builder::{
-    Date32Builder, DurationMicrosecondBuilder, Float64Builder, StringViewBuilder,
-    Time64NanosecondBuilder, TimestampMillisecondBuilder,
-};
+use arrow_array::builder::{Float64Builder, StringViewBuilder};
 use arrow_array::{ArrayRef, RecordBatch};
 use arrow_schema::{Field, Schema};
 use std::collections::HashMap;
@@ -46,7 +41,7 @@ pub struct PorVariable {
     pub print_format_width: u32,
     pub print_format_decimals: u32,
     pub label: Option<String>,
-    pub format_class: Option<FormatClass>,
+    pub time_kind: Option<TimeKind>,
     /// User-defined missing values; read as null.
     pub missing: PorMissing,
     /// Value labels, in file order.
@@ -267,12 +262,12 @@ fn por_format_code(code: u32) -> u32 {
     }
 }
 
-fn format_class_from_por_type(code: u32) -> Option<FormatClass> {
+fn time_kind_of_type(code: u32) -> Option<TimeKind> {
     match por_format_code(code) {
-        20 | 23 | 24 | 38 | 39 => Some(FormatClass::Date),
-        21 => Some(FormatClass::Time),
-        22 | 41 => Some(FormatClass::DateTime),
-        25 => Some(FormatClass::Duration),
+        20 | 23 | 24 | 38 | 39 => Some(TimeKind::Date),
+        21 => Some(TimeKind::Time),
+        22 | 41 => Some(TimeKind::DateTime),
+        25 => Some(TimeKind::Duration),
         _ => None,
     }
 }
@@ -295,17 +290,13 @@ pub(crate) fn batches(source: &dyn ReadSource, opts: &ScanOptions) -> ReadResult
     }
     let rows = read_por_data(&mut stream, &variables, &mut columns, opts)?;
 
-    let arrays: Vec<Option<ArrayRef>> = columns
+    let columns: Vec<Option<(Field, ArrayRef)>> = columns
         .into_iter()
-        .map(|column| column.map(ColumnReader::finish))
+        .zip(&names)
+        .map(|(column, name)| column.map(|column| column.finish(name)))
         .collect();
-    let (fields, arrays): (Vec<Field>, Vec<ArrayRef>) = selected
-        .iter()
-        .filter_map(|&i| {
-            let array = arrays[i].clone()?;
-            Some((Field::new(names[i], array.data_type().clone(), true), array))
-        })
-        .unzip();
+    let (fields, arrays): (Vec<Field>, Vec<ArrayRef>) =
+        selected.iter().filter_map(|&i| columns[i].clone()).unzip();
     let schema = Arc::new(Schema::new(fields));
     let batch = if rows > 0 {
         Some(RecordBatch::try_new(Arc::clone(&schema), arrays)?)
@@ -388,8 +379,8 @@ fn read_por_header<R: Read>(stream: &mut PorStream<R>) -> Result<PorMetadata> {
                 for _write_format in 0..3 {
                     let _ = stream.read_integer()?;
                 }
-                let format_class = if width == 0 {
-                    format_class_from_por_type(pft)
+                let time_kind = if width == 0 {
+                    time_kind_of_type(pft)
                 } else {
                     None
                 };
@@ -400,7 +391,7 @@ fn read_por_header<R: Read>(stream: &mut PorStream<R>) -> Result<PorMetadata> {
                     print_format_width: pfw,
                     print_format_decimals: pfd,
                     label: None,
-                    format_class,
+                    time_kind,
                     missing: PorMissing::default(),
                     value_labels: Vec::new(),
                 });
@@ -508,10 +499,7 @@ fn last_variable(variables: &mut [PorVariable], tag: u8) -> Result<&mut PorVaria
 /// The values of a column read so far.
 enum Values {
     Float(Float64Builder),
-    Date(Date32Builder),
-    DateTime(TimestampMillisecondBuilder),
-    Time(Time64NanosecondBuilder),
-    Duration(DurationMicrosecondBuilder),
+    Time(TimeKind, Float64Builder),
     Text(StringViewBuilder),
 }
 
@@ -537,11 +525,8 @@ impl<'a> ColumnReader<'a> {
         let values = if var.is_string() || !labels.is_empty() {
             Values::Text(StringViewBuilder::new())
         } else {
-            match var.format_class {
-                Some(FormatClass::Date) => Values::Date(Date32Builder::new()),
-                Some(FormatClass::DateTime) => Values::DateTime(TimestampMillisecondBuilder::new()),
-                Some(FormatClass::Time) => Values::Time(Time64NanosecondBuilder::new()),
-                Some(FormatClass::Duration) => Values::Duration(DurationMicrosecondBuilder::new()),
+            match var.time_kind {
+                Some(kind) => Values::Time(kind, Float64Builder::new()),
                 None => Values::Float(Float64Builder::new()),
             }
         };
@@ -579,35 +564,39 @@ impl<'a> ColumnReader<'a> {
         }
     }
 
-    fn push_number(&mut self, number: f64) -> Result<()> {
+    fn push_number(&mut self, number: f64) {
         // NaN is the system-missing value.
         let missing = number.is_nan() || self.missing.is_some_and(|m| m.is_missing_num(number));
         let value = (!missing).then_some(number);
         match &mut self.values {
             Values::Float(out) => out.append_option(value),
-            Values::Date(out) => out.append_option(value.map(spss_date_to_days)),
-            Values::DateTime(out) => out.append_option(value.map(spss_datetime_to_millis)),
-            Values::Time(out) => out.append_option(value.map(spss_time_to_nanos)),
-            Values::Duration(out) => {
-                out.append_option(value.map(spss_duration_to_micros).transpose()?)
+            Values::Time(kind, out) => {
+                out.append_option(value.map(|value| spss_time(*kind, value)))
             }
             Values::Text(out) => match value {
                 Some(value) => self.number_labels.append(value, &mut self.buf, out),
                 None => out.append_null(),
             },
         }
-        Ok(())
     }
 
-    fn finish(self) -> ArrayRef {
-        match self.values {
+    /// The column, named `name`.
+    fn finish(self, name: &str) -> (Field, ArrayRef) {
+        let kind = match &self.values {
+            Values::Time(kind, _) => Some(*kind),
+            _ => None,
+        };
+        let array: ArrayRef = match self.values {
             Values::Float(mut out) => Arc::new(out.finish()),
-            Values::Date(mut out) => Arc::new(out.finish()),
-            Values::DateTime(mut out) => Arc::new(out.finish()),
-            Values::Time(mut out) => Arc::new(out.finish()),
-            Values::Duration(mut out) => Arc::new(out.finish()),
+            Values::Time(_, mut out) => Arc::new(out.finish()),
             Values::Text(mut out) => Arc::new(out.finish()),
-        }
+        };
+        let field = Field::new(name, array.data_type().clone(), true);
+        let field = match kind {
+            Some(kind) => kind.mark(field),
+            None => field,
+        };
+        (field, array)
     }
 }
 
@@ -638,7 +627,7 @@ fn read_por_data<R: Read>(
             } else {
                 let number = stream.maybe_read_double()?;
                 if let (Some(number), Some(column)) = (number, column) {
-                    column.push_number(number)?;
+                    column.push_number(number);
                 }
                 number.is_some()
             };
