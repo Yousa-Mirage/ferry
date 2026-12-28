@@ -432,3 +432,16 @@ test_that("a column of missing codes has no label", {
     data.frame(x = with_label(c(1, NA), "An answer"), x_missing = c(NA, "9"))
   )
 })
+
+test_that("spaces at the end of strings are kept in Stata files, as others fill up with them", {
+  df <- data.frame(x = c("a  ", "  b", "   ", "abcd"))
+  trimmed <- data.frame(x = c("a", "  b", "", "abcd"))
+
+  expect_roundtrip(df, formats = formats_with("dta"), empty_as_na = FALSE)
+  expect_roundtrip(
+    df,
+    trimmed,
+    formats = formats_with(c("sas7bdat", "xpt", "sav")),
+    empty_as_na = FALSE
+  )
+})

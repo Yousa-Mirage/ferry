@@ -159,7 +159,10 @@ values and the labels of their codes (\code{missing_labels} for Stata and SAS,
 These formats have no missing value for strings and store an empty string
 instead, so empty strings are read as \code{NA} by default. Set
 \code{empty_as_na = FALSE} to keep them as \code{""}, like \pkg{haven} does.
-Strings of spaces are data and are always kept.
+
+SAS and SPSS files fill strings up with spaces to the width of their column,
+so spaces at the end of a string can't be told from these and are dropped: a
+string of spaces only is an empty string. Stata files keep them.
 }
 
 \subsection{Value labels}{
@@ -187,6 +190,13 @@ Chinese or Japanese system, set \code{encoding} to its code page (\code{"GBK"},
 (e.g. \code{haven::write_dta(version = 13)}): if accented letters come out as
 pairs of odd characters, use \code{encoding = "UTF-8"}. Bytes that aren't valid
 in the encoding become the replacement character (U+FFFD), with a warning.
+Only the start of a character at the very end of a string, which programs
+leave when they cut text off at the width of its column, is dropped without
+one, as in \pkg{haven}.
+
+Text in R can't hold NUL bytes. Text of SAS and Stata files ends at its first
+NUL, and so does that of SPSS files, unless they are in UTF-8: from these,
+the NULs are left out.
 }
 
 \subsection{Deleted SAS rows}{
