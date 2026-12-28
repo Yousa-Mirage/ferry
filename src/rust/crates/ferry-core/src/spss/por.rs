@@ -203,23 +203,19 @@ impl<R: Read> PorStream<R> {
         parse_base30_double(&chars)
     }
 
-    fn read_integer(&mut self) -> Result<u64> {
-        let v = self.read_double()?;
-        if v.is_nan() || v < 0.0 || v > u64::MAX as f64 {
-            return Err(Error::ParseError(format!("POR: invalid integer: {}", v)));
-        }
-        Ok(v as u64)
+    fn read_integer(&mut self) -> Result<u32> {
+        parse_integer(self.read_double()?)
     }
 
     // Read a string field: <base30_len>/<n_bytes>.
     fn read_string_field(&mut self) -> Result<String> {
-        let len = self.read_integer()? as usize;
+        let len = self.read_integer()?;
         self.read_text(len)
     }
 
     // Read `len` characters of text, without the spaces it is padded with: an
     // empty string is written as one space.
-    fn read_text(&mut self, len: usize) -> Result<String> {
+    fn read_text(&mut self, len: u32) -> Result<String> {
         let mut text = String::new();
         for _ in 0..len {
             text.push(self.chars[usize::from(self.read_byte()?)]);
@@ -243,7 +239,7 @@ impl<R: Read> PorStream<R> {
         if c == b'Z' {
             return Ok(None);
         }
-        let len = self.read_double_peek(c)? as usize;
+        let len = parse_integer(self.read_double_peek(c)?)?;
         self.read_text(len).map(Some)
     }
 }
@@ -255,6 +251,15 @@ impl<R: Read> PorStream<R> {
 // Missing = "*." (handled by caller).
 fn parse_base30_double(chars: &[u8]) -> Result<f64> {
     base30::parse(chars).map_err(|e| Error::ParseError(format!("POR: {e}")))
+}
+
+/// `number` as a count, length or code, all of which fit in an `i32` too.
+fn parse_integer(number: f64) -> Result<u32> {
+    if number.fract() == 0.0 && (0.0..=f64::from(i32::MAX)).contains(&number) {
+        Ok(number as u32)
+    } else {
+        Err(Error::ParseError(format!("POR: invalid integer: {number}")))
+    }
 }
 
 // ─── Format class ─────────────────────────────────────────────────────────────
@@ -345,6 +350,7 @@ fn read_por_header<R: Read>(stream: &mut PorStream<R>) -> Result<PorMetadata> {
 
     // 5. Tag dispatch loop (metadata records).
     let mut variables: Vec<PorVariable> = Vec::new();
+    let mut recorded_variables = 0;
 
     loop {
         let tag = stream.read_char()?;
@@ -355,7 +361,7 @@ fn read_por_header<R: Read>(stream: &mut PorStream<R>) -> Result<PorMetadata> {
             }
             b'4' => {
                 // variable count
-                let _ = stream.read_integer()?;
+                recorded_variables = stream.read_integer()?;
             }
             b'5' => {
                 // precision, in base-30 digits
@@ -367,11 +373,11 @@ fn read_por_header<R: Read>(stream: &mut PorStream<R>) -> Result<PorMetadata> {
             }
             b'7' => {
                 // variable record: width, name, print_format(3), write_format(3)
-                let width = stream.read_integer()? as u32;
+                let width = stream.read_integer()?;
                 let name = stream.read_string_field()?;
-                let pft = stream.read_integer()? as u32;
-                let pfw = stream.read_integer()? as u32;
-                let pfd = stream.read_integer()? as u32;
+                let pft = stream.read_integer()?;
+                let pfw = stream.read_integer()?;
+                let pfd = stream.read_integer()?;
                 for _write_format in 0..3 {
                     let _ = stream.read_integer()?;
                 }
@@ -478,6 +484,12 @@ fn read_por_header<R: Read>(stream: &mut PorStream<R>) -> Result<PorMetadata> {
         }
     }
 
+    if variables.len() != recorded_variables as usize {
+        return Err(Error::ParseError(format!(
+            "POR: expected {recorded_variables} variables (as the header records), found {}",
+            variables.len()
+        )));
+    }
     Ok(PorMetadata {
         file_label,
         table: variables.iter().map(describe).collect(),
@@ -700,6 +712,25 @@ mod tests {
             Some(" ab")
         );
         assert_eq!(stream.maybe_read_string_field().unwrap(), None);
+    }
+
+    #[test]
+    fn integers_are_whole_numbers_in_range() {
+        // In base 30: 0, 30 and 2^31 - 1.
+        for (text, number) in [("0/", 0), ("10/", 30), ("2SB6CS7/", i32::MAX as u32)] {
+            assert_eq!(stream(text.as_bytes()).read_integer().unwrap(), number);
+        }
+        for text in ["1.F/", "-1/", "*.", "2SB6CS8/", "1+T/"] {
+            assert!(stream(text.as_bytes()).read_integer().is_err(), "{text}");
+        }
+    }
+
+    #[test]
+    fn text_with_a_length_that_is_no_integer_is_an_error() {
+        for field in ["1.F/ab", "-1/ab", "*.ab"] {
+            assert!(stream(field.as_bytes()).read_string_field().is_err());
+            assert!(stream(field.as_bytes()).maybe_read_string_field().is_err());
+        }
     }
 
     #[test]

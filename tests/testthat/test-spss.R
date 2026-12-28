@@ -286,3 +286,17 @@ test_that("negative zero is the same SPSS value as zero, like in haven", {
     add_missing_codes(read_haven(path), haven_missing_codes(path))
   )
 })
+
+test_that("an SPSS portable file with other variables than it records is an error, like haven", {
+  # It has 7.
+  sample <- normalizePath(test_file("haven", "spss", "sample.por"))
+  withr::local_dir(withr::local_tempdir())
+  for (n in c("6", "8")) {
+    path <- paste0(n, "-variables.por")
+    file.copy(sample, path)
+    patch_file(path, "47/5B/", charToRaw(sprintf("4%s/5B/", n)))
+
+    expect_error(haven::read_por(path), "Failed to parse")
+    expect_snapshot(read_por(path), error = TRUE)
+  }
+})
