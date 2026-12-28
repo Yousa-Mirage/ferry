@@ -23,3 +23,30 @@ test_that("a date with a fraction of a day is the day it's in, as R prints haven
     expect_equal(format(read_ours(path)$d), format(read_haven(path)$d))
   }
 })
+
+test_that("fractions of seconds are rounded to the unit they're read in, like haven", {
+  # haven writes these as seconds, or milliseconds in Stata; the nearest
+  # double to a decimal fraction can be just below it.
+  millis <- c(0.001, 0.29, 1.001, 1.005, 4.35, 1e9 + 0.123, -1.001)
+  expected <- data.frame(t = as.POSIXct(millis, tz = "UTC"))
+
+  for (ext in c("sas7bdat", "xpt", "sav", "dta")) {
+    path <- local_written(expected, ext)
+
+    expect_equal(read_ours(path), expected, tolerance = 1e-15)
+    # haven's own conversion of SPSS datetimes is off by up to a microsecond.
+    expect_equal(read_ours(path), read_haven(path), tolerance = 1e-5)
+  }
+})
+
+test_that("times of day keep their fraction of a second, like haven", {
+  seconds <- c(0.001, 0.29, 1.005, 4.35, 86399.999, 90000.5, 1 / 3)
+  expected <- data.frame(t = hms::hms(seconds))
+
+  for (ext in c("sas7bdat", "xpt", "sav")) {
+    path <- local_written(expected, ext)
+
+    expect_equal(read_ours(path), expected, tolerance = 1e-9)
+    expect_equal(read_ours(path), read_haven(path), tolerance = 1e-9)
+  }
+})

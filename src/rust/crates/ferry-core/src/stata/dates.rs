@@ -132,9 +132,10 @@ pub(crate) fn stata_date_to_days(value: f64, unit: StataDateUnit) -> Option<i32>
     }
 }
 
-/// The milliseconds since 1970-01-01 00:00 of a value of a datetime format.
+/// The milliseconds since 1970-01-01 00:00 of a value of a datetime format,
+/// rounded to whole ones.
 pub(crate) fn stata_datetime_to_millis(value: f64) -> Option<i64> {
-    whole(value)?.checked_sub(EPOCH_MILLIS)
+    whole(value.round())?.checked_sub(EPOCH_MILLIS)
 }
 
 #[cfg(test)]
@@ -220,7 +221,7 @@ mod tests {
     #[test]
     fn datetimes_are_milliseconds_from_1960() {
         assert_eq!(stata_datetime_to_millis(315_619_200_000.0), Some(0));
-        assert_eq!(stata_datetime_to_millis(315_619_200_001.9), Some(1));
+        assert_eq!(stata_datetime_to_millis(315_619_200_001.9), Some(2));
         assert_eq!(stata_datetime_to_millis(i64::MIN as f64), None);
         assert_eq!(stata_datetime_to_millis(1e19), None);
         assert_eq!(stata_datetime_to_millis(f64::NAN), None);

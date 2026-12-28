@@ -64,12 +64,12 @@ pub(crate) fn sas_date_to_days(days: f64) -> i32 {
 pub(crate) fn sas_datetime_to_micros(seconds: f64) -> i64 {
     let days = skipped_leap_days(seconds / SECONDS_PER_DAY as f64) - SAS_EPOCH_OFFSET_DAYS;
     let unix_seconds = seconds + days as f64 * SECONDS_PER_DAY as f64;
-    (unix_seconds * 1_000_000.0) as i64
+    (unix_seconds * 1_000_000.0).round() as i64
 }
 
 /// SAS time (seconds since midnight) → nanoseconds.
 pub(crate) fn sas_time_to_nanos(seconds: f64) -> i64 {
-    (seconds * 1_000_000_000.0) as i64
+    (seconds * 1_000_000_000.0).round() as i64
 }
 
 /// The columns `opts` asks for, each followed by its column of missing codes
