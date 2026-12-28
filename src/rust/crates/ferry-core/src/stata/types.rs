@@ -1,5 +1,5 @@
 use crate::variables::VariableMetadata;
-use std::sync::Arc;
+use std::collections::HashMap;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Endian {
@@ -33,8 +33,8 @@ pub struct Header {
     pub timestamp: Option<String>,
 }
 
-/// What the data reader needs to know about a variable. What users see is in
-/// [`Metadata::table`].
+/// What the data reader needs to know about a variable. What users see is what
+/// [`crate::stata::reader::StataReader::variables`] returns.
 #[derive(Debug, Clone)]
 pub struct Variable {
     pub name: String,
@@ -46,8 +46,10 @@ pub struct Variable {
 #[derive(Debug, Clone)]
 pub struct Metadata {
     pub variables: Vec<Variable>,
+    /// The variables without their value labels.
     pub table: Vec<VariableMetadata>,
-    pub value_labels: Vec<ValueLabel>,
+    /// The sets of value labels, by name.
+    pub value_labels: HashMap<String, ValueLabels>,
     pub sort_order: Vec<u32>,
     pub byte_order: Endian,
     pub row_count: u64,
@@ -68,7 +70,7 @@ impl Default for Metadata {
         Self {
             variables: Vec::new(),
             table: Vec::new(),
-            value_labels: Vec::new(),
+            value_labels: HashMap::new(),
             sort_order: Vec::new(),
             byte_order: Endian::Little,
             row_count: 0,
@@ -84,15 +86,5 @@ impl Default for Metadata {
     }
 }
 
-#[derive(Debug, Clone)]
-pub struct ValueLabel {
-    pub name: String,
-    pub mapping: Arc<Vec<(ValueLabelKey, String)>>,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub enum ValueLabelKey {
-    Integer(i32),
-    Double(f64),
-    Str(String),
-}
+/// The values and labels of a set of value labels, in file order.
+pub type ValueLabels = Vec<(i32, String)>;

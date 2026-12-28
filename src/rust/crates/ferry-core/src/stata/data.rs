@@ -13,7 +13,7 @@ use crate::stata::dates::{
 };
 use crate::stata::error::{Error, Result};
 use crate::stata::reader::StataReader;
-use crate::stata::types::{Endian, Metadata, NumericType, ValueLabelKey, VarType};
+use crate::stata::types::{Endian, Metadata, NumericType, VarType};
 use crate::stata::value::{
     missing_rules, offset_to_stata_label, read_f32, read_f32_tagged, read_f64, read_f64_tagged,
     read_i16, read_i16_tagged, read_i32, read_i32_tagged, read_i8, read_i8_tagged, MissingRules,
@@ -137,11 +137,8 @@ fn columns(reader: &StataReader, opts: &ScanOptions) -> ReadResult<Vec<OutputCol
         let start = fields.last().map_or(0, |f| f.end);
         fields.push(start..start + usize::from(*width));
     }
-    let labels = if opts.value_labels_as_strings {
-        number_labels(metadata)
-    } else {
-        HashMap::new()
-    };
+    // Variables that share a set of value labels share its lookup table.
+    let mut number_labels: HashMap<&str, Arc<NumberLabels>> = HashMap::new();
     let strls = if selected
         .iter()
         .any(|&i| variables[i].var_type == VarType::StrL)
@@ -208,10 +205,18 @@ fn columns(reader: &StataReader, opts: &ScanOptions) -> ReadResult<Vec<OutputCol
                     endian,
                     rules: missing_rules(version),
                 };
-                let labels = variable
+                let set = variable
                     .value_label_name
                     .as_ref()
-                    .and_then(|name| labels.get(name));
+                    .filter(|_| opts.value_labels_as_strings);
+                let labels = set.and_then(|name| {
+                    let labels = metadata.value_labels.get(name)?;
+                    let table = number_labels.entry(name).or_insert_with(|| {
+                        let labels = labels.iter().map(|(v, l)| (f64::from(*v), l.clone()));
+                        Arc::new(labels.collect())
+                    });
+                    Some(&*table)
+                });
                 let time = stata_time_format_kind(variable.format.as_deref(), &variable.var_type);
                 let values = match (labels, time) {
                     (Some(labels), _) => labelled_column(name, field.clone(), cell, labels),
@@ -312,25 +317,6 @@ fn number_column(name: &str, field: Range<usize>, cell: NumberCell, version: u16
 /// converted to R.
 fn long_needs_int64(ds_format: u16) -> bool {
     ds_format < 113
-}
-
-/// The value labels of numbers, by the name of their set.
-fn number_labels(metadata: &Metadata) -> HashMap<&String, Arc<NumberLabels>> {
-    metadata
-        .value_labels
-        .iter()
-        .map(|set| {
-            let labels = set.mapping.iter().filter_map(|(key, label)| {
-                let value = match key {
-                    ValueLabelKey::Integer(v) => f64::from(*v),
-                    ValueLabelKey::Double(v) => *v,
-                    ValueLabelKey::Str(_) => return None,
-                };
-                Some((value, label.clone()))
-            });
-            (&set.name, Arc::new(labels.collect()))
-        })
-        .collect()
 }
 
 /// The text of a `str#` cell: up to its first NUL. Stata pads with NULs, so

@@ -258,7 +258,7 @@ pub fn readstat_metadata(
                 row_count: Some(meta.row_count),
                 file_label: meta.data_label.as_deref().and_then(non_empty),
                 encoding: Some(meta.encoding.name().to_string()),
-                variables: meta.table.clone(),
+                variables: reader.variables(),
             }
         }
         ReadStatFormat::Spss => {

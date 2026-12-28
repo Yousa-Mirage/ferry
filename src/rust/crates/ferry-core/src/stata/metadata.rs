@@ -1,12 +1,11 @@
 use crate::source::read_bytes;
 use crate::stata::encoding;
 use crate::stata::error::{Error, Result};
-use crate::stata::types::{
-    Endian, Header, Metadata, NumericType, ValueLabel, ValueLabelKey, VarType, Variable,
-};
-use crate::stata::value::{missing_rules, offset_to_stata_label, read_i32_tagged, MissingRules};
+use crate::stata::types::{Endian, Header, Metadata, NumericType, ValueLabels, VarType, Variable};
+use crate::stata::value::{offset_to_stata_label, read_i32_tagged, MissingRules};
 use crate::variables::VariableMetadata;
 use byteorder::{BigEndian, LittleEndian, ReadBytesExt};
+use std::collections::HashMap;
 use std::io::{Read, Seek, SeekFrom};
 
 /// `encoding` overrides the text encoding, which formats before 118 don't
@@ -126,44 +125,17 @@ pub fn read_metadata<R: Read + Seek>(
         }
     }
 
-    let value_labels = read_value_labels(reader, header, &layout, &metadata)?;
-
-    for (variable, var) in table.iter_mut().zip(&metadata.variables) {
-        let set = var
-            .value_label_name
-            .as_ref()
-            .and_then(|name| value_labels.iter().find(|set| &set.name == name));
-        if let Some(set) = set {
-            variable.value_labels = label_pairs(set, missing_rules(header.version));
-        }
-    }
-
+    metadata.value_labels = read_value_labels(reader, header, &layout, &metadata)?;
     metadata.table = table;
-    metadata.value_labels = value_labels;
 
     Ok(metadata)
 }
 
-/// The codes and labels of `set`, in file order. Its mapping holds each
-/// integer twice (as `Integer` and `Double`): the first is kept.
-fn label_pairs(set: &ValueLabel, rules: MissingRules) -> Vec<(String, String)> {
-    let mut seen = std::collections::HashSet::new();
-    set.mapping
+/// `labels` with their values as text (see [`value_label_code`]).
+pub(crate) fn label_codes(labels: &ValueLabels, rules: MissingRules) -> Vec<(String, String)> {
+    labels
         .iter()
-        .map(|(key, label)| {
-            let code = match key {
-                ValueLabelKey::Integer(v) => value_label_code(*v, rules),
-                // Stata label keys are integers; the double copy must give
-                // the same text.
-                ValueLabelKey::Double(v) if v.fract() == 0.0 && v.abs() <= f64::from(i32::MAX) => {
-                    value_label_code(*v as i32, rules)
-                }
-                ValueLabelKey::Double(v) => v.to_string(),
-                ValueLabelKey::Str(s) => s.clone(),
-            };
-            (code, label.clone())
-        })
-        .filter(|(code, _)| seen.insert(code.clone()))
+        .map(|(value, label)| (value_label_code(*value, rules), label.clone()))
         .collect()
 }
 
@@ -518,9 +490,10 @@ fn read_value_labels<R: Read + Seek>(
     header: &Header,
     layout: &Layout,
     metadata: &Metadata,
-) -> Result<Vec<ValueLabel>> {
+) -> Result<HashMap<String, ValueLabels>> {
+    let mut sets = HashMap::new();
     let Some(offset) = metadata.value_labels_offset else {
-        return Ok(Vec::new());
+        return Ok(sets);
     };
 
     reader.seek(SeekFrom::Start(offset))?;
@@ -532,18 +505,14 @@ fn read_value_labels<R: Read + Seek>(
     // What a file without tags has after its data is its value labels.
     let end = reader.seek(SeekFrom::End(0))?;
     reader.seek(SeekFrom::Start(position))?;
-    let mut sets = Vec::new();
     while if layout.file_is_xmlish {
         starts_value_label_set(reader)?
     } else {
         reader.stream_position()? < end
     } {
-        sets.push(read_value_label_set(
-            reader,
-            header.endian,
-            layout,
-            metadata.encoding,
-        )?);
+        let (name, labels) =
+            read_value_label_set(reader, header.endian, layout, metadata.encoding)?;
+        sets.insert(name, labels);
     }
     Ok(sets)
 }
@@ -565,7 +534,7 @@ fn read_value_label_set<R: Read + Seek>(
     endian: Endian,
     layout: &Layout,
     encoding: &'static encoding_rs::Encoding,
-) -> Result<ValueLabel> {
+) -> Result<(String, ValueLabels)> {
     // Old tables hold `len` 2-byte values, then as many 8-byte labels.
     let old_style = layout.value_label_table_len_len == 2;
     let len = if old_style {
@@ -589,19 +558,7 @@ fn read_value_label_set<R: Read + Seek>(
         value_labels(&table, endian, encoding)
             .ok_or_else(|| Error::ParseError(format!("the value labels {name} are damaged")))?
     };
-    let mapping = labels
-        .into_iter()
-        .flat_map(|(value, label)| {
-            [
-                (ValueLabelKey::Integer(value), label.clone()),
-                (ValueLabelKey::Double(f64::from(value)), label),
-            ]
-        })
-        .collect();
-    Ok(ValueLabel {
-        name,
-        mapping: std::sync::Arc::new(mapping),
-    })
+    Ok((name, labels))
 }
 
 /// The values and labels of a table of a format before 106.
@@ -609,7 +566,7 @@ fn old_value_labels(
     table: &[u8],
     endian: Endian,
     encoding: &'static encoding_rs::Encoding,
-) -> Vec<(i32, String)> {
+) -> ValueLabels {
     let (values, texts) = table.split_at(table.len() / 10 * 2);
     let values = values.as_chunks::<2>().0.iter().map(|&value| match endian {
         Endian::Little => i16::from_le_bytes(value),
@@ -627,7 +584,7 @@ fn value_labels(
     table: &[u8],
     endian: Endian,
     encoding: &'static encoding_rs::Encoding,
-) -> Option<Vec<(i32, String)>> {
+) -> Option<ValueLabels> {
     if table.is_empty() {
         return Some(Vec::new());
     }

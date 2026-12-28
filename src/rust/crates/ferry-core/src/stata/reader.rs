@@ -1,8 +1,10 @@
 use crate::source::{InMemorySource, LocalFileSource, ReadSource};
 use crate::stata::error::Result;
 use crate::stata::header::read_header;
-use crate::stata::metadata::read_metadata;
+use crate::stata::metadata::{label_codes, read_metadata};
 use crate::stata::types::{Header, Metadata};
+use crate::stata::value::missing_rules;
+use crate::variables::VariableMetadata;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -70,6 +72,21 @@ impl StataReader {
     }
     pub fn header(&self) -> &Header {
         &self.header
+    }
+
+    /// The variables as users see them. Their value labels are only put in this
+    /// form here: a read of the data doesn't need them so, and many variables
+    /// may share a large set.
+    pub(crate) fn variables(&self) -> Vec<VariableMetadata> {
+        let rules = missing_rules(self.header.version);
+        let mut table = self.metadata.table.clone();
+        for (variable, stored) in table.iter_mut().zip(&self.metadata.variables) {
+            let set = stored.value_label_name.as_ref();
+            if let Some(labels) = set.and_then(|name| self.metadata.value_labels.get(name)) {
+                variable.value_labels = label_codes(labels, rules);
+            }
+        }
+        table
     }
 
     /// The underlying source backing this reader. Used internally to hand

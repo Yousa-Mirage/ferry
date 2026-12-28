@@ -72,6 +72,50 @@ test_that("labels of numbers that are missing only from Stata 8 on match haven's
   )
 })
 
+test_that("variables that share a set of Stata value labels each have haven's labels", {
+  path <- withr::local_tempfile(fileext = ".dta")
+  labels <- c(no = 0L, yes = 1L, unknown = 9L)
+  df <- data.frame(first = 1:2)
+  df$first <- haven::labelled(c(0L, 9L), labels)
+  df$other <- haven::labelled(c(1L, 5L), labels)
+  haven::write_dta(df, path)
+  # haven writes a set for each variable, named like it: give `other` the one of
+  # `first`, by the names of the sets, where the names in the file end.
+  name <- function(x) c(charToRaw(x), raw(129 - nchar(x)))
+  patch_file(
+    path,
+    c(name("first"), name("other"), charToRaw("</value_label_names>")),
+    c(name("first"), name("first"), charToRaw("</value_label_names>"))
+  )
+
+  expect_equal(
+    read_readstat_metadata(path)$value_labels,
+    haven_value_labels(path)
+  )
+  expect_equal(
+    read_ours(path, value_labels = TRUE),
+    data.frame(first = c("no", "unknown"), other = c("yes", "5"))
+  )
+})
+
+test_that("a Stata value labelled twice has both labels, like in haven", {
+  path <- withr::local_tempfile(fileext = ".dta")
+  df <- data.frame(id = 1:2)
+  df$x <- haven::labelled(c(1L, 1L), c(one = 1L, two = 1234567L))
+  haven::write_dta(df, path)
+  int32 <- function(x) writeBin(as.integer(x), raw(), endian = "little")
+  patch_file(path, int32(1234567), int32(1))
+
+  expect_equal(
+    read_readstat_metadata(path)$value_labels,
+    list(x = c(one = 1, two = 1))
+  )
+  expect_equal(
+    read_readstat_metadata(path)$value_labels,
+    haven_value_labels(path)
+  )
+})
+
 test_that("dataset labels match haven", {
   for (file in haven_fixtures()) {
     path <- fixture(file)
