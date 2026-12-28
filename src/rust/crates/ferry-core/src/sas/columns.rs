@@ -53,9 +53,10 @@ fn skipped_leap_days(days: f64) -> i32 {
     MARCH_1.iter().take_while(|&&first| days >= first).count() as i32
 }
 
-/// SAS date (days since 1960-01-01) → days since 1970-01-01.
+/// SAS date (days since 1960-01-01) → days since 1970-01-01, without the
+/// fraction of a day it may have.
 pub(crate) fn sas_date_to_days(days: f64) -> i32 {
-    let days = days.round();
+    let days = days.floor();
     days as i32 + skipped_leap_days(days) - SAS_EPOCH_OFFSET_DAYS
 }
 
@@ -250,8 +251,8 @@ mod tests {
     }
 
     #[test]
-    fn dates_are_rounded_to_the_nearest_day() {
-        assert_eq!(sas_date_to_days(100.6), 101 - SAS_EPOCH_OFFSET_DAYS);
+    fn the_fraction_of_a_date_is_dropped() {
+        assert_eq!(sas_date_to_days(100.6), 100 - SAS_EPOCH_OFFSET_DAYS);
         assert_eq!(sas_date_to_days(-100.6), -101 - SAS_EPOCH_OFFSET_DAYS);
     }
 

@@ -127,7 +127,7 @@ fn whole(value: f64) -> Option<i64> {
 /// The days since 1970-01-01 of a value of a date format.
 pub(crate) fn stata_date_to_days(value: f64, unit: StataDateUnit) -> Option<i32> {
     match unit {
-        StataDateUnit::Day => i32::try_from(whole(value)?.checked_sub(EPOCH_DAYS)?).ok(),
+        StataDateUnit::Day => i32::try_from(whole(value.floor())?.checked_sub(EPOCH_DAYS)?).ok(),
         _ => stata_period_to_days(value, unit),
     }
 }
@@ -208,11 +208,11 @@ mod tests {
     }
 
     #[test]
-    fn days_are_counted_from_1960_and_truncated() {
+    fn days_are_counted_from_1960_without_their_fraction() {
         let day = |v| stata_date_to_days(v, StataDateUnit::Day);
         assert_eq!(day(0.0), days(1960, 1, 1));
         assert_eq!(day(3653.9), days(1970, 1, 1));
-        assert_eq!(day(-0.5), days(1960, 1, 1));
+        assert_eq!(day(-0.5), days(1959, 12, 31));
         assert_eq!(day(1e10), None);
         assert_eq!(day(f64::NAN), None);
     }
