@@ -505,13 +505,18 @@ impl RowGroups {
     fn read_rows(&mut self, out: &mut Vec<u8>, want: usize) -> Result<usize> {
         let n = self.rows.read_rows(out, want)?;
         if n < want && self.rows.cut_off {
-            return Err(Error::Io(std::io::Error::new(
-                ErrorKind::UnexpectedEof,
-                "failed to fill whole buffer",
-            )));
+            return Err(unexpected_end());
         }
         Ok(n)
     }
+}
+
+/// The error of a file that was cut off.
+fn unexpected_end() -> Error {
+    Error::Io(std::io::Error::new(
+        ErrorKind::UnexpectedEof,
+        "failed to fill whole buffer",
+    ))
 }
 
 /// The batches of a compressed file. Its rows have to be uncompressed in
@@ -672,6 +677,8 @@ struct CompressedRows {
     done: bool,
     /// The file ended without the code that ends the data of a .sav.
     cut_off: bool,
+    /// It was cut off inside of a row.
+    cut_in_row: bool,
 }
 
 impl CompressedRows {
@@ -709,6 +716,7 @@ impl CompressedRows {
             record_len: row_len(metadata),
             done: false,
             cut_off: false,
+            cut_in_row: false,
         })
     }
 
@@ -740,6 +748,8 @@ impl CompressedRows {
                         None => {
                             self.done = true;
                             self.cut_off = matches!(self.blocks, BytecodeBlocks::Sav { .. });
+                            self.cut_in_row =
+                                self.cut_off && (row_pos > 0 || self.block_pos < self.block.len());
                             break;
                         }
                     },
@@ -781,6 +791,9 @@ pub(crate) fn count_rows(
     loop {
         scratch.clear();
         let n = rows.read_rows(&mut scratch, 4096)?;
+        if rows.cut_in_row {
+            return Err(unexpected_end());
+        }
         if n == 0 {
             return Ok(count);
         }
