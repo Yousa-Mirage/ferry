@@ -5,8 +5,8 @@ test_that("a date with a fraction of a day is the day it's in, as R prints haven
   for (ext in c("sas7bdat", "xpt", "sav", "dta")) {
     path <- local_written(data.frame(d = dates), ext)
 
-    expect_equal(read_ours(path), expected)
-    expect_equal(format(read_ours(path)$d), format(read_haven(path)$d))
+    expect_equal_data(read_codes(path), expected)
+    expect_equal(format(read_codes(path)$d), format(read_haven(path)$d))
   }
 })
 
@@ -19,9 +19,9 @@ test_that("fractions of seconds are rounded to the unit they're read in, like ha
   for (ext in c("sas7bdat", "xpt", "sav", "dta")) {
     path <- local_written(expected, ext)
 
-    expect_equal(read_ours(path), expected, tolerance = 1e-15)
+    expect_equal_data(read_codes(path), expected, tolerance = 1e-15)
     # haven's own conversion of SPSS datetimes is off by up to a microsecond.
-    expect_equal(read_ours(path), read_haven(path), tolerance = 1e-5)
+    expect_equal_data(read_codes(path), read_haven(path), tolerance = 1e-5)
   }
 })
 
@@ -32,8 +32,8 @@ test_that("times of day keep their fraction of a second, like haven", {
   for (ext in c("sas7bdat", "xpt", "sav")) {
     path <- local_written(expected, ext)
 
-    expect_equal(read_ours(path), expected, tolerance = 1e-9)
-    expect_equal(read_ours(path), read_haven(path), tolerance = 1e-9)
+    expect_equal_data(read_codes(path), expected, tolerance = 1e-9)
+    expect_equal_data(read_codes(path), read_haven(path), tolerance = 1e-9)
   }
 })
 
@@ -46,8 +46,8 @@ test_that("microseconds of SPSS and SAS datetimes are kept, like haven", {
     path <- local_written(expected, ext)
 
     # As exactly as SPSS files can: it counts from 1582.
-    expect_equal(read_ours(path), expected, tolerance = 1e-6)
-    expect_equal(read_ours(path), read_haven(path), tolerance = 1e-6)
+    expect_equal_data(read_codes(path), expected, tolerance = 1e-6)
+    expect_equal_data(read_codes(path), read_haven(path), tolerance = 1e-6)
   }
 })
 
@@ -59,9 +59,9 @@ test_that("times of any length are read as they are, like haven", {
   for (ext in c("sas7bdat", "xpt", "sav")) {
     path <- local_written(expected, ext)
 
-    expect_no_warning(df <- read_ours(path))
-    expect_equal(df, expected, tolerance = 1e-15)
-    expect_equal(df, read_haven(path), tolerance = 1e-15)
+    expect_no_warning(df <- read_codes(path))
+    expect_equal_data(df, expected, tolerance = 1e-15)
+    expect_equal_data(df, read_haven(path), tolerance = 1e-15)
   }
 })
 
@@ -73,8 +73,8 @@ test_that("SPSS durations of any length are read as they are", {
   )
   expected <- data.frame(t = as.difftime(seconds, units = "secs"))
 
-  expect_no_warning(df <- read_ours(path))
-  expect_equal(df, expected, tolerance = 1e-15)
+  expect_no_warning(df <- read_codes(path))
+  expect_equal_data(df, expected, tolerance = 1e-15)
 })
 
 test_that("SAS formats decide what is a date, a datetime or a time, like haven", {
@@ -132,7 +132,7 @@ test_that("SAS formats decide what is a date, a datetime or a time, like haven",
 
   for (ext in c("sas7bdat", "xpt")) {
     path <- local_written(df, ext)
-    expect_equal(read_ours(path), read_haven(path))
+    expect_equal_data(read_codes(path), read_haven(path))
   }
 })
 
@@ -143,5 +143,8 @@ test_that("user-defined SAS formats named like SAS's leave numbers as they are",
     c = structure(19000, format.sas = "DTGROUP")
   )
   path <- local_written(df, "sas7bdat")
-  expect_equal(read_ours(path), tibble::tibble(a = 19000, b = 19000, c = 19000))
+  expect_equal_data(
+    read_codes(path),
+    tibble::tibble(a = 19000, b = 19000, c = 19000)
+  )
 })

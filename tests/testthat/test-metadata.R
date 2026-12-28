@@ -2,7 +2,7 @@ test_that("variables match haven", {
   for (file in haven_fixtures()) {
     path <- fixture(file)
 
-    expect_equal(
+    expect_equal_data(
       read_readstat_metadata(path)$variables,
       haven_variables(path)
     )
@@ -92,8 +92,8 @@ test_that("variables that share a set of Stata value labels each have haven's la
     read_readstat_metadata(path)$value_labels,
     haven_value_labels(path)
   )
-  expect_equal(
-    read_ours(path, value_labels = TRUE),
+  expect_equal_data(
+    read_readstat(path),
     data.frame(first = c("no", "unknown"), other = c("yes", "5"))
   )
 })
@@ -253,7 +253,7 @@ test_that("encoding decodes the variables of a Stata 13 file like haven", {
   path <- withr::local_tempfile(fileext = ".dta")
   write_gbk_dta(path)
 
-  expect_equal(
+  expect_equal_data(
     read_readstat_metadata(path, encoding = "GBK")$variables,
     haven_variables(path, encoding = "GBK")
   )

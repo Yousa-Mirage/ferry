@@ -4,7 +4,7 @@ test_that("every test file of haven is read like haven reads it", {
   for (file in haven_test_files()) {
     path <- test_file(file)
 
-    expect_equal(read_ours(path), read_haven(path))
+    expect_equal_data(read_codes(path), read_haven(path))
   }
 })
 
@@ -14,7 +14,7 @@ test_that("every test file of haven has the variables haven reads", {
     variables <- read_readstat_metadata(path)$variables
     rownames(variables) <- NULL
 
-    expect_equal(variables, haven_variables(path))
+    expect_equal_data(variables, haven_variables(path))
   }
 })
 
@@ -35,8 +35,8 @@ test_that("skipping up to and past the last row of haven's test files leaves the
     n <- nrow(df)
 
     for (skip in unique(c(0, 1, n - 1, n, n + 1))) {
-      expect_equal(
-        read_ours(path, skip = skip),
+      expect_equal_data(
+        read_codes(path, skip = skip),
         slice_rows(df, seq_len(n) > skip)
       )
     }
@@ -50,8 +50,8 @@ test_that("limiting the rows of haven's test files up to and past the last reads
     n <- nrow(df)
 
     for (n_max in unique(c(0, 1, n, n + 1))) {
-      expect_equal(
-        read_ours(path, n_max = n_max),
+      expect_equal_data(
+        read_codes(path, n_max = n_max),
         slice_rows(df, seq_len(n) <= n_max)
       )
     }
@@ -64,7 +64,7 @@ test_that("each column of haven's test files can be read alone", {
     df <- read_haven(path)
 
     for (name in names(df)) {
-      expect_equal(read_ours(path, col_select = name), df[name])
+      expect_equal_data(read_codes(path, col_select = name), df[name])
     }
   }
 })
@@ -89,7 +89,7 @@ test_that("a SAS catalog labels numeric and character columns", {
     meta$value_labels[c("gender", "workshop")],
     list(gender = c(Female = "f", Male = "m"), workshop = c(R = 1, SAS = 2))
   )
-  expect_equal(
+  expect_equal_data(
     read_sas(data, catalog_file = catalog, col_select = "workshop"),
     read_haven(data, catalog_file = catalog, value_labels = TRUE)["workshop"]
   )
@@ -105,9 +105,9 @@ test_that("a SAS catalog that doesn't record its encoding is read in the data fi
 })
 
 test_that("SAS dates and times are the ones haven's tests expect", {
-  df <- read_ours(test_file("haven/sas/datetime.sas7bdat"))
+  df <- read_codes(test_file("haven/sas/datetime.sas7bdat"))
 
-  expect_equal(
+  expect_equal_data(
     df[1, 1:5],
     data.frame(
       VAR1 = ISOdatetime(2015, 02, 02, 14, 42, 12, "UTC"),
@@ -122,8 +122,8 @@ test_that("SAS dates and times are the ones haven's tests expect", {
 test_that("SAS dates after year 4000 are the ones haven's tests expect", {
   dates <- as.Date(c("2022-08-10", "7777-07-07", "9999-09-09"))
 
-  expect_equal(
-    read_ours(test_file("haven/sas/far-future-dates.xpt")),
+  expect_equal_data(
+    read_codes(test_file("haven/sas/far-future-dates.xpt")),
     data.frame(
       date = dates,
       datetime = as.POSIXct(paste(dates, "12:00"), tz = "UTC")
@@ -132,7 +132,7 @@ test_that("SAS dates after year 4000 are the ones haven's tests expect", {
 })
 
 test_that("SAS special missing values have the codes haven's tests expect", {
-  df <- read_ours(
+  df <- read_codes(
     test_file("haven/sas/tagged-na.sas7bdat"),
     missing_codes = "x"
   )
@@ -167,7 +167,7 @@ test_that("SPSS labels in another encoding are UTF-8", {
 })
 
 test_that("SPSS dates and times are the ones haven's tests expect", {
-  df <- read_ours(test_file("haven/spss/datetime.sav"))
+  df <- read_codes(test_file("haven/spss/datetime.sav"))
 
   expect_equal(df$date[[1]], as.Date("2014-09-22"))
   expect_equal(
@@ -180,9 +180,9 @@ test_that("SPSS dates and times are the ones haven's tests expect", {
 test_that("SPSS user-defined missing values are kept only when asked for", {
   path <- test_file("haven/spss/labelled-num-na.sav")
 
-  expect_equal(read_ours(path)[[1]], with_label(c(1, NA), "Only one value"))
+  expect_equal(read_codes(path)[[1]], with_label(c(1, NA), "Only one value"))
   expect_equal(
-    read_ours(path, user_na = TRUE)[[1]],
+    read_codes(path, user_na = TRUE)[[1]],
     with_label(c(1, 9), "Only one value")
   )
 })
@@ -190,8 +190,8 @@ test_that("SPSS user-defined missing values are kept only when asked for", {
 # Stata --------------------------------------------------------------------
 
 test_that("old Stata %d dates are dates", {
-  expect_equal(
-    read_ours(test_file("haven/stata/datetime-d.dta"))["date"],
+  expect_equal_data(
+    read_codes(test_file("haven/stata/datetime-d.dta"))["date"],
     data.frame(date = as.Date("2015-11-02"))
   )
 })
@@ -201,7 +201,7 @@ test_that("Stata special missing values of any numeric type have the codes haven
     path <- test_file("haven/stata", paste0("tagged-na-", type, ".dta"))
 
     expect_equal(
-      read_ours(path, missing_codes = "x")$x_missing,
+      read_codes(path, missing_codes = "x")$x_missing,
       c(rep(NA, 5), ".a", ".h", ".z")
     )
     expect_equal(

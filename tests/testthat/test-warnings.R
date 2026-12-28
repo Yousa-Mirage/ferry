@@ -3,10 +3,10 @@ test_that("compressed SAS rows with a corrupt length are read as SAS does, with 
   path <- local_corrupt_sas(c(2, 4))
 
   expect_warning(
-    df <- read_ours(path),
+    df <- read_codes(path),
     class = "ferry_warning_corrupt_row_length"
   )
-  expect_equal(df, expected)
+  expect_equal_data(df, expected)
 })
 
 test_that("read warnings share the class ferry_warning", {
@@ -73,7 +73,7 @@ test_that("a row that can't be read is no error if it isn't asked for", {
   path <- local_corrupt_sas_pages(5000, cut = TRUE)
 
   df <- data.frame(row = 1:4999, text = strrep("a", 2000))
-  expect_equal(read_ours(path, n_max = 4999, threads = 4), df)
+  expect_equal_data(read_codes(path, n_max = 4999, threads = 4), df)
 })
 
 test_that("only text that is read is counted as invalid with any threads", {
@@ -109,10 +109,10 @@ test_that("SAS column names past the column text are read from its last block, w
   corrupt_sas_column_names(path, c(1, 3))
 
   expect_warning(
-    df <- read_ours(path),
+    df <- read_codes(path),
     class = "ferry_warning_column_text_out_of_range"
   )
-  expect_equal(df, expected)
+  expect_equal_data(df, expected)
 })
 
 test_that("the column text warning names the columns", {
@@ -135,10 +135,10 @@ test_that("a SAS catalog block that can't be read in full keeps the labels read,
   corrupt_catalog_label_count(corrupt, "$GENDER")
 
   expect_warning(
-    df <- read_ours(path, value_labels = TRUE, catalog_file = corrupt),
+    df <- read_readstat(path, catalog_file = corrupt),
     class = "ferry_warning_unreadable_catalog_blocks"
   )
-  expect_equal(
+  expect_equal_data(
     df,
     read_haven(path, value_labels = TRUE, catalog_file = catalog)
   )
@@ -217,8 +217,8 @@ test_that("the invalid text warning counts the values and suggests encoding for 
 test_that("text read in the encoding it's in has no invalid text warning", {
   path <- fixture("stata", "stata1_encoding_118.dta")
 
-  expect_no_warning(df <- read_ours(path, encoding = "latin1"))
-  expect_equal(df, read_haven(path, encoding = "latin1"))
+  expect_no_warning(df <- read_codes(path, encoding = "latin1"))
+  expect_equal_data(df, read_haven(path, encoding = "latin1"))
 })
 
 test_that("the invalid text warning lists only the first five columns", {
@@ -240,10 +240,10 @@ test_that("invalid text in a SAS file is read as U+FFFD, with a warning", {
   patch_file(path, "Dxss", charToRaw("D\xfcss"))
 
   expect_warning(
-    df <- read_ours(path),
+    df <- read_codes(path),
     class = "ferry_warning_invalid_text"
   )
-  expect_equal(df, data.frame(x = c("D\ufffdsseldorf", "ok")))
+  expect_equal_data(df, data.frame(x = c("D\ufffdsseldorf", "ok")))
 })
 
 test_that("invalid text in an xpt file is read as U+FFFD, with a warning", {
@@ -252,10 +252,10 @@ test_that("invalid text in an xpt file is read as U+FFFD, with a warning", {
   patch_file(path, "Dxss", charToRaw("D\xfcss"))
 
   expect_warning(
-    df <- read_ours(path),
+    df <- read_codes(path),
     class = "ferry_warning_invalid_text"
   )
-  expect_equal(df, data.frame(x = c("D\ufffdsseldorf", "ok")))
+  expect_equal_data(df, data.frame(x = c("D\ufffdsseldorf", "ok")))
 })
 
 # Write `df` with haven to an SPSS file, and make its encoding GBK (code page
@@ -272,10 +272,10 @@ test_that("text of an xpt file is read up to a NUL, like haven, with a warning",
   patch_file(path, "Q", as.raw(0))
 
   expect_warning(
-    df <- read_ours(path),
+    df <- read_codes(path),
     class = "ferry_warning_text_after_nul"
   )
-  expect_equal(df, read_haven(path))
+  expect_equal_data(df, read_haven(path))
 })
 
 test_that("text of an SPSS file is read up to a NUL, like haven, with a warning", {
@@ -289,10 +289,10 @@ test_that("text of an SPSS file is read up to a NUL, like haven, with a warning"
   patch_file(path, "Q", as.raw(0))
 
   expect_warning(
-    df <- read_ours(path),
+    df <- read_codes(path),
     class = "ferry_warning_text_after_nul"
   )
-  expect_equal(df, read_haven(path))
+  expect_equal_data(df, read_haven(path))
 })
 
 test_that("NULs are left out of the text of UTF-8 SPSS files, like haven", {
@@ -300,8 +300,8 @@ test_that("NULs are left out of the text of UTF-8 SPSS files, like haven", {
   haven::write_sav(data.frame(x = c("abQcd", "ok")), path, compress = "none")
   patch_file(path, "Q", as.raw(0))
 
-  expect_no_warning(df <- read_ours(path))
-  expect_equal(df, read_haven(path))
+  expect_no_warning(df <- read_codes(path))
+  expect_equal_data(df, read_haven(path))
 })
 
 test_that("value labels are read up to a NUL, like haven", {
@@ -310,9 +310,9 @@ test_that("value labels are read up to a NUL, like haven", {
   write_gbk_sav(df, path)
   patch_file(path, "Q", as.raw(0))
 
-  df <- read_ours(path, value_labels = TRUE)
-  expect_equal(df, data.frame(x = c("low", "high")))
-  expect_equal(df, read_haven(path, value_labels = TRUE))
+  df <- read_readstat(path)
+  expect_equal_data(df, data.frame(x = c("low", "high")))
+  expect_equal_data(df, read_haven(path, value_labels = TRUE))
 })
 
 test_that("the warning about NULs names the columns", {
@@ -341,10 +341,10 @@ test_that("strLs that aren't in a Stata file are NA, with a warning", {
   write_missing_strl(path)
 
   expect_warning(
-    df <- read_ours(path, empty_as_na = FALSE),
+    df <- read_codes(path, empty_as_na = FALSE),
     class = "ferry_warning_missing_long_text"
   )
-  expect_equal(
+  expect_equal_data(
     df,
     data.frame(x = c(strrep(c("a", "b"), 3000), NA, ""))
   )
@@ -355,24 +355,24 @@ test_that("strLs that aren't in a Stata file are NA in haven too", {
   write_missing_strl(path)
 
   df <- suppressWarnings(
-    read_ours(path),
+    read_codes(path),
     classes = "ferry_warning_missing_long_text"
   )
-  expect_equal(df, read_haven(path))
+  expect_equal_data(df, read_haven(path))
 })
 
 test_that("strLs that aren't in a Stata file are warned about if their rows are read", {
   path <- withr::local_tempfile(fileext = ".dta")
   write_missing_strl(path)
 
-  expect_no_warning(df <- read_ours(path, n_max = 2))
-  expect_equal(df, data.frame(x = strrep(c("a", "b"), 3000)))
+  expect_no_warning(df <- read_codes(path, n_max = 2))
+  expect_equal_data(df, data.frame(x = strrep(c("a", "b"), 3000)))
 
   expect_warning(
-    df <- read_ours(path, skip = 2, empty_as_na = FALSE),
+    df <- read_codes(path, skip = 2, empty_as_na = FALSE),
     class = "ferry_warning_missing_long_text"
   )
-  expect_equal(df, data.frame(x = c(NA, "")))
+  expect_equal_data(df, data.frame(x = c(NA, "")))
 })
 
 test_that("the warning about missing strLs names the columns", {

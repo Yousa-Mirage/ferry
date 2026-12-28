@@ -25,12 +25,13 @@ expect_roundtrip <- function(
   df,
   expected = df,
   formats = written_formats,
+  value_labels = FALSE,
   ...
 ) {
   for (format in formats) {
     path <- do.call(local_written, c(list(df), format))
-    expect_equal(
-      read_ours(path, ...),
+    expect_equal_data(
+      read_readstat(path, value_labels = value_labels, ...),
       expected,
       label = paste("reading", paste(format, collapse = " "))
     )
@@ -227,7 +228,7 @@ test_that("special missing values of SAS transport files are missing", {
 
   for (format in formats_with("xpt")) {
     path <- do.call(local_written, c(list(df), format))
-    expect_equal(read_ours(path), data.frame(x = c(1, NA, NA, NA, NA, 0)))
+    expect_equal_data(read_codes(path), data.frame(x = c(1, NA, NA, NA, NA, 0)))
   }
 })
 
@@ -244,9 +245,12 @@ test_that("SPSS user-defined missing values of numbers are read as written", {
     path <- do.call(local_written, c(list(df), format))
     meta <- read_sav_metadata(path)
 
-    expect_equal(read_ours(path), data.frame(x = c(1, 2, 1, NA, NA, NA, NA)))
-    expect_equal(
-      read_ours(path, user_na = TRUE),
+    expect_equal_data(
+      read_codes(path),
+      data.frame(x = c(1, 2, 1, NA, NA, NA, NA))
+    )
+    expect_equal_data(
+      read_codes(path, user_na = TRUE),
       data.frame(x = c(1, 2, 1, 9, 80, 85, 90))
     )
     expect_equal(meta$na_values, list(x = 9))
@@ -262,9 +266,9 @@ test_that("SPSS user-defined missing values of strings are read as written", {
   for (format in formats_with("sav")) {
     path <- do.call(local_written, c(list(df), format))
 
-    expect_equal(read_ours(path), data.frame(x = c("1", "2", "3", NA)))
-    expect_equal(
-      read_ours(path, user_na = TRUE),
+    expect_equal_data(read_codes(path), data.frame(x = c("1", "2", "3", NA)))
+    expect_equal_data(
+      read_codes(path, user_na = TRUE),
       data.frame(x = c("1", "2", "3", "99"))
     )
     expect_equal(read_sav_metadata(path)$na_values, list(x = "99"))
@@ -282,8 +286,8 @@ test_that("SPSS user-defined missing values of long strings are read as written"
   for (format in formats_with("sav")) {
     path <- do.call(local_written, c(list(df), format))
 
-    expect_equal(
-      read_ours(path),
+    expect_equal_data(
+      read_codes(path),
       data.frame(x = c("a long enough value", NA, NA))
     )
     expect_equal(
@@ -391,8 +395,8 @@ test_that("random data written by haven is read like haven", {
         longest = if (version < 13) 60L else 2100L
       )
       path <- do.call(local_written, c(list(df), format))
-      expect_equal(
-        read_ours(path),
+      expect_equal_data(
+        read_codes(path),
         read_haven(path),
         label = paste("reading", paste(format, collapse = " "), "file", i)
       )
@@ -415,8 +419,8 @@ test_that("columns of every type have the labels haven wrote, like haven", {
   for (ext in c("dta", "sas7bdat", "sav", "xpt")) {
     path <- local_written(df, ext)
 
-    expect_equal(read_ours(path), df)
-    expect_equal(read_ours(path), read_haven(path))
+    expect_equal_data(read_codes(path), df)
+    expect_equal_data(read_codes(path), read_haven(path))
   }
 })
 
@@ -428,8 +432,8 @@ test_that("a column of value labels keeps the variable's label", {
   for (ext in c("dta", "sav")) {
     path <- local_written(df, ext)
 
-    expect_equal(
-      read_ours(path, value_labels = TRUE),
+    expect_equal_data(
+      read_readstat(path),
       data.frame(x = with_label(c("yes", "no"), "An answer"))
     )
   }
@@ -441,8 +445,8 @@ test_that("a column of missing codes has no label", {
   )
   path <- local_written(df, "sav")
 
-  expect_equal(
-    read_ours(path, missing_codes = TRUE),
+  expect_equal_data(
+    read_codes(path, missing_codes = TRUE),
     data.frame(x = with_label(c(1, NA), "An answer"), x_missing = c(NA, "9"))
   )
 })

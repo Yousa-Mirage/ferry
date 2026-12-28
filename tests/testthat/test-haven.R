@@ -2,8 +2,8 @@ test_that("every fixture is read like haven reads it", {
   for (file in setdiff(haven_fixtures(), differs_from_haven)) {
     path <- fixture(file)
 
-    expect_equal(
-      read_ours(path),
+    expect_equal_data(
+      read_codes(path),
       read_haven(path)
     )
   }
@@ -19,8 +19,8 @@ test_that("empty_as_na = FALSE keeps empty strings like haven", {
   for (file in files) {
     path <- fixture(file)
 
-    expect_equal(
-      read_ours(path, empty_as_na = FALSE),
+    expect_equal_data(
+      read_codes(path, empty_as_na = FALSE),
       read_haven(path, empty_as_na = FALSE)
     )
   }
@@ -30,8 +30,8 @@ test_that("value labels are returned like haven::as_factor()", {
   for (file in c("sample.sav", "sample.por")) {
     path <- fixture("spss", file)
 
-    expect_equal(
-      read_ours(path, value_labels = TRUE),
+    expect_equal_data(
+      read_readstat(path),
       read_haven(path, value_labels = TRUE)
     )
   }
@@ -41,8 +41,8 @@ test_that("datetimes keep their clock time in any session time zone, like haven"
   path <- fixture("spss", "datetime.sav")
   withr::local_timezone("Asia/Shanghai")
 
-  expect_equal(
-    read_ours(path),
+  expect_equal_data(
+    read_codes(path),
     read_haven(path)
   )
 })
@@ -51,8 +51,8 @@ test_that("user_na = TRUE keeps SPSS user-defined missing values like haven", {
   for (file in haven_fixtures(c("sav", "zsav", "por"))) {
     path <- fixture(file)
 
-    expect_equal(
-      read_ours(path, user_na = TRUE),
+    expect_equal_data(
+      read_codes(path, user_na = TRUE),
       read_haven(path, user_na = TRUE)
     )
   }
@@ -62,8 +62,8 @@ test_that("user_na = TRUE with value labels returns kept missing values' labels 
   for (file in haven_fixtures(c("sav", "zsav", "por"))) {
     path <- fixture(file)
 
-    expect_equal(
-      read_ours(path, value_labels = TRUE, user_na = TRUE),
+    expect_equal_data(
+      read_readstat(path, user_na = TRUE),
       read_haven(path, value_labels = TRUE, user_na = TRUE)
     )
   }
@@ -72,12 +72,12 @@ test_that("user_na = TRUE with value labels returns kept missing values' labels 
 test_that("user-defined missing values are null by default, unlike with user_na = TRUE", {
   path <- fixture("spss", "sample_missing.sav")
 
-  expect_equal(
-    read_ours(path),
+  expect_equal_data(
+    read_codes(path),
     read_haven(path)
   )
-  expect_not_equal(
-    read_ours(path),
-    read_ours(path, user_na = TRUE)
+  expect_not_equal_data(
+    read_codes(path),
+    read_codes(path, user_na = TRUE)
   )
 })

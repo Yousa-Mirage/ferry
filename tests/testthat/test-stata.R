@@ -14,8 +14,8 @@ test_that("Stata period formats are dates (haven returns the period count)", {
     path <- fixture("stata", paste0(file, ".dta"))
     expected <- read_haven(path)
 
-    expect_not_equal(
-      read_ours(path),
+    expect_not_equal_data(
+      read_codes(path),
       expected
     )
 
@@ -27,8 +27,8 @@ test_that("Stata period formats are dates (haven returns the period count)", {
       expected[[col]] <- without_leap_seconds(expected[[col]])
     }
 
-    expect_equal(
-      read_ours(path),
+    expect_equal_data(
+      read_codes(path),
       expected
     )
   }
@@ -40,7 +40,7 @@ test_that("Stata %tC datetimes don't count leap seconds (haven's are off by them
   path <- fixture("stata", "stata2_117.dta")
 
   expect_equal(
-    as.numeric(read_ours(path)$datetime_big_c),
+    as.numeric(read_codes(path)$datetime_big_c),
     as.numeric(as.POSIXct(
       c("2006-11-19 22:56:40", "1959-12-31 23:35:20.41", NA),
       tz = "UTC"
@@ -64,7 +64,7 @@ test_that("Stata %tC datetimes around leap seconds are those R's leap seconds gi
   patch_file(path, "%tc", charToRaw("%tC"))
 
   expect_equal(
-    as.numeric(read_ours(path)$x),
+    as.numeric(read_codes(path)$x),
     as.numeric(without_leap_seconds(times)),
     tolerance = 1e-14
   )
@@ -91,12 +91,13 @@ test_that("left-aligned Stata date formats (%-td, %-tc) are dates (haven misses 
   ms <- as.numeric(t - as.POSIXct("1960-01-01", tz = "UTC"), units = "secs") *
     1000
 
-  expect_equal(
+  expect_equal_data(
     read_haven(path),
-    data.frame(d = days, d_fmt = days, t = ms)
+    data.frame(d = days, d_fmt = days, t = ms),
+    tolerance = 1e-15
   )
-  expect_equal(
-    read_ours(path),
+  expect_equal_data(
+    read_codes(path),
     expected
   )
 })
@@ -113,12 +114,12 @@ test_that("Stata %tc is a datetime whatever its display format, like haven", {
   haven::write_dta(df, path)
 
   # The date part is kept although the display format hides it.
-  expect_equal(
-    read_ours(path),
+  expect_equal_data(
+    read_codes(path),
     data.frame(t = t)
   )
-  expect_equal(
-    read_ours(path),
+  expect_equal_data(
+    read_codes(path),
     read_haven(path)
   )
 })
@@ -129,8 +130,8 @@ test_that("old Stata (102-111) long -2147483648 is a value, not missing", {
   for (version in c(102, 103, 104, 105, 108, 110, 111)) {
     path <- fixture("stata", paste0("stata_int_validranges_", version, ".dta"))
 
-    expect_equal(
-      read_ours(path),
+    expect_equal_data(
+      read_codes(path),
       data.frame(
         byte = c(-128L, 126L),
         int = c(-32768L, 32766L),
@@ -148,8 +149,8 @@ test_that("Stata long is double before format 113, also with no rows", {
     long = c(-2147483648, 2147483646)
   )
 
-  expect_identical(read_ours(path), expected)
-  expect_identical(read_ours(path, n_max = 0), slice_rows(expected, 0))
+  expect_identical(read_codes(path), expected)
+  expect_identical(read_codes(path, n_max = 0), slice_rows(expected, 0))
 })
 
 test_that("Stata long is integer from format 113, also with no rows", {
@@ -158,8 +159,8 @@ test_that("Stata long is integer from format 113, also with no rows", {
   expected <- read_haven(path)
   expected[] <- lapply(expected, as.integer)
 
-  expect_identical(read_ours(path), expected)
-  expect_identical(read_ours(path, n_max = 0), slice_rows(expected, 0))
+  expect_identical(read_codes(path), expected)
+  expect_identical(read_codes(path, n_max = 0), slice_rows(expected, 0))
 })
 
 test_that("invalid bytes in Stata strings become U+FFFD (haven keeps the raw bytes)", {
@@ -167,17 +168,17 @@ test_that("invalid bytes in Stata strings become U+FFFD (haven keeps the raw byt
   expected <- read_haven(path)
 
   expect_warning(
-    df <- read_ours(path),
+    df <- read_codes(path),
     class = "ferry_warning_invalid_text"
   )
-  expect_not_equal(df, expected)
+  expect_not_equal_data(df, expected)
 
   # iconv() writes each invalid byte as "<xx>". (Its `sub` can't insert U+FFFD
   # directly: tests run in a C locale.)
   bytes_marked <- iconv(expected$kreis1849, "UTF-8", "UTF-8", sub = "byte")
   expected$kreis1849 <- gsub("<[0-9a-f]{2}>", "\uFFFD", bytes_marked)
 
-  expect_equal(df, expected)
+  expect_equal_data(df, expected)
 })
 
 test_that("Stata 102 and 103 files haven can't read match newer versions", {
@@ -191,8 +192,8 @@ test_that("Stata 102 and 103 files haven can't read match newer versions", {
     theirs <- read_haven(new_path)
     missing <- if (old == "stata-compat-102") "s10" else character()
 
-    expect_equal(
-      read_ours(old_path),
+    expect_equal_data(
+      read_codes(old_path),
       theirs[setdiff(names(theirs), missing)]
     )
   }
@@ -204,8 +205,8 @@ test_that("value labels of old Stata files are applied like haven::as_factor()",
   for (version in c(104, 105, 108)) {
     path <- fixture("stata", paste0("stata4_", version, ".dta"))
 
-    expect_equal(
-      read_ours(path, value_labels = TRUE),
+    expect_equal_data(
+      read_readstat(path),
       read_haven(path, value_labels = TRUE)
     )
   }
@@ -215,15 +216,15 @@ test_that("labels of Stata special missing values don't apply: the values are nu
   path <- fixture("stata", "missing_test.dta")
   expected <- read_haven(path, value_labels = TRUE)
 
-  expect_not_equal(
-    read_ours(path, value_labels = TRUE),
+  expect_not_equal_data(
+    read_readstat(path),
     expected
   )
 
   expected$var1[expected$var1 %in% "missing"] <- NA
 
-  expect_equal(
-    read_ours(path, value_labels = TRUE),
+  expect_equal_data(
+    read_readstat(path),
     expected
   )
 })
@@ -232,8 +233,8 @@ test_that("value labels of Stata 102 and 103 files are those of their newer twin
   for (version in c(102, 103)) {
     path <- fixture("stata", paste0("stata4_", version, ".dta"))
 
-    expect_equal(
-      read_ours(path, value_labels = TRUE),
+    expect_equal_data(
+      read_readstat(path),
       read_haven(fixture("stata", "stata4_104.dta"), value_labels = TRUE)
     )
   }
@@ -254,12 +255,12 @@ test_that("Stata 13 Windows-1252 text that fills its width is read whole, like h
   )
   patch_file(path, "Koln", c(charToRaw("K"), as.raw(0xf6), charToRaw("ln")))
 
-  expect_equal(
-    read_ours(path),
+  expect_equal_data(
+    read_codes(path),
     data.frame(city = c("D\u00fcsseldorf", "K\u00f6ln"))
   )
-  expect_equal(
-    read_ours(path),
+  expect_equal_data(
+    read_codes(path),
     read_haven(path)
   )
 })
@@ -268,15 +269,15 @@ test_that("encoding reads Stata 13 text in another code page, like haven", {
   path <- withr::local_tempfile(fileext = ".dta")
   write_gbk_dta(path)
 
-  expect_equal(
-    read_ours(path, value_labels = TRUE, encoding = "GBK"),
+  expect_equal_data(
+    read_readstat(path, encoding = "GBK"),
     data.frame(
       city = with_label(rep("\u5317\u4eac", 2), "\u5317\u4eac"),
       num = c("\u5317\u4eac", "2")
     )
   )
-  expect_equal(
-    read_ours(path, value_labels = TRUE, encoding = "GBK"),
+  expect_equal_data(
+    read_readstat(path, encoding = "GBK"),
     read_haven(path, value_labels = TRUE, encoding = "GBK")
   )
 })
@@ -286,12 +287,12 @@ test_that("encoding = 'UTF-8' reads UTF-8 text haven wrote into a Stata 13 file"
   expected <- data.frame(city = c("D\u00fcsseldorf", "K\u00f6ln"))
   haven::write_dta(expected, path, version = 13)
 
-  expect_equal(
-    read_ours(path, encoding = "UTF-8"),
+  expect_equal_data(
+    read_codes(path, encoding = "UTF-8"),
     expected
   )
-  expect_equal(
-    read_ours(path, encoding = "UTF-8"),
+  expect_equal_data(
+    read_codes(path, encoding = "UTF-8"),
     read_haven(path, encoding = "UTF-8")
   )
 })
@@ -301,12 +302,12 @@ test_that("without encoding, UTF-8 text in a Stata 13 file is read as Windows-12
   utf8 <- c("D\u00fcsseldorf", "K\u00f6ln")
   haven::write_dta(data.frame(city = utf8), path, version = 13)
 
-  expect_equal(
-    read_ours(path),
+  expect_equal_data(
+    read_codes(path),
     data.frame(city = iconv(utf8, "windows-1252", "UTF-8"))
   )
-  expect_equal(
-    read_ours(path),
+  expect_equal_data(
+    read_codes(path),
     read_haven(path)
   )
 })
@@ -317,8 +318,8 @@ test_that("bytes Windows-1252 doesn't define are read as C1 controls", {
   haven::write_dta(data.frame(text = "abc"), path, version = 13)
   patch_file(path, "abc", as.raw(c(0x61, 0x8d, 0x63)))
 
-  expect_equal(
-    read_ours(path),
+  expect_equal_data(
+    read_codes(path),
     data.frame(text = "a\u008dc")
   )
 })
@@ -328,8 +329,8 @@ test_that("encoding with a Stata 118 file overrides its UTF-8 too", {
   utf8 <- c("D\u00fcsseldorf", "K\u00f6ln")
   haven::write_dta(data.frame(city = utf8), path, version = 14)
 
-  expect_equal(
-    read_ours(path, encoding = "windows-1252"),
+  expect_equal_data(
+    read_codes(path, encoding = "windows-1252"),
     data.frame(city = iconv(utf8, "windows-1252", "UTF-8"))
   )
 })
@@ -342,9 +343,11 @@ test_that("a Stata 119 file with more variables than 118 allows is read like hav
     fileext = ".dta"
   )
 
-  expect_equal(
-    read_ours(path),
-    read_haven(path)
+  # haven's datetimes are off in the last bit.
+  expect_equal_data(
+    read_codes(path),
+    read_haven(path),
+    tolerance = 1e-15
   )
 })
 
@@ -355,7 +358,7 @@ test_that("a Stata 119 file with more variables than 118 allows has haven's vari
     fileext = ".dta"
   )
 
-  expect_equal(
+  expect_equal_data(
     read_readstat_metadata(path)$variables,
     haven_variables(path)
   )
@@ -365,12 +368,12 @@ test_that("a GBK character cut off at the end of a Stata string is dropped like 
   path <- withr::local_tempfile(fileext = ".dta")
   write_cut_off_gbk(path, \(df) haven::write_dta(df, path, version = 13))
 
-  expect_equal(
+  expect_equal_data(
     read_haven(path, encoding = "GBK"),
     data.frame(text = c("abc\u4e2d", "abcd"))
   )
-  expect_equal(
-    read_ours(path, encoding = "GBK"),
+  expect_equal_data(
+    read_codes(path, encoding = "GBK"),
     read_haven(path, encoding = "GBK")
   )
 })
@@ -387,8 +390,8 @@ test_that("binary strLs are read up to their first NUL, like haven", {
   bytes[at + 5L] <- as.raw(0)
   writeBin(bytes, path)
 
-  expect_equal(read_ours(path), read_haven(path))
-  expect_equal(read_ours(path)$x, c("01234", "short"))
+  expect_equal_data(read_codes(path), read_haven(path))
+  expect_equal(read_codes(path)$x, c("01234", "short"))
 })
 
 test_that("Stata value labels that are cut off are an error (haven leaves them out)", {
@@ -402,7 +405,7 @@ test_that("Stata value labels that are cut off are an error (haven leaves them o
 
     for (cut in c(13, 25, 40)) {
       writeBin(utils::head(bytes, -cut), path)
-      expect_error(read_ours(path))
+      expect_error(read_codes(path))
     }
   }
 })
@@ -419,7 +422,7 @@ test_that("a Stata value label past the end of the labels' text is an error, lik
   patch_file(path, int32(c(0, 3, 7, 8)), int32(c(0, 300, 7, 8)))
 
   expect_error(read_haven(path))
-  expect_error(read_ours(path), "value labels x are damaged")
+  expect_error(read_codes(path), "value labels x are damaged")
 })
 
 test_that("some rows and columns of Stata long strings are read as written", {
@@ -439,8 +442,8 @@ test_that("some rows and columns of Stata long strings are read as written", {
     for (columns in list(c("x", "id", "y"), "x", "y", "id")) {
       for (skip in 0:8) {
         for (n_max in 0:(8 - skip)) {
-          expect_equal(
-            read_ours(
+          expect_equal_data(
+            read_codes(
               path,
               col_select = columns,
               skip = skip,
@@ -465,7 +468,7 @@ test_that("reading some rows of a Stata file only reads their long strings", {
   bytes[third] <- as.raw(0)
   writeBin(bytes, path)
 
-  expect_error(read_ours(path), "invalid strls tag")
-  expect_equal(read_ours(path, n_max = 0), slice_rows(df, 0))
-  expect_equal(read_ours(path, n_max = 2), slice_rows(df, 1:2))
+  expect_error(read_codes(path), "invalid strls tag")
+  expect_equal_data(read_codes(path, n_max = 0), slice_rows(df, 0))
+  expect_equal_data(read_codes(path, n_max = 2), slice_rows(df, 1:2))
 })

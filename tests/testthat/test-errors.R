@@ -72,8 +72,8 @@ test_that("the other columns of a file that has a column name twice can be read"
   withr::local_dir(withr::local_tempdir())
   write_repeated_name("repeated.dta")
 
-  expect_equal(
-    read_ours("repeated.dta", col_select = "other"),
+  expect_equal_data(
+    read_codes("repeated.dta", col_select = "other"),
     data.frame(other = 3)
   )
 })

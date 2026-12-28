@@ -3,7 +3,7 @@ test_that("files are read into a tibble", {
 
   expect_identical(
     read_sav(path),
-    tibble::as_tibble(read_ours(path, value_labels = TRUE))
+    tibble::as_tibble(read_readstat(path))
   )
 })
 
@@ -13,8 +13,8 @@ test_that("col_select reads the columns in the requested order", {
   # Use reversed order to test that col_select reads in the requested order.
   cols <- rev(names(theirs)[1:3])
 
-  expect_equal(
-    read_ours(path, col_select = cols),
+  expect_equal_data(
+    read_codes(path, col_select = cols),
     theirs[cols]
   )
 })
@@ -22,8 +22,8 @@ test_that("col_select reads the columns in the requested order", {
 test_that("skip and n_max read a slice of rows", {
   path <- fixture("stata", "sample.dta")
 
-  expect_equal(
-    read_ours(path, skip = 5, n_max = 10),
+  expect_equal_data(
+    read_codes(path, skip = 5, n_max = 10),
     read_haven(path) |> slice_rows(6:15)
   )
 })
@@ -31,8 +31,8 @@ test_that("skip and n_max read a slice of rows", {
 test_that("n_max = 0 reads no rows but every column with its type", {
   path <- fixture("stata", "sample.dta")
 
-  expect_equal(
-    read_ours(path, n_max = 0),
+  expect_equal_data(
+    read_codes(path, n_max = 0),
     read_haven(path) |> slice_rows(0)
   )
 })
@@ -49,9 +49,9 @@ test_that("format-specific readers read like read_readstat()", {
   for (reader in names(files)) {
     path <- fixture(files[[reader]])
 
-    expect_equal(
+    expect_equal_data(
       get(reader)(path, value_labels = FALSE),
-      read_ours(path)
+      read_codes(path)
     )
   }
 })
@@ -60,9 +60,9 @@ test_that("format-specific readers ignore the extension", {
   path <- withr::local_tempfile(fileext = ".bin")
   file.copy(fixture("stata", "sample.dta"), path)
 
-  expect_equal(
+  expect_equal_data(
     read_dta(path, value_labels = FALSE),
-    read_ours(fixture("stata", "sample.dta"))
+    read_codes(fixture("stata", "sample.dta"))
   )
 })
 
@@ -70,9 +70,9 @@ test_that("read_spss() reads .sav, .zsav and .por files", {
   for (file in c("sample.sav", "sample.zsav", "sample.por")) {
     path <- fixture("spss", file)
 
-    expect_equal(
+    expect_equal_data(
       read_spss(path, value_labels = FALSE),
-      read_ours(path)
+      read_codes(path)
     )
   }
 })
@@ -80,9 +80,9 @@ test_that("read_spss() reads .sav, .zsav and .por files", {
 test_that("threads = 1 reads like the default", {
   path <- fixture("spss", "sample_large.sav")
 
-  expect_equal(
-    read_ours(path, threads = 1),
-    read_ours(path)
+  expect_equal_data(
+    read_codes(path, threads = 1),
+    read_codes(path)
   )
 })
 
@@ -92,5 +92,5 @@ test_that("more threads than the computer has are no problem", {
   # in groups of a batch per thread.
   path <- local_written(df, "sav")
 
-  expect_equal(read_ours(path, threads = 1e15), df)
+  expect_equal_data(read_codes(path, threads = 1e15), df)
 })

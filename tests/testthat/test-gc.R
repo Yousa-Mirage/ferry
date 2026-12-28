@@ -36,7 +36,7 @@ test_that("data is protected from the garbage collector", {
   read <- function() readstat_columns(path, "spss", options, warnings)
   expected <- read()
 
-  expect_equal(unique(with_gc_torture(read)), list(expected))
+  expect_equal_data(unique(with_gc_torture(read)), list(expected))
 })
 
 test_that("metadata is protected from the garbage collector", {
@@ -90,5 +90,5 @@ test_that("data of many batches is protected while other threads convert more", 
   read <- read_dta(path, col_select = columns, threads = 4)
   gctorture2(0)
 
-  expect_equal(read, cbind(numbers, texts()))
+  expect_equal_data(read, cbind(numbers, texts()))
 })

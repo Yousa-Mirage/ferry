@@ -20,7 +20,7 @@ test_that("data of many batches is read the same by any number of threads", {
     }
 
     for (threads in c(1, 2, 8)) {
-      expect_equal(read_ours(path, threads = threads), expected)
+      expect_equal_data(read_codes(path, threads = threads), expected)
     }
   }
 })
@@ -32,7 +32,7 @@ test_that("a slice of many batches has the rows asked for", {
   for (ext in c("dta", "sas7bdat", "sav", "xpt")) {
     path <- local_written(df, ext)
     expected <- data.frame(x = df$x[rows], y = df$y[rows])
-    expect_equal(read_ours(path, skip = 90000, n_max = 120000), expected)
+    expect_equal_data(read_codes(path, skip = 90000, n_max = 120000), expected)
   }
 })
 
@@ -43,8 +43,11 @@ test_that("a file compressed beyond what its size suggests is read", {
   haven::write_sav(df, path, compress = "zsav")
   expect_lt(file.size(path) * 64, n * 208)
 
-  expect_equal(read_ours(path), df)
-  expect_equal(read_ours(path, skip = 10, n_max = 5), slice_rows(df, 11:15))
+  expect_equal_data(read_codes(path), df)
+  expect_equal_data(
+    read_codes(path, skip = 10, n_max = 5),
+    slice_rows(df, 11:15)
+  )
 })
 
 test_that("a read that fails while batches are converted is an R error", {
@@ -59,7 +62,7 @@ test_that("a read that fails while batches are converted is an R error", {
   # With 2 threads, the first two of its three batches are converted when the
   # third fails.
   expect_snapshot(read_sav("cut.sav", threads = 2), error = TRUE)
-  expect_equal(read_ours("whole.sav", threads = 2), df)
+  expect_equal_data(read_codes("whole.sav", threads = 2), df)
 })
 
 test_that("a file without rows has empty vectors of the types of its columns", {
@@ -71,5 +74,5 @@ test_that("a file without rows has empty vectors of the types of its columns", {
   )[0, ]
   path <- local_written(df, "dta")
 
-  expect_equal(read_ours(path), df)
+  expect_equal_data(read_codes(path), df)
 })

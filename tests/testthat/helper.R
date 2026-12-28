@@ -56,22 +56,29 @@ local_fixtures_dir <- function(env = parent.frame()) {
   withr::local_dir(fixture(), .local_envir = env)
 }
 
-# Compare data frames as plain data.frames, so tibbles and data.frames holding
-# the same data are equal.
-expect_equal <- function(object, expected, ...) {
+# `object` and `expected`, data frames (or lists of them), must hold the same
+# data, whether they're tibbles or not. Numbers must be equal exactly: the
+# tolerance of expect_equal() lets a datetime be off by 20 seconds. Give a
+# `tolerance` only where haven, or making `expected`, rounds.
+expect_equal_data <- function(object, expected, tolerance = 0, ...) {
   testthat::expect_equal(
     as_plain_df(object),
     as_plain_df(expected),
+    tolerance = tolerance,
     ...
   )
 }
 
-# The opposite of expect_equal(): the two (data frames) must differ.
-expect_not_equal <- function(object, expected, ...) {
+# The opposite of expect_equal_data().
+expect_not_equal_data <- function(object, expected) {
   act <- quasi_label(rlang::enquo(object), arg = "object")
   exp <- quasi_label(rlang::enquo(expected), arg = "expected")
-  equal <- isTRUE(all.equal(as_plain_df(act$val), as_plain_df(exp$val), ...))
-  expect(!equal, sprintf("%s is equal to %s.", act$lab, exp$lab))
+  equal <- isTRUE(all.equal(
+    as_plain_df(act$val),
+    as_plain_df(exp$val),
+    tolerance = 0
+  ))
+  expect(!equal, sprintf("%s has the data of %s.", act$lab, exp$lab))
   invisible(act$val)
 }
 
@@ -83,10 +90,9 @@ as_plain_df <- function(x) {
   x
 }
 
-# Read `path` with ferry. Value-label codes are kept by default, as
-# haven does.
-read_ours <- function(path, value_labels = FALSE, ...) {
-  as_plain_df(read_readstat(path, value_labels = value_labels, ...))
+# Read `path` with ferry, but with the codes of labelled values, as haven does.
+read_codes <- function(path, ...) {
+  as_plain_df(read_readstat(path, value_labels = FALSE, ...))
 }
 
 # haven's reader for `path`'s format.

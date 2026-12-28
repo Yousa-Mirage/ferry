@@ -100,5 +100,5 @@ test_that("files can be read after an interrupt", {
   long <- local_late_rows()
   expect_interruptible(function() read_sav(long))
 
-  expect_equal(read_ours(path), df)
+  expect_equal_data(read_codes(path), df)
 })

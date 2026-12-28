@@ -4,7 +4,7 @@
 test_that("the data of ReadStat's test files is what its tests expect", {
   # `skip_values` marks columns whose values the format can't hold.
   read <- function(file) {
-    columns <- read_ours(
+    columns <- read_codes(
       file$path,
       empty_as_na = FALSE,
       user_na = is_spss_file(file)
@@ -26,16 +26,21 @@ test_that("the data of ReadStat's test files is what its tests expect", {
   files <- readstat_files()
 
   expect_length(files, 696L)
-  expect_equal(by_file(files, read), by_file(files, expected))
+  # Portable files have numbers in base 30, which ReadStat rounds.
+  expect_equal_data(
+    by_file(files, read),
+    by_file(files, expected),
+    tolerance = 1e-15
+  )
 })
 
 test_that("columns of ReadStat's test files have their variables' labels", {
   files <- readstat_files()
 
-  expect_equal(
+  expect_equal_data(
     by_file(files, function(file) {
       label <- \(x) attr(x, "label", exact = TRUE) %||% NA_character_
-      vapply(read_ours(file$path), label, character(1))
+      vapply(read_codes(file$path), label, character(1))
     }),
     by_file(files, function(file) {
       labels <- column_field(file$case, "label")
@@ -56,8 +61,8 @@ test_that("ReadStat's test files are read like haven", {
   }
   files <- readstat_files()
 
-  expect_equal(
-    by_file(files, \(file) as_haven(read_ours(file$path))),
+  expect_equal_data(
+    by_file(files, \(file) as_haven(read_codes(file$path))),
     by_file(files, \(file) read_haven(file$path))
   )
 })
@@ -66,16 +71,16 @@ test_that("ReadStat's test files read a slice of rows", {
   slice <- function(df) slice_rows(df, intersect(2:3, seq_len(nrow(df))))
   files <- readstat_files()
 
-  expect_equal(
-    by_file(files, \(file) read_ours(file$path, skip = 1, n_max = 2)),
-    by_file(files, \(file) slice(read_ours(file$path)))
+  expect_equal_data(
+    by_file(files, \(file) read_codes(file$path, skip = 1, n_max = 2)),
+    by_file(files, \(file) slice(read_codes(file$path)))
   )
 })
 
 test_that("ReadStat's special missing values have their codes", {
   files <- Filter(\(file) file$ext %in% c("dta", "sas7bdat"), readstat_files())
   read <- function(file) {
-    df <- read_ours(file$path, missing_codes = TRUE)
+    df <- read_codes(file$path, missing_codes = TRUE)
     codes <- as.list(df[grepl("_missing$", names(df))])
     Filter(\(x) !all(is.na(x)), codes)
   }
@@ -279,7 +284,7 @@ test_that("a SAS catalog's format is found whatever its width and case", {
     x <- structure(c(1, 2), format.sas = format)
     suppressWarnings(haven::write_sas(tibble::tibble(x = x), path))
 
-    expect_equal(
+    expect_equal_data(
       read_sas(path, catalog_file = catalog),
       tibble::tibble(x = c("One", "Two"))
     )
@@ -296,5 +301,8 @@ test_that("the files other software wrote for ReadStat are read like haven", {
   minguo <- expected$datetime.sas7bdat$Taiw
   expected$datetime.sas7bdat$Taiw <- as.Date(minguo, "1960-01-01")
 
-  expect_equal(lapply(rlang::set_names(paths, basename), read_ours), expected)
+  expect_equal_data(
+    lapply(rlang::set_names(paths, basename), read_codes),
+    expected
+  )
 })

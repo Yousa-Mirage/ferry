@@ -7,8 +7,8 @@ test_that("missing_codes = TRUE adds the codes of the missing values haven keeps
   for (file in files) {
     path <- fixture(file)
 
-    expect_equal(
-      read_ours(path, missing_codes = TRUE),
+    expect_equal_data(
+      read_codes(path, missing_codes = TRUE),
       add_missing_codes(read_haven(path), haven_missing_codes(path))
     )
   }
@@ -18,11 +18,11 @@ test_that("missing_codes = TRUE leaves the columns it adds codes for as they are
   for (file in intersect(differs_from_haven, haven_fixtures())) {
     path <- fixture(file)
     # stata1_encoding_118.dta holds invalid text: see test-warnings.R.
-    without_codes <- without_invalid_text_warnings(read_ours(path))
+    without_codes <- without_invalid_text_warnings(read_codes(path))
 
-    expect_equal(
+    expect_equal_data(
       without_invalid_text_warnings(
-        read_ours(path, missing_codes = TRUE)
+        read_codes(path, missing_codes = TRUE)
       )[names(without_codes)],
       without_codes
     )
@@ -32,8 +32,8 @@ test_that("missing_codes = TRUE leaves the columns it adds codes for as they are
 test_that("Stata codes are the special missing values, null for plain missing values", {
   path <- fixture("stata", "missing_test.dta")
 
-  expect_equal(
-    read_ours(path, missing_codes = TRUE),
+  expect_equal_data(
+    read_codes(path, missing_codes = TRUE),
     data.frame(
       var1 = NA_real_,
       var1_missing = ".a",
@@ -60,8 +60,8 @@ test_that("Stata codes are the special missing values, null for plain missing va
 test_that("SAS codes are the special missing values in upper case", {
   path <- fixture("sas", "haven", "tagged-na.sas7bdat")
 
-  expect_equal(
-    read_ours(path, missing_codes = TRUE),
+  expect_equal_data(
+    read_codes(path, missing_codes = TRUE),
     data.frame(
       x = c(1:5, NA, NA, NA),
       x_missing = c(rep(NA, 5), ".A", ".H", ".Z")
@@ -72,8 +72,8 @@ test_that("SAS codes are the special missing values in upper case", {
 test_that("SPSS codes are the user-defined missing values as text", {
   path <- fixture("spss", "sample_missing.sav")
 
-  expect_equal(
-    read_ours(path, col_select = c("mynum", "myord"), missing_codes = TRUE),
+  expect_equal_data(
+    read_codes(path, col_select = c("mynum", "myord"), missing_codes = TRUE),
     data.frame(
       mynum = with_label(
         c(1.1, 1.2, -1000.3, -1.4, 1000.3, NA, NA),
@@ -89,18 +89,18 @@ test_that("SPSS codes are the user-defined missing values as text", {
 test_that("missing_codes = TRUE adds no codes for SPSS columns without user-defined missing values", {
   path <- fixture("spss", "sample_missing.sav")
 
-  expect_equal(
-    read_ours(path, col_select = c("mychar", "mydate"), missing_codes = TRUE),
-    read_ours(path, col_select = c("mychar", "mydate"))
+  expect_equal_data(
+    read_codes(path, col_select = c("mychar", "mydate"), missing_codes = TRUE),
+    read_codes(path, col_select = c("mychar", "mydate"))
   )
 })
 
 test_that("missing_codes names the columns to add codes for", {
   path <- fixture("stata", "missing_test.dta")
-  all_codes <- read_ours(path, missing_codes = TRUE)
+  all_codes <- read_codes(path, missing_codes = TRUE)
 
-  expect_equal(
-    read_ours(path, missing_codes = c("var3", "var1")),
+  expect_equal_data(
+    read_codes(path, missing_codes = c("var3", "var1")),
     all_codes[c(
       "var1",
       "var1_missing",
@@ -114,20 +114,20 @@ test_that("missing_codes names the columns to add codes for", {
 
 test_that("codes columns follow their columns in col_select's order", {
   path <- fixture("stata", "missing_test.dta")
-  all_codes <- read_ours(path, missing_codes = TRUE)
+  all_codes <- read_codes(path, missing_codes = TRUE)
 
-  expect_equal(
-    read_ours(path, col_select = c("var2", "var1"), missing_codes = TRUE),
+  expect_equal_data(
+    read_codes(path, col_select = c("var2", "var1"), missing_codes = TRUE),
     all_codes[c("var2", "var2_missing", "var1", "var1_missing")]
   )
 })
 
 test_that("codes columns hold the rows skip and n_max select", {
   path <- fixture("sas", "haven", "tagged-na.sas7bdat")
-  all_rows <- read_ours(path, missing_codes = TRUE)
+  all_rows <- read_codes(path, missing_codes = TRUE)
 
-  expect_equal(
-    read_ours(path, skip = 4, n_max = 3, missing_codes = TRUE),
+  expect_equal_data(
+    read_codes(path, skip = 4, n_max = 3, missing_codes = TRUE),
     slice_rows(all_rows, 5:7)
   )
 })
@@ -147,8 +147,8 @@ test_that("SPSS codes are the missing values and not their labels", {
   )
   haven::write_sav(df, path)
 
-  expect_equal(
-    read_ours(path, value_labels = TRUE, missing_codes = TRUE),
+  expect_equal_data(
+    read_readstat(path, missing_codes = TRUE),
     data.frame(
       id = 1:4,
       x = c("yes", NA, NA, "2"),

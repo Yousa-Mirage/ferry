@@ -2,7 +2,7 @@ test_that("SPSS dates, datetimes and times have the classes haven gives them", {
   path <- fixture("spss", "datetime.sav")
 
   expect_identical(
-    lapply(read_ours(path), class),
+    lapply(read_codes(path), class),
     lapply(read_haven(path), class)
   )
 })
@@ -11,8 +11,8 @@ test_that("SPSS portable files read a slice of rows and columns", {
   path <- fixture("spss", "sample.por")
   cols <- c("MYORD", "MYCHAR")
 
-  expect_equal(
-    read_ours(path, skip = 1, n_max = 2, col_select = cols),
+  expect_equal_data(
+    read_codes(path, skip = 1, n_max = 2, col_select = cols),
     read_haven(path)[cols] |> slice_rows(2:3)
   )
 })
@@ -20,12 +20,12 @@ test_that("SPSS portable files read a slice of rows and columns", {
 test_that("SPSS portable files with no rows read keep every column with its type", {
   path <- fixture("spss", "sample.por")
 
-  expect_equal(
-    read_ours(path, n_max = 0),
+  expect_equal_data(
+    read_codes(path, n_max = 0),
     read_haven(path) |> slice_rows(0)
   )
-  expect_equal(
-    read_ours(path, skip = 100),
+  expect_equal_data(
+    read_codes(path, skip = 100),
     read_haven(path) |> slice_rows(0)
   )
 })
@@ -33,8 +33,8 @@ test_that("SPSS portable files with no rows read keep every column with its type
 test_that("read_por() reads like read_readstat()", {
   path <- fixture("spss", "sample.por")
 
-  expect_equal(
-    read_ours(path),
+  expect_equal_data(
+    read_codes(path),
     read_por(path, value_labels = FALSE)
   )
 })
@@ -48,12 +48,12 @@ test_that("SPSS files that don't record their row count are read whole, like hav
     set_sav_row_count(path, -1L)
     expected <- read_haven(path)
 
-    expect_equal(
-      read_ours(path),
+    expect_equal_data(
+      read_codes(path),
       expected
     )
-    expect_equal(
-      read_ours(path, skip = 1, n_max = 2),
+    expect_equal_data(
+      read_codes(path, skip = 1, n_max = 2),
       slice_rows(expected, 2:3)
     )
   }
@@ -73,9 +73,9 @@ test_that("an SPSS file that is cut off inside a row is an error, with or withou
     )
     for (cut in c(4L, 8L, 12L, if (compress == "byte") 16L)) {
       writeBin(utils::head(bytes, -cut), path)
-      expect_error(read_ours(path), "failed to fill whole buffer")
+      expect_error(read_codes(path), "failed to fill whole buffer")
       set_sav_row_count(path, -1L)
-      expect_error(read_ours(path), "failed to fill whole buffer")
+      expect_error(read_codes(path), "failed to fill whole buffer")
     }
   }
 })
@@ -89,7 +89,10 @@ test_that("a compressed SPSS file with fewer rows than it records is an error, l
 
     expect_error(haven::read_sav(path), "expected number of rows")
     expect_snapshot(read_sav(path), error = TRUE)
-    expect_equal(read_ours(path, skip = 2, n_max = 8), slice_rows(df, 3:10))
+    expect_equal_data(
+      read_codes(path, skip = 2, n_max = 8),
+      slice_rows(df, 3:10)
+    )
   }
 })
 
@@ -125,7 +128,7 @@ test_that("names and labels in SPSS files that aren't UTF-8 are read like haven"
   patch_file(path, "UTF-8", charToRaw("GBK  "))
   meta <- read_readstat_metadata(path)
 
-  expect_equal(read_ours(path), read_haven(path))
+  expect_equal_data(read_codes(path), read_haven(path))
   expect_equal(meta$label, "file \u5e74\u9f84")
   expect_equal(meta$value_labels, haven_attribute(path, "labels"))
   expect_equal(
@@ -144,8 +147,8 @@ test_that("names keep their case in SPSS files without a record of long names", 
   bytes[record + 4L] <- as.raw(99)
   writeBin(bytes, path)
 
-  expect_equal(read_ours(path), read_haven(path))
-  expect_named(read_ours(path), c("abcd", "Q"))
+  expect_equal_data(read_codes(path), read_haven(path))
+  expect_named(read_codes(path), c("abcd", "Q"))
 })
 
 test_that("invalid UTF-8 in SPSS strings becomes U+FFFD and the rest is kept", {
@@ -157,10 +160,10 @@ test_that("invalid UTF-8 in SPSS strings becomes U+FFFD and the rest is kept", {
   patch_file(path, "QQxyz", as.raw(c(0xe4, 0xb8, 0x78, 0x79, 0x7a)))
 
   expect_warning(
-    df <- read_ours(path),
+    df <- read_codes(path),
     class = "ferry_warning_invalid_text"
   )
-  expect_equal(df, data.frame(text = c("ab\ufffddef", "\ufffdxyz")))
+  expect_equal_data(df, data.frame(text = c("ab\ufffddef", "\ufffdxyz")))
 })
 
 test_that("a UTF-8 character cut off at the end of an SPSS string is dropped like haven", {
@@ -173,12 +176,12 @@ test_that("a UTF-8 character cut off at the end of an SPSS string is dropped lik
     as.raw(c(0x61, 0x62, 0x63, 0xe4, 0xb8, 0x20))
   )
 
-  expect_equal(
+  expect_equal_data(
     read_haven(path),
     data.frame(text = c("abc", "xyz"))
   )
-  expect_equal(
-    read_ours(path),
+  expect_equal_data(
+    read_codes(path),
     read_haven(path)
   )
 })
@@ -188,12 +191,12 @@ test_that("a GBK character cut off at the end of an SPSS string is dropped like 
   write_cut_off_gbk(path, \(df) haven::write_sav(df, path, compress = "none"))
   set_sav_encoding(path, "GBK")
 
-  expect_equal(
+  expect_equal_data(
     read_haven(path),
     data.frame(text = c("abc\u4e2d", "abcd"))
   )
-  expect_equal(
-    read_ours(path),
+  expect_equal_data(
+    read_codes(path),
     read_haven(path)
   )
 })
@@ -219,14 +222,14 @@ test_that("SPSS string values with spaces before them have their own labels, lik
   for (x in c("A", "a long value")) {
     path <- write_leading_spaces(x)
 
-    expect_equal(
-      read_ours(path, col_select = "labelled", value_labels = TRUE),
+    expect_equal_data(
+      read_readstat(path, col_select = "labelled"),
       data.frame(
         labelled = with_label(c("one", "none", "  two", "b"), "  a label")
       )
     )
-    expect_equal(
-      read_ours(path, col_select = "labelled", value_labels = TRUE),
+    expect_equal_data(
+      read_readstat(path, col_select = "labelled"),
       read_haven(path, value_labels = TRUE)["labelled"]
     )
   }
@@ -235,12 +238,12 @@ test_that("SPSS string values with spaces before them have their own labels, lik
 test_that("SPSS string missing values with spaces before them are the ones missing, like in haven", {
   path <- write_leading_spaces("A")
 
-  expect_equal(
-    read_ours(path, col_select = "missing"),
+  expect_equal_data(
+    read_codes(path, col_select = "missing"),
     data.frame(missing = c(NA, "A", "  A", "b"))
   )
-  expect_equal(
-    read_ours(path, col_select = "missing"),
+  expect_equal_data(
+    read_codes(path, col_select = "missing"),
     read_haven(path)["missing"]
   )
 })
@@ -249,7 +252,7 @@ test_that("an SPSS string that isn't as long as its segments is an error (haven 
   path <- withr::local_tempfile(fileext = ".sav")
   df <- data.frame(s = strrep("a", 400), n = 1, t = strrep("b", 255), u = 2)
   haven::write_sav(df, path)
-  expect_equal(read_ours(path), df)
+  expect_equal_data(read_codes(path), df)
 
   # The first needs a third segment, but a number is next. The second needs a
   # shorter last one.
@@ -258,7 +261,7 @@ test_that("an SPSS string that isn't as long as its segments is an error (haven 
     file.copy(path, damaged)
     patch_file(damaged, "S=00400", charToRaw(paste0("S=", length)))
 
-    expect_error(read_ours(damaged), "aren't the rest of a string of")
+    expect_error(read_codes(damaged), "aren't the rest of a string of")
   }
 })
 
@@ -276,13 +279,13 @@ test_that("negative zero is the same SPSS value as zero, like in haven", {
   haven::write_sav(df, path, compress = "none")
   expect_identical(1 / unclass(haven::read_sav(path)$unlabelled)[[1L]], -Inf)
 
-  expect_equal(read_ours(path), read_haven(path))
-  expect_equal(
-    read_ours(path, value_labels = TRUE),
+  expect_equal_data(read_codes(path), read_haven(path))
+  expect_equal_data(
+    read_readstat(path),
     read_haven(path, value_labels = TRUE)
   )
-  expect_equal(
-    read_ours(path, missing_codes = TRUE),
+  expect_equal_data(
+    read_codes(path, missing_codes = TRUE),
     add_missing_codes(read_haven(path), haven_missing_codes(path))
   )
 })
@@ -317,8 +320,8 @@ test_that("SPSS variables that share a set of value labels all have them, like i
   after <- bytes[(at + 12L):length(bytes)]
   writeBin(c(bytes[seq_len(at - 1L)], int32(c(4, 2, 1, 2)), after), path)
 
-  expect_equal(
-    read_ours(path, value_labels = TRUE),
+  expect_equal_data(
+    read_readstat(path),
     read_haven(path, value_labels = TRUE)
   )
   expect_equal(

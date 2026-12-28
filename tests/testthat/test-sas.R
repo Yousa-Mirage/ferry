@@ -4,16 +4,16 @@ test_that("skip and n_max count only rows not marked deleted, like haven", {
   path <- fixture("sas", "data_pandas", "load_log.sas7bdat")
   expected <- read_haven(path)
 
-  expect_equal(
-    read_ours(path, skip = 60, n_max = 40),
+  expect_equal_data(
+    read_codes(path, skip = 60, n_max = 40),
     slice_rows(expected, 61:100)
   )
-  expect_equal(
-    read_ours(path, skip = 2080),
+  expect_equal_data(
+    read_codes(path, skip = 2080),
     slice_rows(expected, 2081:2088)
   )
-  expect_equal(
-    read_ours(path, n_max = 0),
+  expect_equal_data(
+    read_codes(path, n_max = 0),
     slice_rows(expected, 0)
   )
 })
@@ -24,8 +24,8 @@ test_that("SAS MONNAME columns are dates (haven returns the SAS day count)", {
   expected <- read_haven(path)
   expected$MONTH <- as.Date(expected$MONTH, origin = "1960-01-01")
 
-  expect_equal(
-    read_ours(path),
+  expect_equal_data(
+    read_codes(path),
     expected
   )
 })
@@ -51,8 +51,8 @@ test_that("SAS dates and datetimes after year 4000 are the dates written, like h
   haven::write_xpt(expected, xpt, name = "dates")
 
   for (path in c(sas7bdat, xpt)) {
-    expect_equal(read_ours(path), expected)
-    expect_equal(read_ours(path), read_haven(path))
+    expect_equal_data(read_codes(path), expected)
+    expect_equal_data(read_codes(path), read_haven(path))
   }
 })
 
@@ -62,9 +62,9 @@ test_that("empty rows at the end of a SAS transport v8 file are kept, like haven
     df <- data.frame(x = text)
     haven::write_xpt(df, path, version = 8, name = "blank")
 
-    expect_equal(read_ours(path, empty_as_na = FALSE), df)
-    expect_equal(
-      read_ours(path, empty_as_na = FALSE),
+    expect_equal_data(read_codes(path, empty_as_na = FALSE), df)
+    expect_equal_data(
+      read_codes(path, empty_as_na = FALSE),
       read_haven(path, empty_as_na = FALSE)
     )
   }
@@ -75,9 +75,9 @@ test_that("empty rows at the end of a SAS transport v5 file are kept if too long
   df <- data.frame(x = c(strrep("a", 80), "", ""))
   haven::write_xpt(df, path, version = 5, name = "blank")
 
-  expect_equal(read_ours(path, empty_as_na = FALSE), df)
-  expect_equal(
-    read_ours(path, empty_as_na = FALSE),
+  expect_equal_data(read_codes(path, empty_as_na = FALSE), df)
+  expect_equal_data(
+    read_codes(path, empty_as_na = FALSE),
     read_haven(path, empty_as_na = FALSE)
   )
 })
@@ -91,8 +91,8 @@ test_that("short empty rows at the end of a SAS transport v5 file are taken for 
     name = "blank"
   )
 
-  expect_equal(read_ours(path), data.frame(x = "a"))
-  expect_equal(read_ours(path), read_haven(path))
+  expect_equal_data(read_codes(path), data.frame(x = "a"))
+  expect_equal_data(read_codes(path), read_haven(path))
 })
 
 test_that("empty rows of a SAS transport v5 file that can't be padding are read (haven drops them)", {
@@ -101,7 +101,7 @@ test_that("empty rows of a SAS transport v5 file that can't be padding are read 
   df <- data.frame(x = c(strrep("a", 50), "", "", ""))
   haven::write_xpt(df, path, version = 5, name = "blank")
 
-  expect_equal(read_ours(path, empty_as_na = FALSE), df)
+  expect_equal_data(read_codes(path, empty_as_na = FALSE), df)
   expect_equal(nrow(haven::read_xpt(path)), 1L)
 })
 
@@ -113,8 +113,8 @@ test_that("a SAS file with no variables reads as an empty data frame (haven erro
     expect_error(haven::read_sas(path)),
     "Error parsing page 0"
   )
-  expect_equal(
-    read_ours(path),
+  expect_equal_data(
+    read_codes(path),
     data.frame()
   )
 })
@@ -123,8 +123,8 @@ test_that("catalog_file labels SAS columns like haven", {
   path <- fixture("sas", "haven", "hadley.sas7bdat")
   catalog <- fixture("sas", "haven", "formats.sas7bcat")
 
-  expect_equal(
-    read_ours(path, value_labels = TRUE, catalog_file = catalog),
+  expect_equal_data(
+    read_readstat(path, catalog_file = catalog),
     read_haven(path, value_labels = TRUE, catalog_file = catalog)
   )
 })
@@ -133,9 +133,9 @@ test_that("catalog_file with value_labels = FALSE keeps the codes", {
   path <- fixture("sas", "haven", "hadley.sas7bdat")
   catalog <- fixture("sas", "haven", "formats.sas7bcat")
 
-  expect_equal(
-    read_ours(path, catalog_file = catalog),
-    read_ours(path)
+  expect_equal_data(
+    read_codes(path, catalog_file = catalog),
+    read_codes(path)
   )
 })
 
@@ -144,8 +144,8 @@ test_that("catalog_file labels SAS columns with no rows too", {
   catalog <- fixture("sas", "haven", "formats.sas7bcat")
 
   expect_identical(
-    read_ours(path, value_labels = TRUE, catalog_file = catalog, n_max = 0),
-    read_ours(path, value_labels = TRUE, catalog_file = catalog) |>
+    read_readstat(path, catalog_file = catalog, n_max = 0),
+    read_readstat(path, catalog_file = catalog) |>
       slice_rows(0)
   )
 })
@@ -155,15 +155,15 @@ test_that("labels of SAS special missing values don't apply: the values are null
   catalog <- fixture("sas", "haven", "tagged-na.sas7bcat")
   expected <- read_haven(path, value_labels = TRUE, catalog_file = catalog)
 
-  expect_not_equal(
-    read_ours(path, value_labels = TRUE, catalog_file = catalog),
+  expect_not_equal_data(
+    read_readstat(path, catalog_file = catalog),
     expected
   )
 
   expected$x[expected$x %in% c("Apple", "Zebra")] <- NA
 
-  expect_equal(
-    read_ours(path, value_labels = TRUE, catalog_file = catalog),
+  expect_equal_data(
+    read_readstat(path, catalog_file = catalog),
     expected
   )
 })
@@ -173,12 +173,12 @@ test_that("a GB18030 character cut off at the end of a SAS string is dropped lik
   write_cut_off_gbk(path, \(df) haven::write_sas(df, path))
   set_sas_encoding(path, 125)
 
-  expect_equal(
+  expect_equal_data(
     read_haven(path),
     data.frame(text = c("abc\u4e2d", "abcd"))
   )
-  expect_equal(
-    read_ours(path),
+  expect_equal_data(
+    read_codes(path),
     read_haven(path)
   )
 })
@@ -198,7 +198,7 @@ test_that("numbers in compressed SAS files that look like SAS's own signatures a
 
   for (compress in c("char", "binary")) {
     path <- local_written(df, "sas7bdat", compress = compress)
-    expect_equal(read_ours(path), df)
+    expect_equal_data(read_codes(path), df)
   }
 })
 
@@ -208,7 +208,7 @@ test_that("a SAS column past the end of the rows is an error, like in haven", {
   corrupt_sas_column(path, 3, offset = 1000)
 
   expect_error(read_haven(path))
-  expect_error(read_ours(path), "column 3 has 8 bytes at 1000, past the end")
+  expect_error(read_codes(path), "column 3 has 8 bytes at 1000, past the end")
 })
 
 test_that("a SAS numeric column of more than 8 bytes is an error, like in haven", {
@@ -217,7 +217,7 @@ test_that("a SAS numeric column of more than 8 bytes is an error, like in haven"
   corrupt_sas_column(path, 1, length = 9)
 
   expect_error(read_haven(path))
-  expect_error(read_ours(path), "column 1 has numbers of 9 bytes")
+  expect_error(read_codes(path), "column 1 has numbers of 9 bytes")
 })
 
 test_that("a SAS file whose dataset name isn't ASCII is read, like in haven", {
@@ -229,7 +229,7 @@ test_that("a SAS file whose dataset name isn't ASCII is read, like in haven", {
   bytes[93:96] <- charToRaw("Ma\xdfe")
   writeBin(bytes, path)
 
-  expect_equal(read_ours(path), read_haven(path))
+  expect_equal_data(read_codes(path), read_haven(path))
 })
 
 test_that("a SAS row moved to a page no file can have is an error, like in haven", {
@@ -250,7 +250,7 @@ test_that("a SAS row moved to a page no file can have is an error, like in haven
   writeBin(bytes, path)
 
   expect_error(read_haven(path))
-  expect_error(read_ours(path), "no file has a page 281474976710656")
+  expect_error(read_codes(path), "no file has a page 281474976710656")
 })
 
 # Write `df` with haven to a compressed SAS file at `path`, and make its rows
@@ -292,8 +292,8 @@ test_that("compressed SAS rows longer than a page are read, like in haven", {
   page_length <- write_long_sas_rows(df, path, longer = 100)
   expect_lt(page_length, 4112 * 100)
 
-  expect_equal(read_ours(path), df)
-  expect_equal(read_haven(path), df)
+  expect_equal_data(read_codes(path), df)
+  expect_equal_data(read_haven(path), df)
 })
 
 test_that("compressed SAS rows too short for the length of a row are an error", {
@@ -301,5 +301,5 @@ test_that("compressed SAS rows too short for the length of a row are an error", 
   df <- data.frame(x = 1:3, y = c("a", "b", "c"))
   write_long_sas_rows(df, path, longer = 1e5, stored = FALSE)
 
-  expect_error(read_ours(path), "bytes can't decode to 411200")
+  expect_error(read_codes(path), "bytes can't decode to 411200")
 })
