@@ -13,7 +13,7 @@ use std::sync::Arc;
 pub struct Sas7bdatReader {
     source: Arc<dyn ReadSource>,
     header: Header,
-    metadata: Metadata,
+    metadata: Arc<Metadata>,
     endian: Endian,
     format: Format,
 }
@@ -43,7 +43,7 @@ impl Sas7bdatReader {
         Ok(Self {
             source,
             header,
-            metadata,
+            metadata: Arc::new(metadata),
             endian,
             format,
         })
@@ -55,15 +55,16 @@ impl Sas7bdatReader {
         self.source.clone()
     }
 
-    pub fn metadata(&self) -> &Metadata {
+    pub fn metadata(&self) -> &Arc<Metadata> {
         &self.metadata
     }
 
     /// Record the problems the reads of this reader work around in
     /// `diagnostics`, starting with those opening the file did.
-    pub fn set_diagnostics(&mut self, diagnostics: std::sync::Arc<crate::Diagnostics>) {
-        diagnostics.merge(std::mem::take(&mut self.metadata.opened));
-        self.metadata.diagnostics = Some(diagnostics);
+    pub fn set_diagnostics(&mut self, diagnostics: Arc<crate::Diagnostics>) {
+        let metadata = Arc::make_mut(&mut self.metadata);
+        diagnostics.merge(std::mem::take(&mut metadata.opened));
+        metadata.diagnostics = Some(diagnostics);
     }
     pub fn header(&self) -> &Header {
         &self.header
@@ -81,7 +82,7 @@ impl Sas7bdatReader {
 pub(crate) fn data_reader_at_page_range(
     source: &dyn ReadSource,
     header: &Header,
-    metadata: &Metadata,
+    metadata: &Arc<Metadata>,
     endian: Endian,
     format: Format,
     page_number: usize,
@@ -91,7 +92,7 @@ pub(crate) fn data_reader_at_page_range(
     let mut file = BufReader::new(source.open_reader()?);
     file.seek(SeekFrom::Start(byte_offset))?;
     let page_reader = PageReader::new(file, header.clone(), endian, format);
-    let mut data_reader = DataReader::new(page_reader, metadata.clone())?;
+    let mut data_reader = DataReader::new(page_reader, Arc::clone(metadata))?;
     // DataReader::new() consumes at least one physical page, but may consume more if the
     // first page(s) of this worker's range are non-data-bearing (e.g. AMD pages, pure-metadata
     // META pages).  Using the actual count prevents the worker from reading into the next

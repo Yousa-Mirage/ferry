@@ -3,11 +3,12 @@ use crate::error::{Error, Result};
 use crate::page::{PageHeader, PageReader, PageSubheader};
 use crate::types::{Compression, Endian, Format, Metadata, PageType};
 use std::io::{Read, Seek};
+use std::sync::Arc;
 
 /// Iterator-like reader for SAS data rows
 pub struct DataReader<R: Read + Seek> {
     page_reader: PageReader<R>,
-    metadata: Metadata,
+    metadata: Arc<Metadata>,
     decompressor: Decompressor,
     current_row: usize,
     page_state: Option<PageState>,
@@ -94,7 +95,7 @@ const SH_NONE_UNREFERENCED: u8 = 0x09;
 const SH_ROW_UNREFERENCED: u8 = 0x0D;
 
 impl<R: Read + Seek> DataReader<R> {
-    pub fn new(page_reader: PageReader<R>, metadata: Metadata) -> Result<Self> {
+    pub fn new(page_reader: PageReader<R>, metadata: Arc<Metadata>) -> Result<Self> {
         let mut reader = Self {
             page_reader,
             decompressor: Decompressor::new(metadata.compression),

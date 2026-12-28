@@ -51,7 +51,7 @@ pub(crate) fn batches(
     let scan = Scan {
         reader,
         source: reader.source(),
-        metadata: Arc::new(metadata.clone()),
+        metadata: Arc::clone(metadata),
         decoder: Arc::new(decoder),
         batch_rows,
     };
@@ -101,7 +101,7 @@ impl Scan<'_> {
         let mut file = BufReader::new(self.source.open_reader()?);
         file.seek(SeekFrom::Start(header.header_length as u64))?;
         let pages = PageReader::new(file, header, reader.endian(), reader.format());
-        let mut data = DataReader::new(pages, self.metadata.as_ref().clone())?;
+        let mut data = DataReader::new(pages, Arc::clone(&self.metadata))?;
         if rows.start > 0 {
             data.skip_rows(rows.start)?;
         }
