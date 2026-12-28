@@ -31,6 +31,24 @@ local_written <- function(df, ext, ..., env = parent.frame()) {
   path
 }
 
+# Every kind of file haven writes: its extension and the writer's arguments.
+written_formats <- list(
+  list(ext = "sas7bdat"),
+  list(ext = "sas7bdat", compress = "char"),
+  list(ext = "sas7bdat", compress = "binary"),
+  list(ext = "xpt", version = 5, name = "data"),
+  list(ext = "xpt", version = 8, name = "data"),
+  list(ext = "sav", compress = "byte"),
+  list(ext = "sav", compress = "none"),
+  list(ext = "sav", compress = "zsav"),
+  list(ext = "dta", version = 8),
+  list(ext = "dta", version = 10),
+  list(ext = "dta", version = 12),
+  list(ext = "dta", version = 13),
+  list(ext = "dta", version = 14),
+  list(ext = "dta", version = 15)
+)
+
 # Decompress the gzipped fixture `...` (neither haven nor ferry reads
 # gzipped files) into a temporary file with extension `fileext` that lasts
 # until the calling test ends, and return its path.

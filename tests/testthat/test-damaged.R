@@ -68,3 +68,81 @@ test_that("damaged SAS catalogs are read or are an error", {
 
   expect_setequal(unlist(outcomes), c("read", "error"))
 })
+
+# How reading the file at `path` goes when it's cut off after each number of
+# bytes in `sizes`: "error", "whole" (the data is all there, as only padding
+# was cut off) or "wrong". The data is the codes, as old Stata files end with
+# their value labels: without any of these they are files without labels.
+cut_outcomes <- function(path, sizes) {
+  ext <- tools::file_ext(path)
+  bytes <- readBin(path, "raw", file.size(path))
+  whole <- read_codes(path)
+  vapply(
+    sizes,
+    function(size) {
+      cut <- withr::local_tempfile(fileext = paste0(".", ext))
+      writeBin(bytes[seq_len(size)], cut)
+      read <- tryCatch(
+        suppressWarnings(read_codes(cut)),
+        error = function(e) NULL
+      )
+      if (is.null(read)) {
+        "error"
+      } else if (identical(read, whole)) {
+        "whole"
+      } else {
+        "wrong"
+      }
+    },
+    character(1)
+  )
+}
+
+# Whether a file of readstat_files() can be told to be cut off after a row: SAS
+# transport v5 files don't record how many rows they have, and a few SPSS files
+# record -1.
+records_rows <- function(file) {
+  if (file$ext %in% c("sav", "zsav")) {
+    header <- readBin(file$path, "raw", 84)
+    return(readBin(header[81:84], "integer") >= 0L)
+  }
+  file$format != "xpt5"
+}
+
+test_that("ReadStat's files that are cut off are an error, or read whole", {
+  skip_on_cran()
+  files <- Filter(records_rows, readstat_files())
+  paths <- vapply(files, `[[`, character(1), "path")
+  outcomes <- withr::with_seed(1, {
+    lapply(paths, function(path) {
+      size <- file.size(path)
+      cut_outcomes(path, c(size - 1, sample(size - 1, 4)))
+    })
+  })
+
+  expect_setequal(unlist(outcomes), c("error", "whole"))
+})
+
+test_that("files of many rows that are cut off are an error", {
+  skip_on_cran()
+  n <- 3000
+  df <- data.frame(
+    x = seq_len(n) / 7,
+    text = paste("text", seq_len(n)),
+    few = rep_len(c("a", "b", "c"), n)
+  )
+  for (format in written_formats) {
+    if (format$ext == "xpt" && format$version == 5) {
+      next
+    }
+    path <- do.call(local_written, c(list(df), format))
+    size <- file.size(path)
+    sizes <- withr::with_seed(1, sample(size * 0.9, 20))
+
+    expect_equal(
+      unique(cut_outcomes(path, sizes)),
+      "error",
+      label = paste("cutting off", paste(format, collapse = " "))
+    )
+  }
+})

@@ -1,24 +1,6 @@
 # Data written by haven must be read back as it was: the expected values are
 # the data itself. Most cases are those of haven's own roundtrip tests.
 
-# Every kind of file haven writes: its extension and the writer's arguments.
-written_formats <- list(
-  list(ext = "sas7bdat"),
-  list(ext = "sas7bdat", compress = "char"),
-  list(ext = "sas7bdat", compress = "binary"),
-  list(ext = "xpt", version = 5, name = "data"),
-  list(ext = "xpt", version = 8, name = "data"),
-  list(ext = "sav", compress = "byte"),
-  list(ext = "sav", compress = "none"),
-  list(ext = "sav", compress = "zsav"),
-  list(ext = "dta", version = 8),
-  list(ext = "dta", version = 10),
-  list(ext = "dta", version = 12),
-  list(ext = "dta", version = 13),
-  list(ext = "dta", version = 14),
-  list(ext = "dta", version = 15)
-)
-
 # Expect ferry to read `expected` (by default `df` itself) from `df` written
 # by haven in each of `formats`.
 expect_roundtrip <- function(
