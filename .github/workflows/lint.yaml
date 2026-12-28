@@ -41,7 +41,7 @@ jobs:
         run: cargo fmt --manifest-path src/rust/Cargo.toml --check
 
       - name: Clippy
-        run: cargo clippy --manifest-path src/rust/Cargo.toml --workspace --all-targets
+        run: cargo clippy --manifest-path src/rust/Cargo.toml --workspace --all-targets -- -D warnings
 
       - name: Cache the test fixtures
         id: fixtures

@@ -26,4 +26,3 @@ too_many_arguments = "allow"
 
 [lints.rust]
 unsafe_code = "forbid"
-warnings = "deny"

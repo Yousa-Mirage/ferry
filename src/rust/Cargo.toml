@@ -23,9 +23,6 @@ savvy-ffi = "0.11"
 expect_used = "deny"
 unwrap_used = "deny"
 
-[lints.rust]
-warnings = "deny"
-
 [workspace]
 members = ["crates/ferry-core"]
 
