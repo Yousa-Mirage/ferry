@@ -53,3 +53,42 @@ test_that("metadata is protected from the garbage collector", {
 
   expect_equal(unique(with_gc_torture(read)), list(expected))
 })
+
+test_that("data of many batches is protected while other threads convert more", {
+  n <- 8000L
+  few <- c("a", NA, "a text of more than twelve bytes")
+  numbers <- data.frame(
+    whole = rep_len(c(1:1000, NA), n),
+    fraction = with_label(rep_len(c(0.5, NA, 2:9), n), "a fraction"),
+    date = as.Date("2020-01-01") + rep_len(c(0:99, NA), n),
+    datetime = as.POSIXct("2020-01-01", tz = "UTC") + seq_len(n)
+  )
+  # R has a text only once, so those of the data would protect those read:
+  # they are only made to write them and to compare.
+  texts <- function() {
+    data.frame(
+      few = with_label(rep_len(few, n), "a few texts"),
+      many = paste("text number", seq_len(n)),
+      answer = rep_len(c("yes", "no", "maybe"), n)
+    )
+  }
+  write <- function(path) {
+    df <- cbind(numbers, texts())
+    codes <- c(yes = 1, no = 2, maybe = 3)
+    df$answer <- haven::labelled(rep_len(1:3, n), codes)
+    # A batch has 4 MB of rows, so that these texts make it one of 1000.
+    df$pad1 <- df$pad2 <- strrep("x", 2045)
+    haven::write_dta(df, path)
+  }
+  path <- withr::local_tempfile(fileext = ".dta")
+  write(path)
+  columns <- c(names(numbers), "few", "many", "answer")
+  gc()
+
+  gctorture2(20)
+  withr::defer(gctorture2(0))
+  read <- read_dta(path, col_select = columns, threads = 4)
+  gctorture2(0)
+
+  expect_equal(read, cbind(numbers, texts()))
+})
