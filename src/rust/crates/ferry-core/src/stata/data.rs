@@ -363,15 +363,17 @@ fn load_strls(
                 return Err(Error::ParseError("negative strl length".to_string()));
             }
             let len = len as usize;
-            if data_type == 0x82 {
+            // Text, or bytes that needn't be text, of which this reads what is
+            // before the first NUL, like ReadStat.
+            if matches!(data_type, 0x81 | 0x82) {
                 let mut buf = vec![0u8; len];
                 reader.read_exact(&mut buf)?;
                 let mut s = String::new();
-                let had_errors =
-                    crate::text_utils::decode_field_into(&buf, metadata.encoding, &mut s);
-                while s.ends_with('\0') {
-                    s.pop();
-                }
+                let had_errors = crate::text_utils::decode_field_into(
+                    str_bytes(&buf),
+                    metadata.encoding,
+                    &mut s,
+                );
                 map.insert((v, o), (s, had_errors));
             } else {
                 reader.seek(SeekFrom::Current(len as i64))?;

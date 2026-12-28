@@ -331,3 +331,19 @@ test_that("a GBK character cut off at the end of a Stata string is dropped like 
     read_haven(path, encoding = "GBK")
   )
 })
+
+test_that("binary strLs are read up to their first NUL, like haven", {
+  path <- withr::local_tempfile(fileext = ".dta")
+  text <- strrep("0123456789", 300)
+  haven::write_dta(data.frame(x = c(text, "short")), path)
+  # The type of a strL (0x82 for text, 0x81 for bytes) is before its length.
+  bytes <- readBin(path, "raw", file.size(path))
+  at <- grepRaw(charToRaw(text), bytes, fixed = TRUE)
+  expect_equal(bytes[at - 5L], as.raw(0x82))
+  bytes[at - 5L] <- as.raw(0x81)
+  bytes[at + 5L] <- as.raw(0)
+  writeBin(bytes, path)
+
+  expect_equal(read_ours(path), read_haven(path))
+  expect_equal(read_ours(path)$x, c("01234", "short"))
+})
