@@ -407,6 +407,16 @@ fn xpt_to_f64(xport: &[u8; 8]) -> Option<f64> {
         return None;
     }
 
+    // The largest number of the format is how ReadStat (and haven) write
+    // infinity and what is too large for it.
+    if xport[0] & 0x7F == 0x7F && xport[1..] == [0xFF; 7] {
+        return Some(if xport[0] == 0xFF {
+            f64::NEG_INFINITY
+        } else {
+            f64::INFINITY
+        });
+    }
+
     let sign = (xport[0] >> 7) as u64;
     let ibm_exp = (xport[0] & 0x7F) as i32;
 
@@ -656,5 +666,25 @@ mod tests {
         assert_eq!(header("             12"), Some(12));
         assert_eq!(header("000000000000000"), None);
         assert_eq!(header("               "), None);
+    }
+
+    #[test]
+    fn numbers_are_converted_from_ibm_format() {
+        // Examples of the format's specification (SAS TS-140).
+        let number = |bytes: [u8; 8]| xpt_to_f64(&bytes);
+        assert_eq!(number([0x41, 0x10, 0, 0, 0, 0, 0, 0]), Some(1.0));
+        assert_eq!(number([0xC1, 0x10, 0, 0, 0, 0, 0, 0]), Some(-1.0));
+        assert_eq!(number([0x42, 0x64, 0, 0, 0, 0, 0, 0]), Some(100.0));
+        assert_eq!(number([0; 8]), Some(0.0));
+    }
+
+    #[test]
+    fn the_largest_numbers_stand_for_infinity() {
+        let mut bytes = [0xFF; 8];
+        assert_eq!(xpt_to_f64(&bytes), Some(f64::NEG_INFINITY));
+        bytes[0] = 0x7F;
+        assert_eq!(xpt_to_f64(&bytes), Some(f64::INFINITY));
+        bytes[7] = 0xFE;
+        assert!(xpt_to_f64(&bytes).is_some_and(f64::is_finite));
     }
 }

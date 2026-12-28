@@ -1,7 +1,5 @@
 use crate::types::Endian;
 
-const SAS_MISSING_MIN: u64 = 0x7ff0_0000_0000_0000;
-
 fn decode_numeric_bits(endian: Endian, bytes: &[u8]) -> u64 {
     let width = bytes.len().min(8);
     let mut bits = 0u64;
@@ -38,9 +36,9 @@ fn number_bits(endian: Endian, bytes: &[u8]) -> Option<u64> {
     (!bytes.is_empty()).then(|| decode_numeric_bits(endian, bytes))
 }
 
-/// SAS's missing values are NaNs; infinities are read as missing too.
+/// SAS's missing values are NaNs.
 fn is_missing(bits: u64) -> bool {
-    bits & 0x7fff_ffff_ffff_ffff >= SAS_MISSING_MIN
+    f64::from_bits(bits).is_nan()
 }
 
 /// The number of a cell: its first bytes, as SAS cuts numbers to the column's
@@ -87,6 +85,15 @@ mod tests {
         );
         assert_eq!(decode_number(Endian::Little, &f64::NAN.to_le_bytes()), None);
         assert_eq!(decode_number(Endian::Little, &[]), None);
+    }
+
+    #[test]
+    fn infinities_are_numbers() {
+        for number in [f64::INFINITY, f64::NEG_INFINITY] {
+            let bytes = number.to_le_bytes();
+            assert_eq!(decode_number(Endian::Little, &bytes), Some(number));
+            assert_eq!(decode_missing_tag(Endian::Little, &bytes), None);
+        }
     }
 
     #[test]

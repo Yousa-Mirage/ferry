@@ -98,11 +98,10 @@ test_that("times are read as written, also over 24 hours", {
   )
 })
 
-test_that("infinite numbers haven writes as missing are read as NA", {
+test_that("infinite numbers, which haven writes as missing, are read as NA", {
   expect_roundtrip(
     data.frame(x = c(Inf, 0, -Inf)),
-    data.frame(x = c(NA, 0, NA)),
-    formats = formats_with(c("sav", "dta"))
+    data.frame(x = c(NA, 0, NA))
   )
 })
 
