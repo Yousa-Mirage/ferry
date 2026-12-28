@@ -3,7 +3,7 @@ use crate::spss::error::{Error, Result};
 use crate::spss::types::{
     ColumnPlan, Endian, Header, Metadata, ValueLabel, ValueLabelKey, VarType,
 };
-use crate::text_utils::decode_field;
+use crate::text_utils::{decode_field, trim_trailing_pad};
 use crate::times::TimeKind;
 use crate::variables::VariableMetadata;
 use std::io::{Read, Seek, SeekFrom};
@@ -285,7 +285,7 @@ pub fn read_metadata<R: Read + Seek>(reader: &mut R, header: &Header) -> Result<
     Ok(Metadata {
         variables,
         table,
-        file_label: decode_string(&header.file_label, header.endian, encoding),
+        file_label: decode_text(&header.file_label, encoding),
         row_count,
         data_offset,
         encoding,
@@ -368,7 +368,7 @@ fn read_variable_record<R: Read + Seek>(
         )));
     }
     let print_format = read_i32(&buf[12..16], header.endian);
-    let name = decode_string(&buf[20..28], header.endian, encoding);
+    let name = decode_name(&buf[20..28], encoding);
 
     if typ < 0 {
         let variable = variables
@@ -412,8 +412,7 @@ fn read_variable_record<R: Read + Seek>(
         let padded = len.div_ceil(4) * 4;
         let label_buf = read_bytes(reader, padded)?;
         let raw = &label_buf[..len.min(label_buf.len())];
-        let text = decode_field(raw, encoding).trim().to_string();
-        label = Some(text);
+        label = Some(decode_text(raw, encoding));
     }
 
     let mut missing_range = false;
@@ -432,7 +431,7 @@ fn read_variable_record<R: Read + Seek>(
             if var_type == VarType::Numeric {
                 missing_doubles.push(read_f64(&raw, header.endian));
             } else {
-                let s = decode_string(&raw, header.endian, encoding);
+                let s = decode_text(&raw, encoding);
                 missing_strings.push(s);
             }
         }
@@ -588,7 +587,7 @@ fn read_value_label_record<R: Read + Seek>(
         let unpadded = len_buf[0] as usize;
         let padded = ((unpadded + 8) / 8) * 8 - 1;
         let label_buf = read_bytes(reader, padded)?;
-        let label = decode_string(&label_buf, header.endian, encoding);
+        let label = decode_text(&label_buf, encoding);
         raw_values.push(raw);
         labels.push(label);
     }
@@ -624,7 +623,7 @@ fn read_value_label_record<R: Read + Seek>(
     let mut pairs = Vec::with_capacity(capacity(entry_count));
     for (raw, label) in raw_values.into_iter().zip(labels) {
         if is_string {
-            let s = decode_string(&raw, header.endian, encoding);
+            let s = decode_text(&raw, encoding);
             pairs.push((s.clone(), label.clone()));
             mapping.push((ValueLabelKey::Str(s), label));
         } else {
@@ -803,7 +802,7 @@ fn parse_long_string_value_labels(
                     "invalid long string value label value".to_string(),
                 ));
             }
-            let value = decode_string(&data[pos..pos + value_len], header.endian, encoding);
+            let value = decode_text(&data[pos..pos + value_len], encoding);
             pos += value_len;
             let label_len = read_u32_from(data, pos, header.endian)? as usize;
             pos += 4;
@@ -812,7 +811,7 @@ fn parse_long_string_value_labels(
                     "invalid long string value label".to_string(),
                 ));
             }
-            let label = decode_string(&data[pos..pos + label_len], header.endian, encoding);
+            let label = decode_text(&data[pos..pos + label_len], encoding);
             pos += label_len;
             pairs.push((value.clone(), label.clone()));
             mapping.push((ValueLabelKey::Str(value), label));
@@ -881,7 +880,7 @@ fn parse_long_string_missing_values(
                     "invalid long string missing value".to_string(),
                 ));
             }
-            let s = decode_string(&data[pos..pos + len], header.endian, encoding);
+            let s = decode_text(&data[pos..pos + len], encoding);
             values.push(s);
             pos += len;
         }
@@ -940,12 +939,15 @@ fn read_f64(buf: &[u8], endian: Endian) -> f64 {
     }
 }
 
-fn decode_string(buf: &[u8], _endian: Endian, encoding: &'static encoding_rs::Encoding) -> String {
-    let mut end = buf.len();
-    while end > 0 && (buf[end - 1] == 0 || buf[end - 1] == b' ') {
-        end -= 1;
-    }
-    decode_field(&buf[..end], encoding).trim().to_string()
+/// A name, without the spaces around it.
+fn decode_name(buf: &[u8], encoding: &'static encoding_rs::Encoding) -> String {
+    decode_text(buf, encoding).trim().to_string()
+}
+
+/// A label, or a string value, without the padding after it: the spaces before
+/// it are part of it, as in the data.
+fn decode_text(buf: &[u8], encoding: &'static encoding_rs::Encoding) -> String {
+    decode_field(trim_trailing_pad(buf), encoding)
 }
 
 fn encoding_for_code(code: i32) -> Option<&'static encoding_rs::Encoding> {

@@ -188,3 +188,50 @@ test_that("a GBK character cut off at the end of an SPSS string is dropped like 
     read_haven(path)
   )
 })
+
+# The strings `x` with labels and missing values that differ from others by the
+# spaces before them, written to a .sav file.
+write_leading_spaces <- function(x, env = parent.frame()) {
+  path <- withr::local_tempfile(fileext = ".sav", .local_envir = env)
+  spaced <- paste0(c(" ", "", "  "), x)
+  df <- data.frame(id = 1:4)
+  df$labelled <- haven::labelled(
+    c(spaced, "b"),
+    c(one = spaced[[1]], none = spaced[[2]], "  two" = spaced[[3]]),
+    label = "  a label"
+  )
+  df$missing <- haven::labelled_spss(c(spaced, "b"), na_values = spaced[[1]])
+  haven::write_sav(df, path)
+  path
+}
+
+test_that("SPSS string values with spaces before them have their own labels, like in haven", {
+  # Strings of more than 8 bytes have their labels in another record.
+  for (x in c("A", "a long value")) {
+    path <- write_leading_spaces(x)
+
+    expect_equal(
+      read_ours(path, col_select = "labelled", value_labels = TRUE),
+      data.frame(
+        labelled = with_label(c("one", "none", "  two", "b"), "  a label")
+      )
+    )
+    expect_equal(
+      read_ours(path, col_select = "labelled", value_labels = TRUE),
+      read_haven(path, value_labels = TRUE)["labelled"]
+    )
+  }
+})
+
+test_that("SPSS string missing values with spaces before them are the ones missing, like in haven", {
+  path <- write_leading_spaces("A")
+
+  expect_equal(
+    read_ours(path, col_select = "missing"),
+    data.frame(missing = c(NA, "A", "  A", "b"))
+  )
+  expect_equal(
+    read_ours(path, col_select = "missing"),
+    read_haven(path)["missing"]
+  )
+})
