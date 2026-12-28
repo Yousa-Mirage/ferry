@@ -4,6 +4,33 @@ fixture <- function(...) {
   path
 }
 
+# The test file `...` that is part of the package (see files/README.md).
+test_file <- function(...) {
+  testthat::test_path("files", ...)
+}
+
+# The data files (paths relative to `files/`) of haven's own tests.
+haven_test_files <- function() {
+  files <- list.files(test_file(), recursive = TRUE)
+  grep("^haven/.*[.](dta|sas7bdat|sav|xpt|por)$", files, value = TRUE)
+}
+
+# Write `df` with haven to a temporary file with extension `ext`, which lasts
+# until the calling test ends, and return its path. `...` goes to haven's
+# writer.
+local_written <- function(df, ext, ..., env = parent.frame()) {
+  path <- withr::local_tempfile(fileext = paste0(".", ext), .local_envir = env)
+  write <- switch(
+    ext,
+    sas7bdat = haven::write_sas,
+    xpt = haven::write_xpt,
+    sav = haven::write_sav,
+    dta = haven::write_dta
+  )
+  write(df, path, ...)
+  path
+}
+
 # Decompress the gzipped fixture `...` (neither haven nor ferry reads
 # gzipped files) into a temporary file with extension `fileext` that lasts
 # until the calling test ends, and return its path.
