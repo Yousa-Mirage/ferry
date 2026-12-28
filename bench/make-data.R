@@ -41,7 +41,7 @@ write_all <- function(df, name, formats) {
       zsav = haven::write_sav(df, path, compress = "zsav"),
       xpt = haven::write_xpt(unlabelled, path, version = 8),
       # write_sas() is deprecated (SAS can't read its files back), but
-      # ReadStat and polarsreadstat can, and there's no other way to write
+      # ReadStat and ferry can, and there's no other way to write
       # a .sas7bdat from R.
       sas7bdat = suppressWarnings(haven::write_sas(unlabelled, path))
     )

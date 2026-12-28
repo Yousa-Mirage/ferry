@@ -1,0 +1,29 @@
+[package]
+name = "ferry-core"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.95"
+description = "Readers for SAS, Stata and SPSS files that output Arrow record batches"
+license = "MIT"
+publish = false
+
+[dependencies]
+arrow-array = { version = "60.3", default-features = false }
+arrow-schema = { version = "60.3", default-features = false }
+byteorder = "1.5"
+chrono = "0.4"
+encoding_rs = "0.8"
+flate2 = "1.0"
+num_cpus = "1"
+rayon = "1.8"
+thiserror = "1.0"
+
+[lints.clippy]
+expect_used = "deny"
+unwrap_used = "deny"
+# The metadata parsers fill several tables at once.
+too_many_arguments = "allow"
+
+[lints.rust]
+unsafe_code = "forbid"
+warnings = "deny"

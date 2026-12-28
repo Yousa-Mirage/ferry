@@ -5,7 +5,7 @@
 #   first, which allows users to override the functions defined here (e.g., a
 #   print() method for an enum).
 
-#' @useDynLib polarsreadstat, .registration = TRUE
+#' @useDynLib ferry, .registration = TRUE
 #' @keywords internal
 NULL
 
@@ -26,13 +26,13 @@ NULL
 # Prohibit modifying environments
 
 #' @export
-`$<-.savvy_polarsreadstat__sealed` <- function(x, name, value) {
+`$<-.savvy_ferry__sealed` <- function(x, name, value) {
   class <- gsub("__bundle$", "", class(x)[1])
   stop(class, " cannot be modified", call. = FALSE)
 }
 
 #' @export
-`[[<-.savvy_polarsreadstat__sealed` <- function(x, i, value) {
+`[[<-.savvy_ferry__sealed` <- function(x, i, value) {
   class <- gsub("__bundle$", "", class(x)[1])
   stop(class, " cannot be modified", call. = FALSE)
 }
@@ -65,7 +65,7 @@ NULL
 #' when this call fails.
 #' @noRd
 `readstat_to_arrow_stream` <- function(`stream_addr`, `path`, `format`, `options`, `warnings`) {
-  `warnings` <- .savvy_extract_ptr(`warnings`, "polarsreadstat::ReadWarnings")
+  `warnings` <- .savvy_extract_ptr(`warnings`, "ferry::ReadWarnings")
   invisible(.Call(savvy_readstat_to_arrow_stream__impl, `stream_addr`, `path`, `format`, `options`, `warnings`))
 }
 
@@ -82,7 +82,7 @@ NULL
   e$.ptr <- ptr
   e$`take` <- `ReadWarnings_take`(ptr)
 
-  class(e) <- c("polarsreadstat::ReadWarnings", "ReadWarnings", "savvy_polarsreadstat__sealed")
+  class(e) <- c("ferry::ReadWarnings", "ReadWarnings", "savvy_ferry__sealed")
   e
 }
 
@@ -98,10 +98,10 @@ NULL
 }
 
 
-class(`ReadWarnings`) <- c("polarsreadstat::ReadWarnings__bundle", "savvy_polarsreadstat__sealed")
+class(`ReadWarnings`) <- c("ferry::ReadWarnings__bundle", "savvy_ferry__sealed")
 
 #' @export
-`print.polarsreadstat::ReadWarnings__bundle` <- function(x, ...) {
-  cat('polarsreadstat::ReadWarnings\n')
+`print.ferry::ReadWarnings__bundle` <- function(x, ...) {
+  cat('ferry::ReadWarnings\n')
 }
 

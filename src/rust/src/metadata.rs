@@ -7,7 +7,7 @@
 
 use std::sync::Arc;
 
-use polars_readstat_rs::{
+use ferry_core::{
     ReadStatFormat, ReadStatMetadata, ScanOptions, VariableMetadata, readstat_metadata,
 };
 use savvy::{

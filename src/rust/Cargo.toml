@@ -1,6 +1,6 @@
 [package]
-name = "polarsreadstat"
-version = "0.2.0"
+name = "ferry"
+version = "0.1.0"
 edition = "2024"
 publish = false
 
@@ -11,7 +11,7 @@ crate-type = ["lib", "staticlib"]
 arrow-array = { version = "60.3", default-features = false, features = ["ffi"] }
 arrow-schema = { version = "60.3", default-features = false }
 encoding_rs = "0.8"
-polars-readstat-rs = "0.27"
+ferry-core = { path = "crates/ferry-core" }
 savvy = "0.11"
 
 [lints.clippy]
@@ -22,7 +22,7 @@ unwrap_used = "deny"
 warnings = "deny"
 
 [workspace]
-members = ["patches/polars-readstat-rs"]
+members = ["crates/ferry-core"]
 
 [profile.release]
 opt-level = 3
@@ -30,7 +30,3 @@ strip = true
 lto = true
 panic = "unwind"
 codegen-units = 1
-
-# Locally patched copy of polars-readstat-rs 0.27.1. See src/rust/patches/README.md.
-[patch.crates-io]
-polars-readstat-rs = { path = "patches/polars-readstat-rs" }

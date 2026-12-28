@@ -1,4 +1,4 @@
-# Compare polarsreadstat with haven on the files bench/make-data.R writes.
+# Compare ferry with haven on the files bench/make-data.R writes.
 #
 # Usage, from the package root, against a release build (a `load_all()`
 # build is unoptimised):
@@ -7,15 +7,15 @@
 #
 # For each file it times, as the median of 3 to 10 runs:
 #
-# * `full`: reading the whole file, with haven and with polarsreadstat (into
+# * `full`: reading the whole file, with haven and with ferry (into
 #   a Polars DataFrame, and on to an R data frame with as.data.frame());
 # * `3 columns`: reading 3 of the columns (`col_select`);
-# * `1 thread`: polarsreadstat's full read on one thread.
+# * `1 thread`: ferry's full read on one thread.
 #
 # Writes `results.csv` and `session.csv` (machine and package versions) to
 # `out_dir` (default `bench/`), which README.qmd reads.
 
-library(polarsreadstat)
+library(ferry)
 
 args <- commandArgs(trailingOnly = TRUE)
 data_dir <- if (length(args) >= 1L) {
@@ -68,14 +68,14 @@ for (path in files) {
 
   full <- time_median(
     haven = haven_read(path),
-    polarsreadstat = read_readstat(path),
-    `polarsreadstat + as.data.frame()` = as.data.frame(read_readstat(path))
+    ferry = read_readstat(path),
+    `ferry + as.data.frame()` = as.data.frame(read_readstat(path))
   )
   subset <- time_median(
     haven = haven_read(path, col_select = tidyselect::all_of(cols)),
-    polarsreadstat = read_readstat(path, col_select = cols)
+    ferry = read_readstat(path, col_select = cols)
   )
-  one_thread <- time_median(polarsreadstat = read_readstat(path, threads = 1))
+  one_thread <- time_median(ferry = read_readstat(path, threads = 1))
 
   results[[path]] <- data.frame(
     dataset = sub("[.].*$", "", basename(path)),
@@ -120,7 +120,7 @@ session <- data.frame(
     "logical_cores",
     "os",
     "r",
-    "polarsreadstat",
+    "ferry",
     "polars",
     "haven"
   ),
@@ -130,7 +130,7 @@ session <- data.frame(
     parallel::detectCores(),
     utils::sessionInfo()$running,
     R.version.string,
-    format(utils::packageVersion("polarsreadstat")),
+    format(utils::packageVersion("ferry")),
     format(utils::packageVersion("polars")),
     format(utils::packageVersion("haven"))
   )

@@ -210,7 +210,7 @@ hexSticker::sticker(
   s_y = 1,
   s_width = sqrt(3),
   s_height = 2,
-  package = "PolarsReadStat",
+  package = "ferry",
   p_x = 1,
   p_y = 0.485,
   p_color = "#ffffff",

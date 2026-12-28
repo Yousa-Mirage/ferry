@@ -3,7 +3,7 @@
 //! `readstat_to_arrow_stream()` has returned, inside r-polars and on worker
 //! threads, where R can't be called.
 
-use polars_readstat_rs::WarningReport;
+use ferry_core::WarningReport;
 use savvy::{OwnedListSexp, OwnedRealSexp, OwnedStringSexp, Sexp};
 
 /// `reports` as an unnamed list with a named list per report: `id` (the

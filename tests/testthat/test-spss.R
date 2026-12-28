@@ -85,7 +85,7 @@ test_that("invalid UTF-8 in SPSS strings becomes U+FFFD and the rest is kept", {
 
   expect_warning(
     df <- read_ours(path),
-    class = "polarsreadstat_warning_invalid_text"
+    class = "ferry_warning_invalid_text"
   )
   expect_equal(df, data.frame(text = c("ab\ufffddef", "\ufffdxyz")))
 })

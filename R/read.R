@@ -97,8 +97,8 @@
 #'
 #' Where \pkg{haven} errors on a damaged file, or a file can't be read
 #' exactly, the read works around it and warns once per kind of problem.
-#' Each warning has the class `polarsreadstat_warning` and one naming the
-#' problem, `polarsreadstat_warning_<problem>`:
+#' Each warning has the class `ferry_warning` and one naming the
+#' problem, `ferry_warning_<problem>`:
 #'
 #' * `invalid_text`: text with bytes that aren't valid in the file's
 #'   encoding, read as U+FFFD.

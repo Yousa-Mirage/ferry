@@ -1,12 +1,12 @@
 # Download the fixtures before the tests if they're missing. Not on CRAN
-# (`NOT_CRAN` unset), nor with `POLARSREADSTAT_DOWNLOAD_FIXTURES=false`: the
+# (`NOT_CRAN` unset), nor with `FERRY_DOWNLOAD_FIXTURES=false`: the
 # tests that need them are then skipped. Every parallel test process runs
 # this, so one downloads while holding a lock directory and the others wait.
 
 local({
   dest <- fixtures_dir()
   wanted <- identical(Sys.getenv("NOT_CRAN"), "true") &&
-    !identical(tolower(Sys.getenv("POLARSREADSTAT_DOWNLOAD_FIXTURES")), "false")
+    !identical(tolower(Sys.getenv("FERRY_DOWNLOAD_FIXTURES")), "false")
   if (dir.exists(dest) || !wanted) {
     return()
   }

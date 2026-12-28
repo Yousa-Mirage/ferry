@@ -4,7 +4,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use encoding_rs::Encoding;
-use polars_readstat_rs::{
+use ferry_core::{
     CatalogMap, Diagnostics, MissingCodeOptions, ReadStatFormat, ScanOptions, read_sas7bcat,
     read_sas7bcat_with_diagnostics,
 };

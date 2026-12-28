@@ -6,10 +6,10 @@
 fixtures_repo <- "jrothbaum/polars_readstat"
 fixtures_commit <- "31edb47cc43ee85dff10dc991ac93c958a4b5560"
 
-# Where the fixtures are: `POLARSREADSTAT_FIXTURES` if set (e.g. a cache shared
+# Where the fixtures are: `FERRY_FIXTURES` if set (e.g. a cache shared
 # across checkouts), else `tests/testthat/fixtures`.
 fixtures_dir <- function() {
-  dir <- Sys.getenv("POLARSREADSTAT_FIXTURES")
+  dir <- Sys.getenv("FERRY_FIXTURES")
   if (nzchar(dir)) dir else testthat::test_path("fixtures")
 }
 

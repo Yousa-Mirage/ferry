@@ -242,6 +242,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "ferry"
+version = "0.1.0"
+dependencies = [
+ "arrow-array",
+ "arrow-schema",
+ "encoding_rs",
+ "ferry-core",
+ "savvy",
+]
+
+[[package]]
+name = "ferry-core"
+version = "0.1.0"
+dependencies = [
+ "arrow-array",
+ "arrow-schema",
+ "byteorder",
+ "chrono",
+ "encoding_rs",
+ "flate2",
+ "num_cpus",
+ "rayon",
+ "thiserror",
+]
+
+[[package]]
 name = "find-msvc-tools"
 version = "0.1.16"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -447,32 +473,6 @@ name = "pin-project-lite"
 version = "0.2.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
-
-[[package]]
-name = "polars-readstat-rs"
-version = "0.27.1"
-dependencies = [
- "arrow-array",
- "arrow-schema",
- "byteorder",
- "chrono",
- "encoding_rs",
- "flate2",
- "num_cpus",
- "rayon",
- "thiserror",
-]
-
-[[package]]
-name = "polarsreadstat"
-version = "0.2.0"
-dependencies = [
- "arrow-array",
- "arrow-schema",
- "encoding_rs",
- "polars-readstat-rs",
- "savvy",
-]
 
 [[package]]
 name = "proc-macro2"

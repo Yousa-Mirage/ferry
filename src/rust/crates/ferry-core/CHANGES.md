@@ -1,14 +1,9 @@
-# Local patches to upstream crates
+# Changes from polars-readstat-rs 0.27.1
 
-## polars-readstat-rs (0.27.1)
-
-Vendored from crates.io (`src/`, `LICENSE`, `README.md`, `Cargo.toml`) and wired in via `[patch.crates-io]` in `../Cargo.toml`. Licensed MIT (see `polars-readstat-rs/LICENSE`).
-
-This vendored copy is the permanent source of the parser, not a temporary
-patch: fix bugs here directly. It has diverged too far (trimmed, reformatted,
-restructured) to take new upstream releases wholesale; port individual
-upstream fixes by hand instead. The list below records how it differs from
-0.27.1.
+This crate started as a vendored copy of `polars-readstat-rs` 0.27.1 in the R
+package `polarsreadstat`. This is the record of the changes made there, kept
+for reference: paths and names are those of the time, and changes made since
+are in the commit history only.
 
 Changes:
 

@@ -7,6 +7,6 @@
 # * https://testthat.r-lib.org/articles/special-files.html
 
 library(testthat)
-library(polarsreadstat)
+library(ferry)
 
-test_check("polarsreadstat")
+test_check("ferry")

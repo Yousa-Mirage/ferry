@@ -54,7 +54,7 @@ jobs:
 
       - name: Locate the test fixtures
         shell: bash
-        run: echo "POLARSREADSTAT_FIXTURES=${{ runner.temp }}/fixtures" >> "$GITHUB_ENV"
+        run: echo "FERRY_FIXTURES=${{ runner.temp }}/fixtures" >> "$GITHUB_ENV"
 
       - name: Cache the test fixtures
         id: fixtures

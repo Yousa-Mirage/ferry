@@ -2,7 +2,7 @@
 # while it decodes (most batches are decoded inside r-polars and on worker
 # threads, where R can't be called), and `read_impl()` raises them here once
 # the data is read: one warning per kind of problem, of class
-# `polarsreadstat_warning_<kind>` and `polarsreadstat_warning`.
+# `ferry_warning_<kind>` and `ferry_warning`.
 
 # Raise the warnings in `reports` (from `ReadWarnings$take()`: a list per
 # report of a kind with `id`, `count`, `locations` and `details`, in the order
@@ -166,7 +166,7 @@ warn_invalid_text <- function(reports, read) {
 }
 
 read_warning_class <- function(id) {
-  c(paste0("polarsreadstat_warning_", id), "polarsreadstat_warning")
+  c(paste0("ferry_warning_", id), "ferry_warning")
 }
 
 # The places a warning lists; the rest are counted.

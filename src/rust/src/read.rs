@@ -7,7 +7,7 @@ use arrow_array::cast::AsArray;
 use arrow_array::types::{ArrowTimestampType, TimestampMicrosecondType, TimestampMillisecondType};
 use arrow_array::{Array, ArrayRef, RecordBatch, RecordBatchOptions};
 use arrow_schema::{ArrowError, DataType, Schema, SchemaRef, TimeUnit};
-use polars_readstat_rs::{Diagnostics, ReadError, ReadStatFormat, readstat_batches};
+use ferry_core::{Diagnostics, ReadError, ReadStatFormat, readstat_batches};
 
 use crate::error::ResultExt;
 use crate::options::{MISSING_CODES_SUFFIX, MissingCodes, ReadOptions};

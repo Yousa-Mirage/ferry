@@ -4,7 +4,7 @@ fixture <- function(...) {
   path
 }
 
-# Decompress the gzipped fixture `...` (neither haven nor polarsreadstat reads
+# Decompress the gzipped fixture `...` (neither haven nor ferry reads
 # gzipped files) into a temporary file with extension `fileext` that lasts
 # until the calling test ends, and return its path.
 local_gunzipped_fixture <- function(..., fileext, env = parent.frame()) {
@@ -59,7 +59,7 @@ as_plain_df <- function(x) {
   x
 }
 
-# Read `path` with polarsreadstat. Value-label codes are kept by default, as
+# Read `path` with ferry. Value-label codes are kept by default, as
 # haven does.
 read_ours <- function(path, value_labels = FALSE, ...) {
   as_plain_df(read_readstat(path, value_labels = value_labels, ...))
@@ -79,7 +79,7 @@ haven_reader <- function(path) {
   )
 }
 
-# Read `path` with haven and strip what polarsreadstat doesn't return:
+# Read `path` with haven and strip what ferry doesn't return:
 # variable labels, formats and widths. Labelled values become their codes, or
 # with `value_labels = TRUE` their labels as by haven::as_factor(). With
 # `user_na = TRUE`, SPSS user-defined missing values are kept; `catalog_file`
@@ -337,7 +337,7 @@ differs_from_haven <- c(
 without_invalid_text_warnings <- function(expr) {
   withCallingHandlers(
     expr,
-    polarsreadstat_warning_invalid_text = function(w) {
+    ferry_warning_invalid_text = function(w) {
       invokeRestart("muffleWarning")
     }
   )

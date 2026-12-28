@@ -1,4 +1,4 @@
-Package: polarsreadstat
+Package: ferry
 Title: Fast Reading of SAS, Stata and SPSS Files into a Polars DataFrame
 Version: 0.2.2
 Authors@R: 
@@ -9,9 +9,9 @@ Authors@R:
 Description: Reads 'SAS', 'Stata' and 'SPSS' files into 'Polars' DataFrames
     using a multi-threaded Rust parser.
 License: MIT + file LICENSE
-URL: https://polarsreadstat.yousa-mirage.com/,
-    https://github.com/Yousa-Mirage/PolarsReadStat
-BugReports: https://github.com/Yousa-Mirage/PolarsReadStat/issues
+URL: https://ferry.yousa-mirage.com/,
+    https://github.com/Yousa-Mirage/ferry
+BugReports: https://github.com/Yousa-Mirage/ferry/issues
 Config/roxygen2/version: 8.1.2
 Encoding: UTF-8
 Roxygen: list(markdown = TRUE)

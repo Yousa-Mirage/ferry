@@ -2,17 +2,17 @@
 
 <!-- README.md is generated from README.qmd. Please edit that file -->
 
-# PolarsReadStat <img src="man/figures/logo.png" align="right" height="150" alt="polarsreadstat logo" />
+# ferry <img src="man/figures/logo.png" align="right" height="150" alt="ferry logo" />
 
 <div align="center">
 
 <!-- badges: start -->
 
 [![GitHub
-Stars](https://img.shields.io/github/stars/Yousa-Mirage/PolarsReadStat?style=social)](https://github.com/Yousa-Mirage/PolarsReadStat)
-[![R-CMD-check](https://github.com/Yousa-Mirage/PolarsReadStat/actions/workflows/R-CMD-check.yaml/badge.svg)](https://github.com/Yousa-Mirage/PolarsReadStat/actions/workflows/R-CMD-check.yaml)
+Stars](https://img.shields.io/github/stars/Yousa-Mirage/ferry?style=social)](https://github.com/Yousa-Mirage/ferry)
+[![R-CMD-check](https://github.com/Yousa-Mirage/ferry/actions/workflows/R-CMD-check.yaml/badge.svg)](https://github.com/Yousa-Mirage/ferry/actions/workflows/R-CMD-check.yaml)
 [![R-universe
-version](https://yousa-mirage.r-universe.dev/polarsreadstat/badges/version)](https://yousa-mirage.r-universe.dev/polarsreadstat)
+version](https://yousa-mirage.r-universe.dev/ferry/badges/version)](https://yousa-mirage.r-universe.dev/ferry)
 [![License:
 MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
@@ -20,12 +20,12 @@ MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.or
 
 </div>
 
-`polarsreadstat` reads SAS, Stata and SPSS data files into
+`ferry` reads SAS, Stata and SPSS data files into
 [Polars](https://github.com/pola-rs/r-polars) DataFrames, like
 [`haven`](https://haven.tidyverse.org) reads them into tibbles.
 
 ``` r
-library(polarsreadstat)
+library(ferry)
 #> Loading required package: polars
 
 path <- system.file("examples", "iris.sav", package = "haven")
@@ -76,14 +76,14 @@ read_readstat(path)
 
 ## Installation
 
-`polarsreadstat` is distributed through
+`ferry` is distributed through
 [R-universe](https://yousa-mirage.r-universe.dev) and
 [R-multiverse](https://community.r-multiverse.org), like `polars`.
 R-universe and R-multiverse have binaries for Windows, macOS and Ubuntu.
 
 ``` r
 install.packages(
-  "polarsreadstat",
+  "ferry",
   repos = c(
     "https://yousa-mirage.r-universe.dev",
     "https://community.r-multiverse.org"
@@ -94,7 +94,7 @@ install.packages(
 You can also install from source with [pak](https://pak.r-lib.org/):
 
 ``` r
-pak::pak("Yousa-Mirage/polarsreadstat")
+pak::pak("Yousa-Mirage/ferry")
 ```
 
 > **Note:** Building from source requires Rust tool chain to compile the
@@ -177,7 +177,7 @@ read_readstat(path)$group_by(
 ```
 
 [`tidypolars`](https://tidypolars.etiennebacher.com) provides a
-dplyr-like interface to Polars and it works with `polarsreadstat`:
+dplyr-like interface to Polars and it works with `ferry`:
 
 ``` r
 library(dplyr)
@@ -278,7 +278,7 @@ The Python package
 Python callbacks, so one is unlikely to come (see
 [r-polars#1402](https://github.com/pola-rs/r-polars/issues/1402)).
 
-Without it, a `scan_*()` function in `polarsreadstat` could only read
+Without it, a `scan_*()` function in `ferry` could only read
 the whole file and wrap it in a LazyFrame, which would look lazy while
 giving none of the savings. Instead, the readers take the pushdown as
 arguments: choose the columns with `col_select` and the rows with `skip`
@@ -291,7 +291,7 @@ lf$filter(pl$col("income") > 0)$collect()
 
 ## Differences from `haven`
 
-`polarsreadstat` aims to read the same data as `haven`, and the tests
+`ferry` aims to read the same data as `haven`, and the tests
 confirm this. The test files are 572 SAS, Stata and SPSS files, from
 [polars_readstat](https://github.com/jrothbaum/polars_readstat/tree/master/crates/polars_readstat_rs/tests),
 written by many programs and versions, from Stata 104 to 119 and from
@@ -302,9 +302,9 @@ values column by column as `haven`. The other 9 differ only in the ways
 listed below, and their tests check that the rest of the file still
 matches. And the metadata of all files is the same too.
 
-Where `polarsreadstat` and `haven` differ, it is on purpose:
+Where `ferry` and `haven` differ, it is on purpose:
 
-|  | `haven` | `polarsreadstat` |
+|  | `haven` | `ferry` |
 |----|----|----|
 | Result | tibble | Polars DataFrame |
 | Labelled values | `labelled` vectors (codes + labels) | labels as text, or codes |
@@ -317,10 +317,10 @@ Where `polarsreadstat` and `haven` differ, it is on purpose:
 ## Benchmark
 
 Median time in seconds to read whole files written by `haven`, on Apple
-M5, with R version 4.6.2 (2026-10-29), `polarsreadstat` 0.2.0, `polars`
+M5, with R version 4.6.2 (2026-10-29), `ferry` 0.2.0, `polars`
 2.1.0 and `haven` 2.6.0:
 
-| File | Size (MB) | Rows × columns | haven | polarsreadstat | Speedup | \+ as.data.frame() |
+| File | Size (MB) | Rows × columns | haven | ferry | Speedup | \+ as.data.frame() |
 |:---|---:|---:|---:|---:|---:|---:|
 | mixed.dta | 179 | 2,000,000 × 18 | 2.82 | 0.08 | 35× | 1.94 |
 | mixed.sas7bdat | 260 | 2,000,000 × 18 | 2.69 | 0.04 | 61× | 1.45 |
@@ -334,7 +334,7 @@ M5, with R version 4.6.2 (2026-10-29), `polarsreadstat` 0.2.0, `polars`
 | wide.sas7bdat | 313 | 20,000 × 2,000 | 2.23 | 0.08 | 29× | 0.57 |
 | wide.sav | 333 | 20,000 × 2,000 | 2.41 | 0.21 | 12× | 0.92 |
 
-`polarsreadstat` is 12 to 61 times faster than `haven` at reading a file
+`ferry` is 12 to 61 times faster than `haven` at reading a file
 into a DataFrame, and 3 to 31 times faster at reading 3 of its columns.
 Converting the DataFrame to an R data frame is done by Polars and
 dominated by creating R strings; numeric data converts almost for free.
@@ -347,26 +347,26 @@ text columns. For more information about the benchmark, see
 ## Acknowledgements
 
 - The underlying file parsers come from [Jon
-  Rothbaum](https://github.com/jrothbaum)’s [`polars-readstat-rs`
-  crate](https://crates.io/crates/polars-readstat-rs), a pure-Rust
-  reimplementation of `ReadStat`. `polarsreadstat` vendors a modified
+  Rothbaum](https://github.com/jrothbaum)’s [`ferry-core`
+  crate](https://crates.io/crates/ferry-core), a pure-Rust
+  reimplementation of `ReadStat`. `ferry` vendors a modified
   copy of the crate with many bug fixes and additions (see
   [`src/rust/patches/`](src/rust/patches/)), along with its test suite.
 - [`ReadStat`](https://github.com/WizardMac/ReadStat) by Evan Miller,
   the C library behind `haven`, `pandas` and `pyreadstat`, documents
   these file formats.
 - [`haven`](https://haven.tidyverse.org) defines the standard behavior
-  of reading these files in R, and is what `polarsreadstat` is tested
+  of reading these files in R, and is what `ferry` is tested
   against.
 - [`r-polars`](https://github.com/pola-rs/r-polars) and
   [`nanoarrow`](https://arrow.apache.org/nanoarrow/) receive the data;
   [`savvy`](https://github.com/yutannihilation/savvy) connects R and
   Rust.
 
-The logo of `polarsreadstat` is inspired by the logos of `haven` and
+The logo of `ferry` is inspired by the logos of `haven` and
 [`tidypolars`](https://github.com/etiennebacher/tidypolars) and was made
 with [`hexSticker`](https://github.com/GuangchuangYu/hexSticker).
 
 ## License
 
-MIT. The vendored `polars-readstat-rs` crate is also MIT-licensed.
+MIT. The vendored `ferry-core` crate is also MIT-licensed.

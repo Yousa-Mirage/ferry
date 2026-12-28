@@ -7,7 +7,7 @@ mod warnings;
 
 use std::sync::Arc;
 
-use polars_readstat_rs::Diagnostics;
+use ferry_core::Diagnostics;
 use savvy::{ListSexp, NotAvailableValue, OwnedStringSexp, savvy};
 
 /// Read a SAS/Stata/SPSS file into an Arrow C stream allocated on the R side.

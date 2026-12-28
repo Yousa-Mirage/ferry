@@ -132,7 +132,7 @@ test_that("invalid bytes in Stata strings become U+FFFD (haven keeps the raw byt
 
   expect_warning(
     df <- read_ours(path),
-    class = "polarsreadstat_warning_invalid_text"
+    class = "ferry_warning_invalid_text"
   )
   expect_not_equal(df, expected)
 
