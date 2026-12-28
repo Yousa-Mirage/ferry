@@ -1,8 +1,8 @@
-use crate::data::{DataReader, DataSubheader};
+use crate::data::DataReader;
 use crate::error::Result;
 use crate::header::{check_header, read_header};
 use crate::page::PageReader;
-use crate::sas::metadata::read_metadata_from_source;
+use crate::sas::metadata::read_metadata;
 use crate::source::{InMemorySource, LocalFileSource, ReadSeek, ReadSource};
 use crate::types::{Compression, Endian, Format, Header, Metadata};
 use std::io::{BufReader, Seek, SeekFrom};
@@ -16,13 +16,6 @@ pub struct Sas7bdatReader {
     metadata: Metadata,
     endian: Endian,
     format: Format,
-    initial_data_subheaders: Vec<DataSubheader>,
-    /// 0-based index of the first DATA page (page right after all metadata pages).
-    /// Used for analytical parallel seek without scanning the file.
-    first_data_page: usize,
-    /// Number of data rows that live on MIX pages before the first DATA page.
-    /// These are returned by the DataReader before any DATA-page rows.
-    mix_data_rows: usize,
 }
 
 impl Sas7bdatReader {
@@ -45,8 +38,7 @@ impl Sas7bdatReader {
         let (endian, format) = check_header(&mut file)?;
         let header = read_header(&mut file, endian, format)?;
 
-        let (metadata, initial_data_subheaders, first_data_page, mix_data_rows) =
-            read_metadata_from_source(source.as_ref(), &header, endian, format)?;
+        let metadata = read_metadata(source.as_ref(), &header, endian, format)?;
 
         Ok(Self {
             source,
@@ -54,9 +46,6 @@ impl Sas7bdatReader {
             metadata,
             endian,
             format,
-            initial_data_subheaders,
-            first_data_page,
-            mix_data_rows,
         })
     }
 
@@ -85,15 +74,6 @@ impl Sas7bdatReader {
     pub fn format(&self) -> Format {
         self.format
     }
-    pub fn initial_data_subheaders(&self) -> &[DataSubheader] {
-        &self.initial_data_subheaders
-    }
-    pub fn first_data_page(&self) -> usize {
-        self.first_data_page
-    }
-    pub fn mix_data_rows(&self) -> usize {
-        self.mix_data_rows
-    }
 }
 
 /// Create a DataReader seeked to `page_number` and limited to `page_count` data-bearing pages.
@@ -111,7 +91,7 @@ pub(crate) fn data_reader_at_page_range(
     let mut file = BufReader::new(source.open_reader()?);
     file.seek(SeekFrom::Start(byte_offset))?;
     let page_reader = PageReader::new(file, header.clone(), endian, format);
-    let mut data_reader = DataReader::new(page_reader, metadata.clone(), Vec::new())?;
+    let mut data_reader = DataReader::new(page_reader, metadata.clone())?;
     // DataReader::new() consumes at least one physical page, but may consume more if the
     // first page(s) of this worker's range are non-data-bearing (e.g. AMD pages, pure-metadata
     // META pages).  Using the actual count prevents the worker from reading into the next

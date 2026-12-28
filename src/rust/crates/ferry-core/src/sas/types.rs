@@ -95,14 +95,6 @@ pub struct Column {
     pub length: usize,
 }
 
-/// Page index entry for fast seeking
-#[derive(Debug, Clone)]
-pub struct PageIndex {
-    pub page_number: usize,
-    pub row_start: usize,
-    pub row_count: usize,
-}
-
 /// File metadata extracted from metadata pages
 #[derive(Debug, Clone)]
 pub struct Metadata {
@@ -111,20 +103,18 @@ pub struct Metadata {
     pub row_count: usize,
     /// Rows physically in the file, deleted ones included.
     pub total_row_count: usize,
-    /// Rows marked deleted, which are skipped.
-    pub deleted_row_count: usize,
     pub row_length: usize,
     pub mix_page_row_count: usize,
-    pub column_count: usize,
+    /// The index of the first page with nothing but rows, after the metadata's.
+    pub first_data_page: usize,
+    /// Rows on the MIX pages before `first_data_page`.
+    pub mix_data_rows: usize,
     pub columns: Vec<Column>,
     /// What the file says about each of `columns`.
     pub table: Vec<VariableMetadata>,
-    pub creator: String,
-    pub creator_proc: String,
     /// The dataset label; empty if none.
     pub file_label: String,
     pub encoding_byte: u8,
-    pub page_index: Vec<PageIndex>,
     /// Where the data readers record the problems they work around; set by
     /// [`crate::Sas7bdatReader::set_diagnostics`].
     pub diagnostics: Option<std::sync::Arc<crate::Diagnostics>>,

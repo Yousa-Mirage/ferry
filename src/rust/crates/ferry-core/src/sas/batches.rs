@@ -101,11 +101,7 @@ impl Scan<'_> {
         let mut file = BufReader::new(self.source.open_reader()?);
         file.seek(SeekFrom::Start(header.header_length as u64))?;
         let pages = PageReader::new(file, header, reader.endian(), reader.format());
-        let mut data = DataReader::new(
-            pages,
-            self.metadata.as_ref().clone(),
-            reader.initial_data_subheaders().to_vec(),
-        )?;
+        let mut data = DataReader::new(pages, self.metadata.as_ref().clone())?;
         if rows.start > 0 {
             data.skip_rows(rows.start)?;
         }
@@ -127,7 +123,7 @@ impl Scan<'_> {
             reader, batch_rows, ..
         } = self;
         let (header, metadata) = (reader.header(), &self.metadata);
-        let mix_rows = reader.mix_data_rows().min(end);
+        let mix_rows = metadata.mix_data_rows.min(end);
         let on_mix_pages: BatchIter = if mix_rows > 0 {
             Box::new(self.serial(0..mix_rows)?)
         } else {
@@ -139,7 +135,7 @@ impl Scan<'_> {
             .byte_len()?
             .saturating_sub(header.header_length as u64);
         let total_pages = (data_len / header.page_length as u64) as usize;
-        let first_page = reader.first_data_page();
+        let first_page = metadata.first_data_page;
         let pages = total_pages.saturating_sub(first_page);
         let remaining = end - mix_rows;
         if pages == 0 || remaining == 0 {
@@ -153,7 +149,7 @@ impl Scan<'_> {
             reader.endian(),
             reader.format(),
             first_page,
-            metadata.row_count.saturating_sub(reader.mix_data_rows()),
+            metadata.row_count.saturating_sub(metadata.mix_data_rows),
             pages,
         );
         let job_pages = (batch_rows / page_rows).max(1);

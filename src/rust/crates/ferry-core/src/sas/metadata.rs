@@ -1,34 +1,23 @@
 use crate::buffer::Buffer;
 use crate::constants::*;
-use crate::data::{mix_page_data_start, DataSubheader};
+use crate::data::mix_page_data_start;
 use crate::encoding;
 use crate::error::{Error, Result};
 use crate::page::{PageHeader, PageReader, PageSubheader};
 use crate::sas::subheader::SubheaderKind;
-use crate::source::{LocalFileSource, ReadSource};
+use crate::source::ReadSource;
 use crate::types::{Column, ColumnType, Compression, Endian, Format, Header, Metadata};
 use crate::variables::VariableMetadata;
 use std::io::{BufReader, Read, Seek, SeekFrom};
-use std::path::Path;
 
 /// Try a fast metadata read that stops at the first DATA page, then falls back
 /// to a full file scan (which handles rare AMD pages after data pages).
-pub fn read_metadata_from_path(
-    path: &Path,
-    header: &Header,
-    endian: Endian,
-    format: Format,
-) -> Result<(Metadata, Vec<DataSubheader>, usize, usize)> {
-    read_metadata_from_source(&LocalFileSource::new(path), header, endian, format)
-}
-
-/// Same as [`read_metadata_from_path`] but backed by any [`ReadSource`].
-pub fn read_metadata_from_source(
+pub fn read_metadata(
     source: &dyn ReadSource,
     header: &Header,
     endian: Endian,
     format: Format,
-) -> Result<(Metadata, Vec<DataSubheader>, usize, usize)> {
+) -> Result<Metadata> {
     // Pages are read whole, so a damaged length must not decide how much memory
     // that takes.
     let file_len = source.byte_len()?;
@@ -50,27 +39,13 @@ pub fn read_metadata_from_source(
     read_metadata_inner(file, header, endian, format, false)
 }
 
-/// Read metadata from SAS7BDAT file.
-/// Returns (metadata, initial_data_subheaders, first_data_page, mix_data_rows).
-/// - `first_data_page`: 0-based index of the first non-metadata (DATA) page.
-/// - `mix_data_rows`: total data rows on MIX pages encountered before the first DATA page.
-///   These rows are returned by the DataReader before any DATA-page rows.
-pub fn read_metadata<R: Read + Seek>(
-    reader: R,
-    header: &Header,
-    endian: Endian,
-    format: Format,
-) -> Result<(Metadata, Vec<DataSubheader>, usize, usize)> {
-    read_metadata_inner(reader, header, endian, format, false)
-}
-
 fn read_metadata_inner<R: Read + Seek>(
     reader: R,
     header: &Header,
     endian: Endian,
     format: Format,
     stop_at_first_data_page: bool,
-) -> Result<(Metadata, Vec<DataSubheader>, usize, usize)> {
+) -> Result<Metadata> {
     use crate::types::PageType;
 
     let page_bit_offset: usize = match format {
@@ -207,11 +182,7 @@ fn read_metadata_inner<R: Read + Seek>(
         return Err(Error::MissingMetadata);
     }
 
-    // Don't collect data_subheaders - causes issues with page state management
-    // Instead, filter during data reading phase
-    let data_subheaders = Vec::new();
-    let metadata = metadata_builder.build()?;
-    Ok((metadata, data_subheaders, first_data_page, mix_data_rows))
+    metadata_builder.build(first_data_page, mix_data_rows)
 }
 
 fn is_fast_stop_on_mix_page(
@@ -328,10 +299,6 @@ struct MetadataBuilder {
     col_count_p1: Option<usize>,
     col_count_p2: Option<usize>,
     compression: Compression,
-    creator: String,
-    creator_proc: String,
-    lcs: usize,                      // length of creator string (from row_size subheader)
-    lcp: usize,                      // length of creator_proc string (from row_size subheader)
     file_label_ref: Option<TextRef>, // dataset label (from row_size subheader)
     column_texts: Vec<Vec<u8>>,      // Keep as bytes to preserve offset indexing
     column_name_entries: Vec<ColumnNameEntry>,
@@ -420,10 +387,6 @@ impl MetadataBuilder {
             col_count_p1: None,
             col_count_p2: None,
             compression: Compression::None,
-            creator: String::new(),
-            creator_proc: String::new(),
-            lcs: 0,
-            lcp: 0,
             file_label_ref: None,
             column_texts: Vec::new(),
             column_name_entries: Vec::new(),
@@ -501,18 +464,6 @@ impl MetadataBuilder {
         // It only stores col_count_p1 and col_count_p2 for reference.
         // The actual column_count should ONLY be set by COLUMN_SIZE subheader.
 
-        // Read lcs and lcp for creator_proc extraction (C++ offsets: 64-bit=682/706, 32-bit=354/378)
-        let (lcs_off, lcp_off) = match format {
-            Format::Bit64 => (682usize, 706usize),
-            Format::Bit32 => (354usize, 378usize),
-        };
-        if let Ok(lcs) = buf.get_u16(offset + lcs_off) {
-            self.lcs = lcs as usize;
-        }
-        if let Ok(lcp) = buf.get_u16(offset + lcp_off) {
-            self.lcp = lcp as usize;
-        }
-
         // The dataset label's text reference sits 130 bytes before the end of
         // this subheader, as ReadStat reads it.
         if let Some(label_at) = (offset + subheader.length).checked_sub(130) {
@@ -563,9 +514,6 @@ impl MetadataBuilder {
             Format::Bit32 => 4,
         };
 
-        // Read remainder (for parity with ReadStat) but do not use as the text length.
-        // ReadStat copies the entire subheader payload: len - signature_len.
-        let _remainder = buf.get_u16(offset + signature_len)? as usize;
         let text_len = subheader.length.saturating_sub(signature_len);
 
         if text_len > 0 {
@@ -584,43 +532,6 @@ impl MetadataBuilder {
                 .any(|w| w == COMPRESSION_SIGNATURE_RDC.as_bytes())
             {
                 self.compression = Compression::Rdc;
-            }
-
-            // On the first column text subheader, extract creator/creator_proc.
-            // Matches C++ logic: read compression string at compression_offset,
-            // then pick creator_proc location based on compression type.
-            if self.column_texts.is_empty() && (self.lcs > 0 || self.lcp > 0) {
-                let comp_off = match format {
-                    Format::Bit64 => 20usize,
-                    Format::Bit32 => 16usize,
-                };
-                // Read the 8-byte compression string at compression_offset
-                let comp_str = buf.get_string(offset + comp_off, 8).unwrap_or_default();
-                let comp_str = comp_str.trim_end_matches('\0').trim();
-                if comp_str.is_empty() {
-                    // No compression: creator_proc at comp_off + 16, length lcp
-                    self.lcs = 0;
-                    if self.lcp > 0 {
-                        if let Ok(s) = buf.get_string(offset + comp_off + 16, self.lcp) {
-                            self.creator_proc = s.trim_end_matches('\0').trim().to_string();
-                        }
-                    }
-                } else if comp_str == COMPRESSION_SIGNATURE_RLE.trim()
-                    || comp_str.contains("SASYZCRL")
-                {
-                    // RLE: creator_proc at comp_off + 24, length lcp
-                    if self.lcp > 0 {
-                        if let Ok(s) = buf.get_string(offset + comp_off + 24, self.lcp) {
-                            self.creator_proc = s.trim_end_matches('\0').trim().to_string();
-                        }
-                    }
-                } else if self.lcs > 0 {
-                    // Other compression: creator at comp_off, length lcs
-                    self.lcp = 0;
-                    if let Ok(s) = buf.get_string(offset + comp_off, self.lcs) {
-                        self.creator = s.trim_end_matches('\0').trim().to_string();
-                    }
-                }
             }
 
             // Store raw bytes for later use by column names/labels
@@ -888,7 +799,7 @@ impl MetadataBuilder {
         Ok(decoded)
     }
 
-    fn build(self) -> Result<Metadata> {
+    fn build(self, first_data_page: usize, mix_data_rows: usize) -> Result<Metadata> {
         let resolved_column_count = self.resolve_column_count();
         let total_row_count = self.row_count.ok_or(Error::MissingMetadata)?;
         let deleted_row_count = self.deleted_row_count.unwrap_or(0);
@@ -1013,17 +924,14 @@ impl MetadataBuilder {
             compression: self.compression,
             row_count,
             total_row_count,
-            deleted_row_count,
             row_length,
             mix_page_row_count,
-            column_count,
+            first_data_page,
+            mix_data_rows,
             columns,
             table,
-            creator: self.creator,
-            creator_proc: self.creator_proc,
             file_label,
             encoding_byte: self.encoding_byte,
-            page_index: Vec::new(),
             diagnostics: None,
             opened: self.opened.take(),
         })

@@ -35,7 +35,7 @@ pub struct DataReader<R: Read + Seek> {
 enum PageState {
     /// Page whose rows are subheaders (compressed files)
     Meta {
-        data_subheaders: Vec<DataSubheader>,
+        rows: Vec<RowLocation>,
         current_index: usize,
     },
     /// DATA page with sequential rows
@@ -58,21 +58,6 @@ enum PageState {
     },
 }
 
-/// A row stored as a subheader (compressed files).
-#[derive(Debug, Clone)]
-pub struct DataSubheader {
-    pub offset: usize,
-    pub length: usize,
-    pub compression: u8, // 4 = compressed, 0 = uncompressed
-    /// Set when SAS moved the row: it is read from this page's subheader instead, at this
-    /// row's place in the file.
-    pub moved_to: Option<MovedRow>,
-    /// Set when the pointer recorded an impossible length for a compressed row (longer than
-    /// an uncompressed row): the length it recorded. `length` then runs to the end of the
-    /// page, and the row is decoded until it is full, as SAS does.
-    pub declared_length: Option<usize>,
-}
-
 /// Where a moved row now lives: a page index and a subheader index on that page.
 #[derive(Debug, Clone, Copy)]
 pub struct MovedRow {
@@ -80,16 +65,20 @@ pub struct MovedRow {
     pub subheader: usize,
 }
 
-/// Where the current row's bytes are.
+/// Where a row's bytes are.
 #[derive(Debug, Clone, Copy)]
 enum RowLocation {
-    /// In the current page buffer. `declared_length` as on [`DataSubheader`].
+    /// In the current page buffer.
     Here {
         offset: usize,
         length: usize,
+        /// Set when the pointer recorded an impossible length for a compressed row (longer
+        /// than an uncompressed row): the length it recorded. `length` then runs to the end
+        /// of the page, and the row is decoded until it is full, as SAS does.
         declared_length: Option<usize>,
     },
-    /// In a subheader of another page
+    /// In a subheader of another page, as SAS moved the row. It is read at this place in the
+    /// file.
     Moved(MovedRow),
 }
 
@@ -105,44 +94,21 @@ const SH_NONE_UNREFERENCED: u8 = 0x09;
 const SH_ROW_UNREFERENCED: u8 = 0x0D;
 
 impl<R: Read + Seek> DataReader<R> {
-    pub fn new(
-        page_reader: PageReader<R>,
-        metadata: Metadata,
-        initial_data_subheaders: Vec<DataSubheader>,
-    ) -> Result<Self> {
-        let decompressor = Decompressor::new(metadata.compression);
-        let decompress_buf = vec![0u8; metadata.row_length];
-
-        // If we have initial data subheaders from metadata reading, use them as first page
-        // (matching C++ behavior)
-        let page_state = if !initial_data_subheaders.is_empty() {
-            Some(PageState::Meta {
-                data_subheaders: initial_data_subheaders,
-                current_index: 0,
-            })
-        } else {
-            None
-        };
-
+    pub fn new(page_reader: PageReader<R>, metadata: Metadata) -> Result<Self> {
         let mut reader = Self {
             page_reader,
+            decompressor: Decompressor::new(metadata.compression),
+            decompress_buf: vec![0u8; metadata.row_length],
             metadata,
-            decompressor,
             current_row: 0,
-            page_state,
-            decompress_buf,
+            page_state: None,
             moved_page: Vec::new(),
             moved_page_index: None,
             remaining_pages: None,
             max_physical_pages: None,
             physical_pages_consumed: 0,
         };
-
-        // Try to read the first page if we don't have initial data subheaders
-        if reader.page_state.is_none() {
-            reader.advance_page()?;
-        }
-
+        reader.advance_page()?;
         Ok(reader)
     }
 
@@ -413,9 +379,9 @@ impl<R: Read + Seek> DataReader<R> {
     fn rows_remaining_in_page(&self) -> usize {
         match &self.page_state {
             Some(PageState::Meta {
-                data_subheaders,
+                rows,
                 current_index,
-            }) => data_subheaders.len().saturating_sub(*current_index),
+            }) => rows.len().saturating_sub(*current_index),
             Some(PageState::Data {
                 block_count: count,
                 offset,
@@ -457,19 +423,9 @@ impl<R: Read + Seek> DataReader<R> {
     fn get_current_row_info(&self) -> Option<RowLocation> {
         match &self.page_state {
             Some(PageState::Meta {
-                data_subheaders,
+                rows,
                 current_index,
-            }) => {
-                let sub = data_subheaders.get(*current_index)?;
-                Some(match sub.moved_to {
-                    Some(moved) => RowLocation::Moved(moved),
-                    None => RowLocation::Here {
-                        offset: sub.offset,
-                        length: sub.length,
-                        declared_length: sub.declared_length,
-                    },
-                })
-            }
+            }) => rows.get(*current_index).copied(),
             Some(PageState::Data {
                 block_count: count,
                 offset,
@@ -598,11 +554,11 @@ impl<R: Read + Seek> DataReader<R> {
             page_type if page_type.has_subheaders() => {
                 // Rows stored as subheaders (compressed files), on any subheader page.
                 let subheaders = self.page_reader.get_subheaders(page_header)?;
-                let data_subheaders = self.extract_data_subheaders(&subheaders)?;
+                let rows = self.subheader_rows(&subheaders)?;
 
-                if !data_subheaders.is_empty() {
+                if !rows.is_empty() {
                     return Ok(Some(PageState::Meta {
-                        data_subheaders,
+                        rows,
                         current_index: 0,
                     }));
                 }
@@ -651,10 +607,10 @@ impl<R: Read + Seek> DataReader<R> {
     /// row's place), or the moved row itself (2, 6, 9, 13; skipped where it lies, as it is
     /// read through its reference). Code 0 is shared with metadata subheaders, so rows among
     /// them are told apart by their length and signature.
-    fn extract_data_subheaders(&self, subheaders: &[PageSubheader]) -> Result<Vec<DataSubheader>> {
-        let mut data_subheaders = Vec::new();
+    fn subheader_rows(&self, subheaders: &[PageSubheader]) -> Result<Vec<RowLocation>> {
+        let mut rows = Vec::new();
         if self.metadata.compression == Compression::None {
-            return Ok(data_subheaders);
+            return Ok(rows);
         }
         let page_buffer = self.page_reader.page_buffer();
         let row_length = self.metadata.row_length;
@@ -671,16 +627,10 @@ impl<R: Read + Seek> DataReader<R> {
                             "moved-row reference with no page or subheader".into(),
                         ));
                     }
-                    data_subheaders.push(DataSubheader {
-                        offset: 0,
-                        length: 0,
-                        compression: subheader.compression,
-                        moved_to: Some(MovedRow {
-                            page: subheader.offset - 1,
-                            subheader: subheader.length - 1,
-                        }),
-                        declared_length: None,
-                    });
+                    rows.push(RowLocation::Moved(MovedRow {
+                        page: subheader.offset - 1,
+                        subheader: subheader.length - 1,
+                    }));
                     continue;
                 }
                 code => {
@@ -702,11 +652,9 @@ impl<R: Read + Seek> DataReader<R> {
             // corrupt: code 4 is only ever used for rows, so it is kept, not skipped as
             // metadata. Its length is cut to the page end; SAS decodes it until the row is full.
             if subheader.compression == SH_ROW && subheader.length > row_length {
-                data_subheaders.push(DataSubheader {
+                rows.push(RowLocation::Here {
                     offset: subheader.offset,
                     length: page_buffer.len().saturating_sub(subheader.offset),
-                    compression: subheader.compression,
-                    moved_to: None,
                     declared_length: Some(subheader.length),
                 });
                 continue;
@@ -726,16 +674,14 @@ impl<R: Read + Seek> DataReader<R> {
                 continue;
             }
 
-            data_subheaders.push(DataSubheader {
+            rows.push(RowLocation::Here {
                 offset: subheader.offset,
                 length: subheader.length,
-                compression: subheader.compression,
-                moved_to: None,
                 declared_length: None,
             });
         }
 
-        Ok(data_subheaders)
+        Ok(rows)
     }
 }
 
