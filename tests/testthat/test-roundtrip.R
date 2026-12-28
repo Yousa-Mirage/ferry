@@ -330,3 +330,72 @@ test_that("variable and file labels are read as written", {
     expect_equal(meta$label, "a file")
   }
 })
+
+# A column of `n` random values of a random type, some of them missing. Text is
+# ASCII if `ascii`, and has up to `longest` characters.
+random_column <- function(n, ascii, longest) {
+  chars <- c(letters, LETTERS, 0:9, " ", ".", "'", "\"")
+  if (!ascii) {
+    chars <- c(chars, "\u00e9", "\u4e2d", "\u20ac", "\U1f600")
+  }
+  text <- function(width) {
+    size <- sample.int(width + 1L, n, replace = TRUE) - 1L
+    x <- vapply(size, FUN.VALUE = character(1), function(size) {
+      paste(sample(chars, size, replace = TRUE), collapse = "")
+    })
+    # Most formats pad text with spaces.
+    trimws(x, "right")
+  }
+  kind <- sample(
+    c("dbl", "big", "cents", "int", "chr", "long", "date", "datetime", "time"),
+    1L
+  )
+  x <- switch(
+    kind,
+    dbl = rnorm(n),
+    big = runif(n) * 10^sample(-60:60, 1L),
+    cents = round(runif(n) * 1e5) / 100,
+    int = sample(c(-2147483000:-2147482900, -100:100), n, replace = TRUE),
+    chr = text(sample(c(1L, 7L, 8L, 9L, 40L), 1L)),
+    long = text(min(
+      sample(c(60L, 254L, 255L, 256L, 700L, 2100L), 1L),
+      longest
+    )),
+    date = as.Date("1970-01-01") + sample(-60000:60000, n, replace = TRUE),
+    datetime = as.POSIXct(round(runif(n, -5e9, 5e9)), tz = "UTC"),
+    time = hms::hms(round(runif(n) * 86399))
+  )
+  x[runif(n) < sample(c(0, 0.2, 0.9, 1), 1L, prob = c(4, 4, 1, 1))] <- NA
+  x
+}
+
+test_that("random data written by haven is read like haven", {
+  skip_on_cran()
+  # haven reads the long text of Stata 13 files as UTF-8, though it isn't, and
+  # can't read compressed SAS files with very short rows: hence `ascii` and `id`.
+  random_df <- function(...) {
+    n <- sample(c(0L, 1L, 7L, 300L, 999L, 1500L), 1L)
+    m <- sample(c(1L, 5L, 12L), 1L)
+    columns <- lapply(seq_len(m), \(i) random_column(n, ...))
+    names(columns) <- paste0("v", seq_len(m))
+    tibble::tibble(id = as.numeric(seq_len(n)), !!!columns)
+  }
+
+  withr::local_seed(1)
+  for (i in 1:15) {
+    for (format in written_formats) {
+      version <- if (format$ext == "dta") format$version else Inf
+      df <- random_df(
+        ascii = version == 13,
+        # Text of Stata files takes up to 244 bytes before version 13.
+        longest = if (version < 13) 60L else 2100L
+      )
+      path <- do.call(local_written, c(list(df), format))
+      expect_equal(
+        read_ours(path),
+        read_haven(path),
+        label = paste("reading", paste(format, collapse = " "), "file", i)
+      )
+    }
+  }
+})
