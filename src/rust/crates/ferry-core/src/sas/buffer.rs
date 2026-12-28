@@ -36,10 +36,6 @@ impl<'a> Buffer<'a> {
         self.endian
     }
 
-    pub fn data(&self) -> &[u8] {
-        &self.data
-    }
-
     pub fn get_bytes(&self, offset: usize, length: usize) -> Result<&[u8]> {
         self.data
             .get(offset..offset + length)

@@ -20,13 +20,6 @@ pub enum Compression {
     Rdc, // SASYZCR2
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Platform {
-    Unix,
-    Windows,
-    Unknown,
-}
-
 /// What a page holds. The page-type field's high byte is the kind; its low byte carries
 /// flags, such as [`PAGE_FLAG_DELETED_ROWS`] (so 0x0180 is a DATA page and 0x0280 a MIX page,
 /// each with some rows deleted). Classified as SAS and ReadStat do.
@@ -87,18 +80,11 @@ pub enum ColumnType {
 pub struct Header {
     pub format: Format,
     pub endian: Endian,
-    pub platform: Platform,
     pub date_created: DateTime<Utc>,
     pub date_modified: DateTime<Utc>,
     pub header_length: usize,
     pub page_length: usize,
-    pub page_count: usize,
-    pub dataset_name: String,
-    pub file_type: String,
     pub sas_release: String,
-    pub sas_server_type: String,
-    pub os_type: String,
-    pub os_name: String,
     pub encoding_byte: u8,
 }
 

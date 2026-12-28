@@ -20,5 +20,5 @@ pub(crate) mod xpt;
 
 pub use error::{Error, Result};
 pub use reader::Sas7bdatReader;
-pub use types::{Compression, Endian, Format, Header, Metadata, Platform};
+pub use types::{Compression, Endian, Format, Header, Metadata};
 pub use xpt::{read_xpt_metadata, XptColumn, XptMetadata};

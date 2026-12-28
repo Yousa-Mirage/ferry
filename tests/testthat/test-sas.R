@@ -219,3 +219,15 @@ test_that("a SAS numeric column of more than 8 bytes is an error, like in haven"
   expect_error(read_haven(path))
   expect_error(read_ours(path), "column 1 has numbers of 9 bytes")
 })
+
+test_that("a SAS file whose dataset name isn't ASCII is read, like in haven", {
+  path <- withr::local_tempfile(fileext = ".sas7bdat")
+  haven::write_sas(data.frame(x = c("a", "b"), y = 1:2), path)
+  set_sas_encoding(path, 29)
+  # The dataset's name, which haven leaves empty.
+  bytes <- readBin(path, "raw", file.size(path))
+  bytes[93:96] <- charToRaw("Ma\xdfe")
+  writeBin(bytes, path)
+
+  expect_equal(read_ours(path), read_haven(path))
+})

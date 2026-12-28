@@ -1,8 +1,7 @@
 use crate::buffer::Buffer;
 use crate::constants::*;
 use crate::error::{Error, Result};
-use crate::source::read_bytes;
-use crate::types::{Endian, Format, Header, Platform};
+use crate::types::{Endian, Format, Header};
 use chrono::{DateTime, Utc};
 use std::io::{Read, Seek, SeekFrom};
 
@@ -34,7 +33,7 @@ pub fn check_header<R: Read + Seek>(reader: &mut R) -> Result<(Endian, Format)> 
     Ok((endian, format))
 }
 
-/// Read the full header including all metadata
+/// Read what reading the data needs of the header
 pub fn read_header<R: Read + Seek>(
     reader: &mut R,
     endian: Endian,
@@ -50,98 +49,16 @@ pub fn read_header<R: Read + Seek>(
     // Calculate alignment offsets
     let align1 = if buf.get_u8(35)? == b'3' { 4 } else { 0 };
     let align2 = if buf.get_u8(32)? == b'3' { 4 } else { 0 };
-    let total_align = align1 + align2;
-
-    // Read platform
-    let platform = match buf.get_u8(39)? {
-        b'1' => Platform::Unix,
-        b'2' => Platform::Windows,
-        _ => Platform::Unknown,
-    };
-
-    // Read header length and extend buffer if needed
-    let header_length = buf.get_u32(196 + align1)? as usize;
-    if header_length > HEADER_SIZE {
-        let extended_bytes = read_bytes(reader, header_length - HEADER_SIZE)?;
-        let mut full_header = buf.data().to_vec();
-        full_header.extend(extended_bytes);
-        let buf = Buffer::from_vec(full_header, endian);
-
-        // Extract all header fields
-        extract_header_fields(
-            buf,
-            format,
-            endian,
-            platform,
-            header_length,
-            align1,
-            total_align,
-        )
-    } else {
-        extract_header_fields(
-            buf,
-            format,
-            endian,
-            platform,
-            header_length,
-            align1,
-            total_align,
-        )
-    }
-}
-
-fn extract_header_fields(
-    buf: Buffer,
-    format: Format,
-    endian: Endian,
-    platform: Platform,
-    header_length: usize,
-    align1: usize,
-    total_align: usize,
-) -> Result<Header> {
-    // Extract dataset name and file type
-    let dataset_name = buf.get_string(92, 64)?;
-    let file_type = buf.get_string(156, 8)?;
-
-    // Extract dates (SAS epoch: 1960-01-01)
-    let date_created = sas_date_to_datetime(buf.get_f64(164 + align1)?);
-    let date_modified = sas_date_to_datetime(buf.get_f64(172 + align1)?);
-
-    // Extract page information
-    let page_length = buf.get_u32(200 + align1)? as usize;
-    let page_count = buf.get_u32(204 + align1)? as usize;
-
-    // Extract encoding byte at offset 70
-    let encoding_byte = buf.get_u8(70)?;
-
-    // Extract SAS version and OS information
-    let sas_release = buf.get_string(216 + total_align, 8)?;
-    let sas_server_type = buf.get_string(224 + total_align, 16)?;
-    let os_type = buf.get_string(240 + total_align, 16)?;
-
-    // OS name can be at two different locations
-    let os_name = if buf.get_u8(272 + total_align).is_ok() && buf.get_u8(272 + total_align)? != 0 {
-        buf.get_string(272 + total_align, 16)?
-    } else {
-        buf.get_string(256 + total_align, 16)?
-    };
 
     Ok(Header {
         format,
         endian,
-        platform,
-        date_created,
-        date_modified,
-        header_length,
-        page_length,
-        page_count,
-        dataset_name,
-        file_type,
-        sas_release,
-        sas_server_type,
-        os_type,
-        os_name,
-        encoding_byte,
+        date_created: sas_date_to_datetime(buf.get_f64(164 + align1)?),
+        date_modified: sas_date_to_datetime(buf.get_f64(172 + align1)?),
+        header_length: buf.get_u32(196 + align1)? as usize,
+        page_length: buf.get_u32(200 + align1)? as usize,
+        sas_release: buf.get_string(216 + align1 + align2, 8)?,
+        encoding_byte: buf.get_u8(70)?,
     })
 }
 
