@@ -300,3 +300,29 @@ test_that("an SPSS portable file with other variables than it records is an erro
     expect_snapshot(read_por(path), error = TRUE)
   }
 })
+
+test_that("SPSS variables that share a set of value labels all have them, like in haven", {
+  path <- withr::local_tempfile(fileext = ".sav")
+  int32 <- function(i) {
+    writeBin(as.integer(i), raw(), size = 4, endian = "little")
+  }
+  labels <- c(one = 1, two = 2)
+  df <- data.frame(x = 1:3 + 0, y = 3:1 + 0, z = 1)
+  df$x <- haven::labelled(df$x, labels)
+  haven::write_sav(df, path)
+  # The record after the labels has the positions of their variables: haven only
+  # writes one there.
+  bytes <- readBin(path, "raw", file.size(path))
+  at <- grepRaw(int32(c(4, 1, 1)), bytes, fixed = TRUE)
+  after <- bytes[(at + 12L):length(bytes)]
+  writeBin(c(bytes[seq_len(at - 1L)], int32(c(4, 2, 1, 2)), after), path)
+
+  expect_equal(
+    read_ours(path, value_labels = TRUE),
+    read_haven(path, value_labels = TRUE)
+  )
+  expect_equal(
+    read_readstat_metadata(path)$value_labels,
+    list(x = labels, y = labels)
+  )
+})

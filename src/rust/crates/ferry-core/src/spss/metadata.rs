@@ -1,7 +1,7 @@
 use crate::source::{capacity, read_bytes};
 use crate::spss::error::{Error, Result};
 use crate::spss::types::{
-    ColumnPlan, Endian, Header, Metadata, ValueLabel, ValueLabelKey, VarType,
+    ColumnPlan, Endian, Header, Metadata, ValueLabelKey, ValueLabels, VarType,
 };
 use crate::text_utils::{decode_field, trim_trailing_pad};
 use crate::variables::VariableMetadata;
@@ -141,9 +141,8 @@ pub fn read_metadata<R: Read + Seek>(reader: &mut R, header: &Header) -> Result<
 
     let row_count = header.row_count.max(0) as u64;
     let data_offset: Option<u64>;
-    let mut value_labels_out: Vec<ValueLabel> = Vec::new();
+    let mut value_labels: Vec<ValueLabels> = Vec::new();
 
-    let mut label_set_index = 0usize;
     // Very-long-string continuation records (found via subtype 14). Older writers gave
     // these names that can collide with real short names, so name lookups must skip them.
     let mut ghosts: Vec<bool> = Vec::new();
@@ -178,9 +177,7 @@ pub fn read_metadata<R: Read + Seek>(reader: &mut R, header: &Header) -> Result<
                     header,
                     encoding,
                     &mut variables,
-                    &mut table,
-                    &mut value_labels_out,
-                    &mut label_set_index,
+                    &mut value_labels,
                     &offset_to_idx,
                 )?;
             }
@@ -233,9 +230,7 @@ pub fn read_metadata<R: Read + Seek>(reader: &mut R, header: &Header) -> Result<
                         header,
                         encoding,
                         &mut variables,
-                        &mut table,
-                        &mut value_labels_out,
-                        &mut label_set_index,
+                        &mut value_labels,
                     )?;
                 } else if subtype == SUBTYPE_LONG_STRING_MISSING_VALUES && data_len > 0 {
                     flush_long_names(
@@ -288,7 +283,7 @@ pub fn read_metadata<R: Read + Seek>(reader: &mut R, header: &Header) -> Result<
         row_count,
         data_offset,
         encoding,
-        value_labels: value_labels_out,
+        value_labels,
         diagnostics: None,
     })
 }
@@ -474,7 +469,7 @@ fn read_variable_record<R: Read + Seek>(
         width,
         string_len,
         time_kind,
-        value_label: None,
+        value_labels: None,
         offset,
         missing_range,
         missing_doubles,
@@ -567,9 +562,7 @@ fn read_value_label_record<R: Read + Seek>(
     header: &Header,
     encoding: &'static encoding_rs::Encoding,
     variables: &mut [ColumnPlan],
-    table: &mut [VariableMetadata],
-    value_labels_out: &mut Vec<ValueLabel>,
-    label_set_index: &mut usize,
+    value_labels: &mut Vec<ValueLabels>,
     offset_to_idx: &std::collections::HashMap<usize, usize>,
 ) -> Result<()> {
     let entry_count = read_u32(reader, header.endian)? as usize;
@@ -582,9 +575,9 @@ fn read_value_label_record<R: Read + Seek>(
         let mut len_buf = [0u8; 1];
         reader.read_exact(&mut len_buf)?;
         let unpadded = len_buf[0] as usize;
-        let padded = ((unpadded + 8) / 8) * 8 - 1;
-        let label_buf = read_bytes(reader, padded)?;
-        let label = decode_text(&label_buf, encoding);
+        let label_buf = &mut [0u8; 255][..((unpadded + 8) / 8) * 8 - 1];
+        reader.read_exact(label_buf)?;
+        let label = decode_text(label_buf, encoding);
         raw_values.push(raw);
         labels.push(label);
     }
@@ -602,9 +595,6 @@ fn read_value_label_record<R: Read + Seek>(
         var_offsets.push(off);
     }
 
-    let name = format!("labels{}", *label_set_index);
-    *label_set_index += 1;
-
     let mut is_string = false;
     for off in &var_offsets {
         let target = off.saturating_sub(1) as usize;
@@ -616,32 +606,17 @@ fn read_value_label_record<R: Read + Seek>(
         }
     }
 
-    let mut mapping = Vec::with_capacity(capacity(entry_count));
-    let mut pairs = Vec::with_capacity(capacity(entry_count));
-    for (raw, label) in raw_values.into_iter().zip(labels) {
-        if is_string {
-            let s = decode_text(&raw, encoding);
-            pairs.push((s.clone(), label.clone()));
-            mapping.push((ValueLabelKey::Str(s), label));
-        } else {
-            let v = read_f64(&raw, header.endian);
-            pairs.push((v.to_string(), label.clone()));
-            mapping.push((ValueLabelKey::Double(v), label));
-        }
-    }
-
-    value_labels_out.push(ValueLabel {
-        name: name.clone(),
-        mapping,
-    });
-
+    let key = |raw: [u8; 8]| match is_string {
+        true => ValueLabelKey::Str(decode_text(&raw, encoding)),
+        false => ValueLabelKey::Double(read_f64(&raw, header.endian)),
+    };
     for off in var_offsets {
         let target = off.saturating_sub(1) as usize;
         if let Some(&idx) = offset_to_idx.get(&target) {
-            variables[idx].value_label = Some(name.clone());
-            table[idx].value_labels = pairs.clone();
+            variables[idx].value_labels = Some(value_labels.len());
         }
     }
+    value_labels.push(raw_values.into_iter().map(key).zip(labels).collect());
     Ok(())
 }
 
@@ -762,9 +737,7 @@ fn parse_long_string_value_labels(
     header: &Header,
     encoding: &'static encoding_rs::Encoding,
     variables: &mut [ColumnPlan],
-    table: &mut [VariableMetadata],
-    value_labels_out: &mut Vec<ValueLabel>,
-    label_set_index: &mut usize,
+    value_labels: &mut Vec<ValueLabels>,
 ) -> Result<()> {
     let mut key_to_idx: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
     for (i, v) in variables.iter().enumerate() {
@@ -789,8 +762,7 @@ fn parse_long_string_value_labels(
         pos += 4;
         let label_count = read_u32_from(data, pos, header.endian)? as usize;
         pos += 4;
-        let mut mapping = Vec::with_capacity(capacity(label_count));
-        let mut pairs = Vec::with_capacity(capacity(label_count));
+        let mut labels = Vec::with_capacity(capacity(label_count));
         for _ in 0..label_count {
             let value_len = read_u32_from(data, pos, header.endian)? as usize;
             pos += 4;
@@ -810,22 +782,15 @@ fn parse_long_string_value_labels(
             }
             let label = decode_text(&data[pos..pos + label_len], encoding);
             pos += label_len;
-            pairs.push((value.clone(), label.clone()));
-            mapping.push((ValueLabelKey::Str(value), label));
+            labels.push((ValueLabelKey::Str(value), label));
         }
-        let name = format!("labels{}", *label_set_index);
-        *label_set_index += 1;
-        value_labels_out.push(ValueLabel {
-            name: name.clone(),
-            mapping,
-        });
         if let Some(&idx) = key_to_idx.get(&var_name.to_ascii_lowercase()) {
             if string_len > 0 && variables[idx].string_len < string_len {
                 variables[idx].string_len = string_len;
             }
-            variables[idx].value_label = Some(name);
-            table[idx].value_labels = pairs;
+            variables[idx].value_labels = Some(value_labels.len());
         }
+        value_labels.push(labels);
     }
     Ok(())
 }

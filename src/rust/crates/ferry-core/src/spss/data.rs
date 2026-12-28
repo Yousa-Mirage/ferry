@@ -12,7 +12,7 @@ use crate::spss::error::{Error, Result};
 use crate::spss::reader::SpssReader;
 use crate::spss::spss_time;
 use crate::spss::types::{
-    ColumnPlan, Endian, Header, Metadata, ValueLabel, ValueLabelKey, VarType,
+    ColumnPlan, Endian, Header, Metadata, ValueLabelKey, ValueLabels, VarType,
 };
 use crate::text_utils::trim_trailing_pad;
 use crate::ScanOptions;
@@ -109,29 +109,25 @@ fn columns(
                 VarType::Str => !v.missing_strings.is_empty(),
             }
     })?;
-    let label_sets: HashMap<&str, &ValueLabel> = if opts.value_labels_as_strings {
-        metadata
-            .value_labels
-            .iter()
-            .map(|set| (set.name.as_str(), set))
-            .collect()
-    } else {
-        HashMap::new()
-    };
+    // The sets of value labels in use, by position: many variables can have one.
+    let mut number_sets = HashMap::new();
+    let mut text_sets = HashMap::new();
 
     let mut columns = Vec::with_capacity(selected.len());
     for (&i, codes_name) in selected.iter().zip(codes) {
         let variable = &variables[i];
         let label = metadata.table[i].label.as_deref();
-        let labels = variable
-            .value_label
-            .as_deref()
-            .and_then(|name| label_sets.get(name).copied());
+        let set = variable
+            .value_labels
+            .filter(|_| opts.value_labels_as_strings);
         match variable.var_type {
             VarType::Numeric => {
                 let cell = NumberCell::new(variable, endian, opts.keep_user_missing);
-                let labels = labels.map(|set| Arc::new(number_labels(set)));
-                let values = number_column(variable, cell.clone(), labels.as_ref());
+                let labels = set.map(|i| {
+                    let new = || Arc::new(number_labels(&metadata.value_labels[i]));
+                    &*number_sets.entry(i).or_insert_with(new)
+                });
+                let values = number_column(variable, cell.clone(), labels);
                 columns.push(values.with_label(label));
                 if let Some(codes_name) = codes_name {
                     columns.push(number_codes_column(codes_name, variable, cell));
@@ -139,7 +135,10 @@ fn columns(
             }
             VarType::Str => {
                 let cell = TextCell::new(variable, metadata.encoding, opts.keep_user_missing);
-                let labels = labels.map(|set| Arc::new(text_labels(set)));
+                let labels = set.map(|i| {
+                    let new = || Arc::new(text_labels(&metadata.value_labels[i]));
+                    Arc::clone(text_sets.entry(i).or_insert_with(new))
+                });
                 let tally = {
                     let diagnostics = metadata.diagnostics.clone();
                     let name = variable.name.clone();
@@ -391,16 +390,16 @@ fn label_or_text<'a>(labels: Option<&'a HashMap<String, String>>, value: &'a str
         .map_or(value, String::as_str)
 }
 
-fn number_labels(set: &ValueLabel) -> NumberLabels {
-    let labels = set.mapping.iter().filter_map(|(key, label)| match key {
+fn number_labels(set: &ValueLabels) -> NumberLabels {
+    let labels = set.iter().filter_map(|(key, label)| match key {
         ValueLabelKey::Double(value) => Some((*value, label.clone())),
         ValueLabelKey::Str(_) => None,
     });
     labels.collect()
 }
 
-fn text_labels(set: &ValueLabel) -> HashMap<String, String> {
-    let labels = set.mapping.iter().filter_map(|(key, label)| match key {
+fn text_labels(set: &ValueLabels) -> HashMap<String, String> {
+    let labels = set.iter().filter_map(|(key, label)| match key {
         ValueLabelKey::Str(value) => Some((value.clone(), label.clone())),
         ValueLabelKey::Double(_) => None,
     });
@@ -967,7 +966,7 @@ mod tests {
             width: 1,
             string_len: 0,
             time_kind: None,
-            value_label: None,
+            value_labels: None,
             offset,
             missing_range: false,
             missing_doubles: Vec::new(),

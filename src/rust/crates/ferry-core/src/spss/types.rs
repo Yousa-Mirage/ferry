@@ -19,6 +19,15 @@ pub enum ValueLabelKey {
     Str(String),
 }
 
+impl std::fmt::Display for ValueLabelKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Double(value) => write!(f, "{value}"),
+            Self::Str(value) => f.write_str(value),
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct Header {
     pub version: u32,
@@ -41,7 +50,8 @@ pub struct ColumnPlan {
     pub width: usize,      // number of 8-byte segments
     pub string_len: usize, // declared string length in bytes (0 for numeric)
     pub time_kind: Option<TimeKind>,
-    pub value_label: Option<String>,
+    /// The position of its value labels in `Metadata.value_labels`.
+    pub value_labels: Option<usize>,
     pub offset: usize, // segment offset within row
     pub missing_range: bool,
     pub missing_doubles: Vec<f64>,
@@ -51,13 +61,15 @@ pub struct ColumnPlan {
 #[derive(Debug, Clone)]
 pub struct Metadata {
     pub variables: Vec<ColumnPlan>,
-    /// What the file says about each of `variables`.
+    /// What the file says about each of `variables`, except for its value
+    /// labels: see [`Metadata::described_variables`].
     pub table: Vec<VariableMetadata>,
     pub file_label: String,
     pub row_count: u64,
     pub data_offset: Option<u64>,
     pub encoding: &'static encoding_rs::Encoding,
-    pub value_labels: Vec<ValueLabel>,
+    /// The sets of value labels, each of which can be that of many variables.
+    pub value_labels: Vec<ValueLabels>,
     /// Where the data readers record the problems they work around; set by
     /// [`crate::spss::reader::SpssReader::set_diagnostics`].
     pub diagnostics: Option<std::sync::Arc<crate::Diagnostics>>,
@@ -78,8 +90,21 @@ impl Default for Metadata {
     }
 }
 
-#[derive(Debug, Clone)]
-pub struct ValueLabel {
-    pub name: String,
-    pub mapping: Vec<(ValueLabelKey, String)>,
+impl Metadata {
+    /// What the file says about each variable, with a copy of its value labels.
+    pub fn described_variables(&self) -> Vec<VariableMetadata> {
+        let mut variables = self.table.clone();
+        for (variable, plan) in variables.iter_mut().zip(&self.variables) {
+            let labels = plan.value_labels.map(|i| &self.value_labels[i]);
+            variable.value_labels = labels
+                .into_iter()
+                .flatten()
+                .map(|(key, label)| (key.to_string(), label.clone()))
+                .collect();
+        }
+        variables
+    }
 }
+
+/// Values and their labels, in the file's order.
+pub type ValueLabels = Vec<(ValueLabelKey, String)>;

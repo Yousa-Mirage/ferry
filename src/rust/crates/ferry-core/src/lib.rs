@@ -269,7 +269,7 @@ pub fn readstat_metadata(
                 row_count: Some(meta.row_count),
                 file_label: non_empty(&reader.metadata().file_label),
                 encoding: Some(meta.encoding.name().to_string()),
-                variables: meta.table.clone(),
+                variables: meta.described_variables(),
             }
         }
         ReadStatFormat::Por => {
