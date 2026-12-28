@@ -9,4 +9,10 @@
 library(testthat)
 library(ferry)
 
+# CRAN allows checks two cores: one test process, whose reads use R's thread and
+# one more.
+if (!identical(Sys.getenv("NOT_CRAN"), "true")) {
+  Sys.setenv(TESTTHAT_CPUS = 1, RAYON_NUM_THREADS = 1)
+}
+
 test_check("ferry")
