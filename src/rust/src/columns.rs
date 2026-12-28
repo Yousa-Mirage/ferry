@@ -6,6 +6,7 @@
 //! find the distinct values of text, so that each is only created once per
 //! batch.
 
+use std::mem::MaybeUninit;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::mpsc::channel;
 
@@ -22,7 +23,7 @@ use hashbrown::hash_table::Entry;
 use savvy::{
     NotAvailableValue, OwnedIntegerSexp, OwnedListSexp, OwnedRealSexp, OwnedStringSexp, Sexp,
 };
-use savvy_ffi::{R_NaString, R_NilValue, Rf_mkCharLenCE, SET_STRING_ELT, SEXP};
+use savvy_ffi::{INTEGER, R_NaString, R_NilValue, REAL, Rf_mkCharLenCE, SET_STRING_ELT, SEXP};
 
 use crate::error::ResultExt;
 
@@ -90,6 +91,28 @@ impl Vector {
         })
     }
 
+    /// Where its values go, or none if it is text, which the main thread writes.
+    fn slot(&mut self) -> Slot<'_> {
+        /// The `len` elements from `start`.
+        ///
+        /// # Safety
+        ///
+        /// They have to be a vector's that is borrowed as long as the slice.
+        unsafe fn slice<'a, T>(start: *mut T, len: usize) -> &'a mut [MaybeUninit<T>] {
+            if len == 0 {
+                // R's empty vectors have no valid address.
+                return &mut [];
+            }
+            unsafe { std::slice::from_raw_parts_mut(start.cast(), len) }
+        }
+        // SAFETY: the vector has `len()` elements, and the slot borrows it.
+        match self {
+            Self::Integer(x) => Slot::Integer(unsafe { slice(INTEGER(x.inner()), x.len()) }),
+            Self::Real(x) => Slot::Real(unsafe { slice(REAL(x.inner()), x.len()) }),
+            Self::Text(_) => Slot::Text,
+        }
+    }
+
     fn inner(&self) -> SEXP {
         match self {
             Self::Integer(x) => x.inner(),
@@ -151,14 +174,12 @@ fn fill(
     let mut unfilled = Vec::with_capacity(vectors.len());
     let mut texts = Vec::new();
     for vector in vectors {
-        unfilled.push(match vector {
-            Vector::Integer(x) => Slot::Integer(x.as_mut_slice()),
-            Vector::Real(x) => Slot::Real(x.as_mut_slice()),
-            Vector::Text(x) => {
-                texts.push(x);
-                Slot::Text
-            }
-        });
+        if let Vector::Text(x) = vector {
+            texts.push(x);
+            unfilled.push(Slot::Text);
+        } else {
+            unfilled.push(vector.slot());
+        }
     }
     let na = Missing {
         integer: i32::na(),
@@ -232,10 +253,10 @@ struct Missing {
     real: f64,
 }
 
-/// Where the values of a column go.
+/// Where the values of a column go, which holds nothing yet.
 enum Slot<'a> {
-    Integer(&'a mut [i32]),
-    Real(&'a mut [f64]),
+    Integer(&'a mut [MaybeUninit<i32>]),
+    Real(&'a mut [MaybeUninit<f64>]),
     /// Text is written by the main thread.
     Text,
 }
@@ -271,7 +292,7 @@ fn convert(batch: RecordBatch, slots: Vec<Slot>, na: Missing) -> Result<Vec<Enco
     Ok(texts)
 }
 
-fn write_integers(column: &ArrayRef, out: &mut [i32], na: i32) -> Result<(), String> {
+fn write_integers(column: &ArrayRef, out: &mut [MaybeUninit<i32>], na: i32) -> Result<(), String> {
     match column.data_type() {
         DataType::Int8 => write::<Int8Type, _>(column, out, na, i32::from),
         DataType::Int16 => write::<Int16Type, _>(column, out, na, i32::from),
@@ -281,7 +302,7 @@ fn write_integers(column: &ArrayRef, out: &mut [i32], na: i32) -> Result<(), Str
     Ok(())
 }
 
-fn write_reals(column: &ArrayRef, out: &mut [f64], na: f64) -> Result<(), String> {
+fn write_reals(column: &ArrayRef, out: &mut [MaybeUninit<f64>], na: f64) -> Result<(), String> {
     match column.data_type() {
         DataType::Int64 => write::<Int64Type, _>(column, out, na, |v| v as f64),
         DataType::Float32 => write::<Float32Type, _>(column, out, na, f64::from),
@@ -298,18 +319,18 @@ fn unexpected_type(data_type: &DataType) -> String {
 /// Write `column`, an array of `T`, into `out`, which is as long.
 fn write<T: ArrowPrimitiveType, R: Copy>(
     column: &ArrayRef,
-    out: &mut [R],
+    out: &mut [MaybeUninit<R>],
     na: R,
     convert: impl Fn(T::Native) -> R,
 ) {
     let column = column.as_primitive::<T>();
     for (out, &value) in out.iter_mut().zip(column.values()) {
-        *out = convert(value);
+        out.write(convert(value));
     }
     if let Some(nulls) = column.nulls().filter(|nulls| nulls.null_count() > 0) {
         for (out, valid) in out.iter_mut().zip(nulls) {
             if !valid {
-                *out = na;
+                out.write(na);
             }
         }
     }
@@ -433,6 +454,11 @@ fn write_strings(
 mod tests {
     use super::*;
 
+    /// The values of `slot`, all of which have one.
+    fn values(slot: &[MaybeUninit<i32>]) -> Vec<i32> {
+        slot.iter().map(|x| unsafe { x.assume_init() }).collect()
+    }
+
     /// What the codes of `text` stand for.
     fn decoded(text: &EncodedText) -> Vec<Option<&str>> {
         text.codes
@@ -474,20 +500,20 @@ mod tests {
     fn missing_numbers_are_rs() {
         let column: ArrayRef =
             std::sync::Arc::new(arrow_array::Int8Array::from(vec![Some(-3), None, Some(7)]));
-        let mut out = [0; 3];
+        let mut out = [MaybeUninit::new(0); 3];
         write_integers(&column, &mut out, i32::MIN).unwrap();
-        assert_eq!(out, [-3, i32::MIN, 7]);
+        assert_eq!(values(&out), [-3, i32::MIN, 7]);
     }
 
     #[test]
     fn slots_are_split_in_order() {
-        let mut numbers = [1, 2, 3, 4, 5];
+        let mut numbers = [1, 2, 3, 4, 5].map(MaybeUninit::new);
         let mut slot = Slot::Integer(&mut numbers);
         for expected in [&[1, 2][..], &[], &[3, 4, 5]] {
             let Slot::Integer(first) = slot.split_off_first(expected.len()) else {
                 panic!("not integers");
             };
-            assert_eq!(first, expected);
+            assert_eq!(values(first), expected);
         }
     }
 }
