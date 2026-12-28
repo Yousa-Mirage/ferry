@@ -24,7 +24,8 @@ impl Decompressor {
     }
 
     /// Decompress into a pre-allocated buffer, avoiding allocation. Bytes past the decoded
-    /// data are zero. Returns the number of bytes decoded (at most `output.len()`).
+    /// data are zero. Decoding stops once `output` is full. Returns the length of what was
+    /// decoded, which is more than `output.len()` if the last command writes past its end.
     pub fn decompress_into(&mut self, input: &[u8], output: &mut [u8]) -> Result<usize> {
         match self {
             Self::None => {

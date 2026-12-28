@@ -114,6 +114,9 @@ impl RleDecompressor {
                     )?;
                 }
                 INSERT_BYTE18 => {
+                    if src_pos + 1 >= input.len() {
+                        break;
+                    }
                     let next_byte = input[src_pos] as usize;
                     src_pos += 1;
                     let byte_to_insert = input[src_pos];
@@ -246,9 +249,7 @@ impl RleDecompressor {
             }
         }
 
-        // `output` was pre-zeroed and copy_bytes/safe_fill already clamp to
-        // expected_output_size, so no end-padding or truncation is needed.
-        Ok(pos.min(expected_output_size))
+        Ok(pos)
     }
 
     fn copy_bytes(
@@ -260,20 +261,19 @@ impl RleDecompressor {
         count: usize,
         max_output_size: usize,
     ) -> Result<()> {
-        let remaining = input.len() - *src_pos;
-        let space_left = max_output_size.saturating_sub(*pos);
-        let to_copy = count.min(remaining).min(space_left);
+        let available = count.min(input.len() - *src_pos);
+        let to_copy = available.min(max_output_size.saturating_sub(*pos));
 
         if to_copy > 0 {
             output[*pos..*pos + to_copy].copy_from_slice(&input[*src_pos..*src_pos + to_copy]);
-            *pos += to_copy;
-            *src_pos += to_copy;
         }
+        *pos += available;
+        *src_pos += available;
 
         Ok(())
     }
 
-    /// Fill `count` bytes at the write cursor with `value`, clamped to max_output_size.
+    /// Fill `count` bytes at the write cursor with `value`, those before max_output_size.
     fn safe_fill(
         output: &mut [u8],
         pos: &mut usize,
@@ -283,13 +283,40 @@ impl RleDecompressor {
     ) {
         let actual_count = count.min(max_output_size.saturating_sub(*pos));
         output[*pos..*pos + actual_count].fill(value);
-        *pos += actual_count;
+        *pos += count;
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The length `input` decodes to, for a row of 20 bytes.
+    fn decoded_length(input: &[u8]) -> usize {
+        RleDecompressor::new()
+            .decompress_into(input, &mut [0; 20])
+            .unwrap()
+    }
+
+    #[test]
+    fn a_command_cut_off_decodes_to_what_is_there() {
+        // Copy 5 bytes, of which 2 are left.
+        assert_eq!(decoded_length(&[0x84, b'a', b'b']), 2);
+        // Commands without their operands: copy 64 or more, or 96; insert 18 or
+        // more bytes, without the count or the byte; insert 17 or more '@',
+        // blanks or zeros, and 3 or more bytes.
+        for command in [0x00, 0x10, 0x20, 0x40, 0x50, 0x60, 0x70, 0xC0] {
+            assert_eq!(decoded_length(&[command]), 0, "{command:#x}");
+        }
+        assert_eq!(decoded_length(&[0x40, 0]), 0);
+    }
+
+    #[test]
+    fn a_command_past_the_end_of_the_row_counts_in_full() {
+        // 18 blanks, and 3 or more: 2 of them fit.
+        assert_eq!(decoded_length(&[0x60, 1, 0xC0, b'x']), 21);
+        assert_eq!(decoded_length(&[0x60, 1, 0x83, 1, 2, 3, 4]), 22);
+    }
 
     #[test]
     fn test_rle_copy_simple() {

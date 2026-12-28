@@ -94,7 +94,7 @@ impl RdcDecompressor {
                         for i in 0..actual_count {
                             output[output_pos + i] = repeat_byte;
                         }
-                        output_pos += actual_count;
+                        output_pos += count;
                     }
                     LONG_RLE => {
                         // Long RLE: repeat byte (cnt + (extra << 4) + 19) times
@@ -110,7 +110,7 @@ impl RdcDecompressor {
                         for i in 0..actual_count {
                             output[output_pos + i] = repeat_byte;
                         }
-                        output_pos += actual_count;
+                        output_pos += count;
                     }
                     LONG_PATTERN => {
                         // Long pattern: copy from history
@@ -160,8 +160,7 @@ impl RdcDecompressor {
             ctrl_mask >>= 1;
         }
 
-        // Buffer is already the right size and zero-filled
-        Ok(output_pos.min(expected_output_size))
+        Ok(output_pos)
     }
 
     fn copy_pattern(
@@ -187,13 +186,37 @@ impl RdcDecompressor {
             output[output_pos + i] = output[src_pos + (i % offset)];
         }
 
-        Ok(output_pos + actual_count)
+        Ok(output_pos + count)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The length `input` decodes to, for a row of 20 bytes.
+    fn decoded_length(input: &[u8]) -> usize {
+        RdcDecompressor::new()
+            .decompress_into(input, &mut [0; 20])
+            .unwrap()
+    }
+
+    #[test]
+    fn a_command_cut_off_decodes_to_what_is_there() {
+        // Two literals, and nothing more; a literal, and commands without their
+        // operands: insert 3 or 19 or more bytes, copy 16 or more, or 3.
+        assert_eq!(decoded_length(&[0, 0, b'a', b'b']), 2);
+        for command in [0x00, 0x10, 0x20, 0x30] {
+            assert_eq!(decoded_length(&[0x40, 0, b'a', command]), 1, "{command:#x}");
+        }
+    }
+
+    #[test]
+    fn a_command_past_the_end_of_the_row_counts_in_full() {
+        // 18 bytes, then 3 more, or a copy of the last 3 of them.
+        assert_eq!(decoded_length(&[0xC0, 0, 0x0F, b'x', 0x00, b'y']), 21);
+        assert_eq!(decoded_length(&[0xC0, 0, 0x0F, b'x', 0x30, 0]), 21);
+    }
 
     #[test]
     fn test_rdc_literal() {

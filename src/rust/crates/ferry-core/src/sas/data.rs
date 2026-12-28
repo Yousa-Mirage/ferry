@@ -247,8 +247,14 @@ impl<R: Read + Seek> DataReader<R> {
             }
         } else if length < row_length {
             // Truly compressed subheader: decompress into the reusable buffer.
-            self.decompressor
+            let written = self
+                .decompressor
                 .decompress_into(raw_bytes, &mut self.decompress_buf)?;
+            if written != row_length {
+                return Err(Error::DecompressionError(format!(
+                    "a compressed row decodes to {written} bytes instead of {row_length}"
+                )));
+            }
         } else {
             // Uncompressed subheader on a compressed file: copy bytes directly.
             self.decompress_buf[..length].copy_from_slice(raw_bytes);
@@ -1039,6 +1045,24 @@ mod corrupt_length_tests {
                     }],
                     "{path:?} {mode}"
                 );
+            }
+        }
+    }
+
+    #[test]
+    fn compressed_row_that_is_cut_off_is_an_error() {
+        let Some(files) = compressed_fixtures() else {
+            return;
+        };
+        for (path, compression) in files {
+            let (mut bytes, reader, ints) = open(&path, compression);
+            let pointers = row_pointers(&bytes, &reader, &ints);
+            let row = &pointers[pointers.len() / 2];
+            ints.write(&mut bytes, row.length_at, row.length / 2);
+
+            for (mode, rows) in read_all_modes(&bytes) {
+                let error = rows.expect_err(mode).to_string();
+                assert!(error.contains("a compressed row decodes to"), "{error}");
             }
         }
     }
