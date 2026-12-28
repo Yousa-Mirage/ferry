@@ -204,6 +204,8 @@ problem, \verb{ferry_warning_<problem>}:
 encoding, read as U+FFFD.
 \item \code{text_after_nul}: text of an SPSS or SAS transport file with a NUL byte in
 it, which text in R can't hold, read up to that byte.
+\item \code{missing_long_text}: strLs that a damaged Stata file doesn't have, read as
+\code{NA}.
 \item \code{sas_encoding}: a SAS file in an encoding that can't be decoded exactly
 (e.g. MacArabic), or an unknown one, decoded as a similar encoding.
 \item \code{column_text_out_of_range}: SAS column names, formats or labels that

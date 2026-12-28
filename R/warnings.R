@@ -30,6 +30,7 @@ warn_read <- function(
       corrupt_row_length = warn_corrupt_row_length,
       invalid_text = warn_invalid_text,
       text_after_nul = warn_text_after_nul,
+      missing_long_text = warn_missing_long_text,
       cli::cli_abort("Unknown read warning {.val {id}}.", .internal = TRUE)
     )
     warn(reports[ids == id], read)
@@ -160,6 +161,23 @@ warn_text_after_nul <- function(reports, read) {
       "i" = "{columns$where}"
     ),
     class = read_warning_class("text_after_nul"),
+    call = read$call
+  )
+}
+
+# Stata strLs that aren't in the file: a report per column, in file order.
+warn_missing_long_text <- function(reports, read) {
+  columns <- report_columns(reports)
+  count <- columns$count
+  cli::cli_warn(
+    c(
+      "{count_text(count)}{cli::qty(count)} long string{?s} (strL) of
+       {.file {read$path}} {cli::qty(count)}{?isn't/aren't} in the file, which
+       may be damaged.",
+      "i" = "{cli::qty(count)}{?It is/They are} {.code NA}.",
+      "i" = "{columns$where}"
+    ),
+    class = read_warning_class("missing_long_text"),
     call = read$call
   )
 }

@@ -100,3 +100,13 @@
       i They were read up to that byte, as haven does.
       i In columns `a` (2 values) and `c` (1 value).
 
+# the warning about missing strLs names the columns
+
+    Code
+      df <- read_dta("long.dta")
+    Condition
+      Warning in `read_dta()`:
+      1 long string (strL) of 'long.dta' isn't in the file, which may be damaged.
+      i It is `NA`.
+      i In column `x` (1 value).
+

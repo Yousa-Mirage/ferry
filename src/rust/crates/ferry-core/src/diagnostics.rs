@@ -49,6 +49,10 @@ pub enum WarningKind {
     /// Counted by value. Not for Stata and SAS7BDAT files, whose text ends at
     /// a NUL.
     TextAfterNul { column: usize, name: String },
+    /// Values of the column at `column` (0-based, in the file) named `name`
+    /// are long strings (strLs) stored elsewhere in the Stata file, where they
+    /// aren't. They are null. Counted by value.
+    MissingLongText { column: usize, name: String },
 }
 
 impl WarningKind {
@@ -58,6 +62,7 @@ impl WarningKind {
             Self::CorruptRowLength => "corrupt_row_length",
             Self::InvalidText { .. } => "invalid_text",
             Self::TextAfterNul { .. } => "text_after_nul",
+            Self::MissingLongText { .. } => "missing_long_text",
             Self::SasEncoding { .. } => "sas_encoding",
             Self::ColumnTextOutOfRange => "column_text_out_of_range",
             Self::UnreadableCatalogBlocks => "unreadable_catalog_blocks",
@@ -77,7 +82,7 @@ impl WarningKind {
                 ("name", name.clone()),
                 ("encoding", (*encoding).to_string()),
             ],
-            Self::TextAfterNul { column, name } => {
+            Self::TextAfterNul { column, name } | Self::MissingLongText { column, name } => {
                 vec![("column", (column + 1).to_string()), ("name", name.clone())]
             }
             Self::SasEncoding {
@@ -190,6 +195,7 @@ pub(crate) struct TextTally {
     target: Option<(Arc<Diagnostics>, usize, String, &'static str)>,
     invalid: usize,
     after_nul: usize,
+    not_found: usize,
 }
 
 impl TextTally {
@@ -205,6 +211,7 @@ impl TextTally {
             target: diagnostics.map(|d| (Arc::clone(d), column, name.to_string(), encoding.name())),
             invalid: 0,
             after_nul: 0,
+            not_found: 0,
         }
     }
 
@@ -219,11 +226,16 @@ impl TextTally {
     pub(crate) fn record_after_nul(&mut self, had_nul: bool) {
         self.after_nul += usize::from(had_nul);
     }
+
+    /// Count a value whose text isn't in the file.
+    pub(crate) fn record_not_found(&mut self) {
+        self.not_found += 1;
+    }
 }
 
 impl Drop for TextTally {
     fn drop(&mut self) {
-        if self.invalid == 0 && self.after_nul == 0 {
+        if self.invalid == 0 && self.after_nul == 0 && self.not_found == 0 {
             return;
         }
         if let Some((diagnostics, column, name, encoding)) = self.target.take() {
@@ -232,6 +244,11 @@ impl Drop for TextTally {
                 name: name.clone(),
             };
             diagnostics.add(kind, self.after_nul);
+            let kind = WarningKind::MissingLongText {
+                column,
+                name: name.clone(),
+            };
+            diagnostics.add(kind, self.not_found);
             let kind = WarningKind::InvalidText {
                 column,
                 name,

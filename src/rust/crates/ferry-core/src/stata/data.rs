@@ -181,20 +181,23 @@ fn columns(reader: &StataReader, opts: &ScanOptions) -> ReadResult<Vec<OutputCol
                 let strls = Arc::clone(&strls);
                 let values = OutputColumn::text(name, field, move || {
                     let strls = Arc::clone(&strls);
-                    let mut invalid = tally();
+                    let mut tally = tally();
                     move |cell, out| {
-                        let strl = <[u8; 8]>::try_from(cell)
-                            .ok()
-                            .and_then(|cell| strls.get(&decode_strl_ref(cell, endian, version)));
-                        let value = strl.map_or("", |(value, malformed)| {
-                            invalid.record_invalid(*malformed);
-                            value
-                        });
-                        if value.is_empty() && null_if_empty {
-                            out.append_null();
-                        } else {
-                            out.append_value(value);
-                        }
+                        let key = <[u8; 8]>::try_from(cell)
+                            .map_or((0, 0), |cell| decode_strl_ref(cell, endian, version));
+                        let value = match strls.get(&key) {
+                            Some((value, malformed)) => {
+                                tally.record_invalid(*malformed);
+                                Some(value.as_str())
+                            }
+                            // What an empty string has.
+                            None if key == (0, 0) => Some(""),
+                            None => {
+                                tally.record_not_found();
+                                None
+                            }
+                        };
+                        out.append_option(value.filter(|v| !(null_if_empty && v.is_empty())));
                     }
                 });
                 columns.push(values.with_label(label));

@@ -235,3 +235,47 @@ test_that("the warning about NULs names the columns", {
 
   expect_snapshot(df <- read_xpt("nul.xpt"))
 })
+
+# A Stata file at `path` whose third value of `x`, a strL, isn't in it.
+write_missing_strl <- function(path) {
+  text <- strrep(c("a", "b", "c"), 3000)
+  haven::write_dta(data.frame(x = c(text, "")), path)
+  bytes <- readBin(path, "raw", file.size(path))
+  # Before a strL's text are its row (8 bytes), type (1) and length (4).
+  at <- grepRaw(charToRaw(text[[3]]), bytes, fixed = TRUE)
+  stopifnot(bytes[at - 13L] == as.raw(3))
+  bytes[at - 13L] <- as.raw(99)
+  writeBin(bytes, path)
+}
+
+test_that("strLs that aren't in a Stata file are NA, with a warning", {
+  path <- withr::local_tempfile(fileext = ".dta")
+  write_missing_strl(path)
+
+  expect_warning(
+    df <- read_ours(path, empty_as_na = FALSE),
+    class = "ferry_warning_missing_long_text"
+  )
+  expect_equal(
+    df,
+    data.frame(x = c(strrep(c("a", "b"), 3000), NA, ""))
+  )
+})
+
+test_that("strLs that aren't in a Stata file are NA in haven too", {
+  path <- withr::local_tempfile(fileext = ".dta")
+  write_missing_strl(path)
+
+  df <- suppressWarnings(
+    read_ours(path),
+    classes = "ferry_warning_missing_long_text"
+  )
+  expect_equal(df, read_haven(path))
+})
+
+test_that("the warning about missing strLs names the columns", {
+  withr::local_dir(withr::local_tempdir())
+  write_missing_strl("long.dta")
+
+  expect_snapshot(df <- read_dta("long.dta"))
+})
