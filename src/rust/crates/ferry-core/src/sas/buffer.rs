@@ -32,6 +32,10 @@ impl<'a> Buffer<'a> {
         }
     }
 
+    pub fn endian(&self) -> Endian {
+        self.endian
+    }
+
     pub fn data(&self) -> &[u8] {
         &self.data
     }

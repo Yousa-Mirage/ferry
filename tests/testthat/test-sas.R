@@ -172,3 +172,22 @@ test_that("a GB18030 character cut off at the end of a SAS string is dropped lik
     read_haven(path)
   )
 })
+
+test_that("numbers in compressed SAS files that look like SAS's own signatures are read, like haven", {
+  # The first bytes of these are those of the subheaders that hold metadata;
+  # the numbers are from ReadStat's tests. SAS stores such short rows
+  # uncompressed, among the metadata.
+  df <- data.frame(
+    x = c(
+      100,
+      0.0010449746331455659,
+      -1.3177858745490654e-51,
+      4.4841929648653507e-13
+    )
+  )
+
+  for (compress in c("char", "binary")) {
+    path <- local_written(df, "sas7bdat", compress = compress)
+    expect_equal(read_ours(path), df)
+  }
+})

@@ -1,9 +1,10 @@
 use crate::buffer::Buffer;
 use crate::constants::*;
-use crate::data::{is_known_metadata_signature, mix_page_data_start, DataSubheader};
+use crate::data::{mix_page_data_start, DataSubheader};
 use crate::encoding;
 use crate::error::{Error, Result};
 use crate::page::{PageHeader, PageReader, PageSubheader};
+use crate::sas::subheader::SubheaderKind;
 use crate::source::{LocalFileSource, ReadSource};
 use crate::types::{Column, ColumnType, Compression, Endian, Format, Header, Metadata};
 use crate::variables::VariableMetadata;
@@ -114,6 +115,7 @@ fn read_metadata_inner<R: Read + Seek>(
                 &subheaders,
                 page_buffer,
                 format,
+                endian,
                 metadata_builder.row_length,
                 page_bit_offset,
                 header.page_length,
@@ -173,7 +175,10 @@ fn read_metadata_inner<R: Read + Seek>(
             && !matches!(page_header.page_type, PageType::Mix)
         {
             if let Some(row_length) = metadata_builder.row_length.filter(|&v| v > 0) {
-                if page_has_data_subheaders(&subheaders, page_buffer, row_length) {
+                if subheaders
+                    .iter()
+                    .any(|sub| is_row_subheader(sub, page_buffer, row_length, format, endian))
+                {
                     first_data_page = Some(page_idx);
                     if stop_at_first_data_page {
                         break;
@@ -205,6 +210,7 @@ fn is_fast_stop_on_mix_page(
     subheaders: &[PageSubheader],
     page_buffer: &[u8],
     format: Format,
+    endian: Endian,
     row_length: Option<usize>,
     page_bit_offset: usize,
     page_length: usize,
@@ -228,7 +234,7 @@ fn is_fast_stop_on_mix_page(
     // If any subheader looks like a data row subheader, this is a data-bearing MIX page.
     if subheaders
         .iter()
-        .any(|subheader| is_mix_data_subheader(subheader, page_buffer, row_length))
+        .any(|sub| is_row_subheader(sub, page_buffer, row_length, format, endian))
     {
         return true;
     }
@@ -249,65 +255,23 @@ fn is_fast_stop_on_mix_page(
     page_length >= data_start.saturating_add(row_length)
 }
 
-fn is_mix_data_subheader(subheader: &PageSubheader, page_buffer: &[u8], row_length: usize) -> bool {
-    // a reference to a row SAS moved to another page is read in this page's place
-    if subheader.compression == 3 {
-        return true;
-    }
-    if subheader.compression != 0 && subheader.compression != 4 {
-        return false;
-    }
-    if subheader.subheader_type != 1 {
-        return false;
-    }
-    if subheader.length == 0 || subheader.length > row_length {
-        return false;
-    }
-
-    let signature = if subheader.offset + 8 <= page_buffer.len() {
-        &page_buffer[subheader.offset..subheader.offset + 8]
-    } else if subheader.offset + 4 <= page_buffer.len() {
-        &page_buffer[subheader.offset..subheader.offset + 4]
-    } else {
-        return false;
-    };
-
-    if is_metadata_signature_or_pad(signature) {
-        return false;
-    }
-
-    if subheader.length == row_length {
-        // Full-row entries are strong evidence for MIX data payloads.
-        return true;
-    }
-
-    // Small rows can still be compressed fragments.
-    true
-}
-
-fn is_metadata_signature_or_pad(sig: &[u8]) -> bool {
-    if sig.len() < 4 {
-        return false;
-    }
-
-    if matches!(
-        &sig[..4],
-        [0x00, 0xFC, 0xFF, 0xFF] | [0xFF, 0xFF, 0xFC, 0x00]
-    ) {
-        return true;
-    }
-
-    is_known_metadata_signature(sig)
-}
-
-fn page_has_data_subheaders(
-    subheaders: &[PageSubheader],
+/// Whether `subheader` is one a row is read from. It may say so of a subheader
+/// that isn't (then the data is only searched from an earlier page), but not
+/// the opposite.
+fn is_row_subheader(
+    subheader: &PageSubheader,
     page_buffer: &[u8],
     row_length: usize,
+    format: Format,
+    endian: Endian,
 ) -> bool {
-    subheaders
-        .iter()
-        .any(|sub| is_mix_data_subheader(sub, page_buffer, row_length))
+    match subheader.compression {
+        // A reference to a row SAS moved to another page is read in this
+        // page's place, and a compressed subheader is always a row.
+        3 | 4 => true,
+        0 => subheader.length == row_length && subheader.is_row(page_buffer, format, endian),
+        _ => false,
+    }
 }
 
 fn is_metadata_page_type(page_header: &PageHeader) -> bool {
@@ -450,31 +414,27 @@ impl MetadataBuilder {
             return Ok(());
         }
 
-        let mut signature = buf.get_u32(subheader.offset)?;
-        if matches!(format, Format::Bit64) && signature == 0xFFFF_FFFF {
-            if let Ok(sig2) = buf.get_u32(subheader.offset + 4) {
-                signature = sig2;
+        let bytes = buf.get_bytes(subheader.offset, subheader.length)?;
+        match SubheaderKind::of(bytes, format, buf.endian()) {
+            Some(SubheaderKind::RowSize) => {
+                self.process_row_size_subheader(buf, subheader, format)?;
             }
-        }
-
-        if signature == SAS_SUBHEADER_SIGNATURE_ROW_SIZE {
-            self.process_row_size_subheader(buf, subheader, format)?;
-        } else if signature == SAS_SUBHEADER_SIGNATURE_COLUMN_SIZE {
-            self.process_column_size_subheader(buf, subheader, format)?;
-        } else if signature == SAS_SUBHEADER_SIGNATURE_COLUMN_TEXT {
-            self.process_column_text_subheader(buf, subheader, format)?;
-        } else if signature == SAS_SUBHEADER_SIGNATURE_COLUMN_NAME {
-            self.process_column_name_subheader(buf, subheader, format)?;
-        } else if signature == SAS_SUBHEADER_SIGNATURE_COLUMN_ATTRS {
-            self.process_column_attributes_subheader(buf, subheader, format)?;
-        } else if signature == SAS_SUBHEADER_SIGNATURE_COLUMN_FORMAT {
-            self.process_format_and_label_subheader(buf, subheader, format)?;
-        } else if signature == SAS_SUBHEADER_SIGNATURE_COUNTS
-            || signature == SAS_SUBHEADER_SIGNATURE_COLUMN_LIST
-            || (signature & SAS_SUBHEADER_SIGNATURE_COLUMN_MASK)
-                == SAS_SUBHEADER_SIGNATURE_COLUMN_MASK
-        {
-            // Recognized but unused subheaders.
+            Some(SubheaderKind::ColumnSize) => {
+                self.process_column_size_subheader(buf, subheader, format)?;
+            }
+            Some(SubheaderKind::ColumnText) => {
+                self.process_column_text_subheader(buf, subheader, format)?;
+            }
+            Some(SubheaderKind::ColumnName) => {
+                self.process_column_name_subheader(buf, subheader, format)?;
+            }
+            Some(SubheaderKind::ColumnAttributes) => {
+                self.process_column_attributes_subheader(buf, subheader, format)?;
+            }
+            Some(SubheaderKind::ColumnFormat) => {
+                self.process_format_and_label_subheader(buf, subheader, format)?;
+            }
+            Some(SubheaderKind::Unused | SubheaderKind::Row) | None => {}
         }
 
         Ok(())
@@ -1019,16 +979,6 @@ impl MetadataBuilder {
         })
     }
 }
-
-const SAS_SUBHEADER_SIGNATURE_ROW_SIZE: u32 = 0xF7F7_F7F7;
-const SAS_SUBHEADER_SIGNATURE_COLUMN_SIZE: u32 = 0xF6F6_F6F6;
-const SAS_SUBHEADER_SIGNATURE_COUNTS: u32 = 0xFFFF_FC00;
-const SAS_SUBHEADER_SIGNATURE_COLUMN_FORMAT: u32 = 0xFFFF_FBFE;
-const SAS_SUBHEADER_SIGNATURE_COLUMN_MASK: u32 = 0xFFFF_FFF8;
-const SAS_SUBHEADER_SIGNATURE_COLUMN_ATTRS: u32 = 0xFFFF_FFFC;
-const SAS_SUBHEADER_SIGNATURE_COLUMN_TEXT: u32 = 0xFFFF_FFFD;
-const SAS_SUBHEADER_SIGNATURE_COLUMN_LIST: u32 = 0xFFFF_FFFE;
-const SAS_SUBHEADER_SIGNATURE_COLUMN_NAME: u32 = 0xFFFF_FFFF;
 
 #[cfg(test)]
 mod tests {

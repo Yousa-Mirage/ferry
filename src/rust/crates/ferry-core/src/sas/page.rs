@@ -1,4 +1,5 @@
 use crate::error::Result;
+use crate::sas::subheader::SubheaderKind;
 use crate::types::{Endian, Format, Header, PageType, PAGE_FLAG_DELETED_ROWS};
 use std::io::{Read, Seek, SeekFrom};
 
@@ -19,6 +20,23 @@ pub struct PageSubheader {
     pub length: usize,
     pub compression: u8,
     pub subheader_type: u8,
+}
+
+impl PageSubheader {
+    /// Whether this subheader on page `page`, stored uncompressed, is a row
+    /// rather than metadata.
+    pub(crate) fn is_row(&self, page: &[u8], format: Format, endian: Endian) -> bool {
+        let bytes = self
+            .offset
+            .checked_add(self.length)
+            .and_then(|end| page.get(self.offset..end))
+            .unwrap_or_default();
+        // One that is shorter than a signature isn't metadata.
+        matches!(
+            SubheaderKind::of(bytes, format, endian),
+            Some(SubheaderKind::Row) | None
+        )
+    }
 }
 
 /// Page reader for reading and parsing pages

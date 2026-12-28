@@ -8,6 +8,7 @@ pub(crate) mod decompressor;
 pub(crate) mod encoding;
 pub(crate) mod error;
 pub(crate) mod page;
+pub(crate) mod subheader;
 pub(crate) mod types;
 pub(crate) mod value;
 pub(crate) mod value_labels;

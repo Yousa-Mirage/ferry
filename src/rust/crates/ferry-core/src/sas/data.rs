@@ -711,24 +711,13 @@ impl<R: Read + Seek> DataReader<R> {
                 continue;
             }
 
-            // Check against known metadata signatures. In compressed SAS files,
-            // metadata and data subheaders share the same compression/type flags,
-            // so we must check the actual content to distinguish them.
-            let sig_len = if subheader.offset + 8 <= page_buffer.len() {
-                8
-            } else {
-                4
-            };
-            if subheader.length >= 4 && subheader.offset + sig_len <= page_buffer.len() {
-                let sig = &page_buffer[subheader.offset..subheader.offset + sig_len];
-                if is_known_metadata_signature(sig) {
-                    continue;
-                }
-                // Skip the [00, FC, FF, FF] and [FF, FF, FC, 00] patterns found in some
-                // compressed files (metadata/padding, not rows; seen in test12)
-                if sig[..4] == [0x00, 0xFC, 0xFF, 0xFF] || sig[..4] == [0xFF, 0xFF, 0xFC, 0x00] {
-                    continue;
-                }
+            // Metadata subheaders have the same code as rows stored as is, and can have the
+            // length of one.
+            let header = self.page_reader.header();
+            if subheader.compression == SH_NONE
+                && !subheader.is_row(page_buffer, header.format, header.endian)
+            {
+                continue;
             }
 
             data_subheaders.push(DataSubheader {
@@ -852,54 +841,6 @@ pub(crate) fn mix_page_data_start(
     }
 
     offset
-}
-
-/// Check if an 8-byte signature matches any known metadata subheader type.
-/// This covers all known 64-bit and 32-bit signature patterns.
-///
-/// Shared between `data.rs` (distinguishing compressed data-row subheaders
-/// from metadata subheaders while reading) and `metadata.rs` (the same
-/// distinction while fast-scanning for the first data page) — keep a single
-/// copy so the two passes can't drift out of sync on which subheaders count
-/// as data.
-pub(crate) fn is_known_metadata_signature(sig: &[u8]) -> bool {
-    if sig.len() < 4 {
-        return false;
-    }
-    // 4-byte signatures (32-bit format, or first 4 bytes of 64-bit)
-    let sig4 = &sig[..4];
-    if matches!(
-        sig4,
-        [0xF7, 0xF7, 0xF7, 0xF7]
-            | [0xF6, 0xF6, 0xF6, 0xF6]
-            | [0xFD, 0xFF, 0xFF, 0xFF]
-            | [0xFF, 0xFF, 0xFF, 0xFD]
-            | [0xFF, 0xFF, 0xFF, 0xFF]
-            | [0xFC, 0xFF, 0xFF, 0xFF]
-            | [0xFF, 0xFF, 0xFF, 0xFC]
-            | [0xFE, 0xFB, 0xFF, 0xFF]
-            | [0xFF, 0xFF, 0xFB, 0xFE]
-            | [0xFE, 0xFF, 0xFF, 0xFF]
-            | [0xFF, 0xFF, 0xFF, 0xFE]
-    ) {
-        return true;
-    }
-    // 64-bit signatures with zero-padded first half
-    if sig.len() >= 8 && sig4 == [0x00, 0x00, 0x00, 0x00] {
-        let sig4_hi = &sig[4..8];
-        if matches!(
-            sig4_hi,
-            [0xF7, 0xF7, 0xF7, 0xF7]
-                | [0xF6, 0xF6, 0xF6, 0xF6]
-                | [0xFD, 0xFF, 0xFF, 0xFF]
-                | [0xFC, 0xFF, 0xFF, 0xFF]
-                | [0xFE, 0xFB, 0xFF, 0xFF]
-                | [0xFE, 0xFF, 0xFF, 0xFF]
-        ) {
-            return true;
-        }
-    }
-    false
 }
 
 #[cfg(test)]
