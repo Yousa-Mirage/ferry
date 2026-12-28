@@ -390,3 +390,34 @@ test_that("binary strLs are read up to their first NUL, like haven", {
   expect_equal(read_ours(path), read_haven(path))
   expect_equal(read_ours(path)$x, c("01234", "short"))
 })
+
+test_that("Stata value labels that are cut off are an error (haven leaves them out)", {
+  df <- data.frame(id = 1:2)
+  df$x <- haven::labelled(c(1, 2), c(no = 1, yes = 2))
+  # Files from Stata 13 on have tags, with one of 12 bytes after the labels.
+  for (version in c(12, 15)) {
+    path <- withr::local_tempfile(fileext = ".dta")
+    haven::write_dta(df, path, version = version)
+    bytes <- readBin(path, "raw", file.size(path))
+
+    for (cut in c(13, 25, 40)) {
+      writeBin(utils::head(bytes, -cut), path)
+      expect_error(read_ours(path))
+    }
+  }
+})
+
+test_that("a Stata value label past the end of the labels' text is an error, like in haven", {
+  path <- withr::local_tempfile(fileext = ".dta")
+  df <- data.frame(id = 1:2)
+  df$x <- haven::labelled(c(1L, 2L), c(no = 7L, yes = 8L))
+  haven::write_dta(df, path)
+  # The labels start at 0 and 3 in their text; then come their values.
+  int32 <- function(x) {
+    writeBin(as.integer(x), raw(), size = 4, endian = "little")
+  }
+  patch_file(path, int32(c(0, 3, 7, 8)), int32(c(0, 300, 7, 8)))
+
+  expect_error(read_haven(path))
+  expect_error(read_ours(path), "value labels x are damaged")
+})

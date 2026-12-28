@@ -460,15 +460,6 @@ fn read_string(bytes: &[u8], encoding: &'static encoding_rs::Encoding) -> String
     encoding::decode_string(&bytes[..len], encoding)
 }
 
-/// The next `n` bytes, or `None` if the file ends before.
-fn read_all<R: Read>(reader: &mut R, n: usize) -> Result<Option<Vec<u8>>> {
-    match read_bytes(reader, n) {
-        Ok(bytes) => Ok(Some(bytes)),
-        Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => Ok(None),
-        Err(e) => Err(e.into()),
-    }
-}
-
 /// The `len` bytes between the tags `start` and `end`.
 fn read_chunk<R: Read>(
     reader: &mut R,
@@ -535,109 +526,132 @@ fn read_value_labels<R: Read + Seek>(
     if layout.file_is_xmlish {
         read_tag(reader, b"<value_labels>")?;
     }
+    let position = reader.stream_position()?;
 
-    let mut labels = Vec::new();
-    loop {
-        let len = if layout.value_label_table_len_len == 2 {
-            let Some(buf) = read_all(reader, 2)? else {
-                break;
-            };
-            let mut cursor = std::io::Cursor::new(&buf);
-            read_u16_endian(&mut cursor, header.endian)? as usize
-        } else {
-            if layout.file_is_xmlish && read_tag(reader, b"<lbl>").is_err() {
-                break;
-            }
-            let Some(buf) = read_all(reader, 4)? else {
-                break;
-            };
-            let mut cursor = std::io::Cursor::new(&buf);
-            read_u32_endian(&mut cursor, header.endian)? as usize
-        };
+    // What a file without tags has after its data is its value labels.
+    let end = reader.seek(SeekFrom::End(0))?;
+    reader.seek(SeekFrom::Start(position))?;
+    let mut sets = Vec::new();
+    while if layout.file_is_xmlish {
+        starts_value_label_set(reader)?
+    } else {
+        reader.stream_position()? < end
+    } {
+        sets.push(read_value_label_set(
+            reader,
+            header.endian,
+            layout,
+            metadata.encoding,
+        )?);
+    }
+    Ok(sets)
+}
 
-        let Some(labname_buf) = read_all(reader, layout.value_label_table_labname_len)? else {
-            break;
-        };
-        let labname = read_string(&labname_buf, metadata.encoding);
+/// Read the tag before a set of value labels, or, if there is none, the one
+/// after all of them.
+fn starts_value_label_set<R: Read>(reader: &mut R) -> Result<bool> {
+    let mut tag = [0; 5];
+    reader.read_exact(&mut tag)?;
+    match &tag {
+        b"<lbl>" => Ok(true),
+        b"</val" => read_tag(reader, b"ue_labels>").map(|()| false),
+        _ => Err(Error::ParseError("invalid value labels tag".to_string())),
+    }
+}
 
-        reader.seek(SeekFrom::Current(
-            layout.value_label_table_padding_len as i64,
-        ))?;
-
-        // Old tables hold `len` 2-byte values, then as many 8-byte labels.
-        let old_style = layout.value_label_table_len_len == 2;
-        let Some(table) = read_all(reader, if old_style { len * 10 } else { len })? else {
-            break;
-        };
-
-        if old_style {
-            let (values, texts) = table.split_at(len * 2);
-            let mut mapping = Vec::with_capacity(2 * len);
-            let values = values.as_chunks::<2>().0;
-            let texts = texts.as_chunks::<8>().0;
-            for (&value, text) in values.iter().zip(texts) {
-                let value = i32::from(match header.endian {
-                    Endian::Little => i16::from_le_bytes(value),
-                    Endian::Big => i16::from_be_bytes(value),
-                });
-                let label = read_string(text, metadata.encoding);
-                mapping.push((ValueLabelKey::Integer(value), label.clone()));
-                mapping.push((ValueLabelKey::Double(f64::from(value)), label));
-            }
-            labels.push(ValueLabel {
-                name: labname,
-                mapping: std::sync::Arc::new(mapping),
-            });
-        } else if len >= 8 {
-            if layout.file_is_xmlish {
-                read_tag(reader, b"</lbl>")?;
-            }
-
-            let mut cursor = std::io::Cursor::new(&table);
-            let n = read_u32_endian(&mut cursor, header.endian)? as usize;
-            let txtlen = read_u32_endian(&mut cursor, header.endian)? as usize;
-
-            if txtlen > len.saturating_sub(8) || n > (len.saturating_sub(8 + txtlen) / 8) {
-                break;
-            }
-
-            let mut off = vec![0u32; n];
-            for o in &mut off {
-                *o = read_u32_endian(&mut cursor, header.endian)?;
-            }
-
-            let mut vals = vec![0u8; n * 4];
-            cursor.read_exact(&mut vals)?;
-
-            let txt_start = 8 + (n * 8);
-            let txt = &table[txt_start..txt_start + txtlen];
-
-            let mut mapping = Vec::with_capacity(n);
-            for i in 0..n {
-                let offset = off[i] as usize;
-                if offset >= txtlen {
-                    continue;
-                }
-                let label = read_string(&txt[offset..], metadata.encoding);
-                let val_bytes = &vals[i * 4..i * 4 + 4];
-                let mut val_cursor = std::io::Cursor::new(val_bytes);
-                let v = match header.endian {
-                    Endian::Little => val_cursor.read_i32::<LittleEndian>()?,
-                    Endian::Big => val_cursor.read_i32::<BigEndian>()?,
-                };
-                mapping.push((ValueLabelKey::Integer(v), label.clone()));
-                mapping.push((ValueLabelKey::Double(v as f64), label));
-            }
-            labels.push(ValueLabel {
-                name: labname,
-                mapping: std::sync::Arc::new(mapping),
-            });
-        } else if layout.file_is_xmlish {
-            read_tag(reader, b"</lbl>")?;
-        }
+fn read_value_label_set<R: Read + Seek>(
+    reader: &mut R,
+    endian: Endian,
+    layout: &Layout,
+    encoding: &'static encoding_rs::Encoding,
+) -> Result<ValueLabel> {
+    // Old tables hold `len` 2-byte values, then as many 8-byte labels.
+    let old_style = layout.value_label_table_len_len == 2;
+    let len = if old_style {
+        read_u16_endian(reader, endian)? as usize * 10
+    } else {
+        read_u32_endian(reader, endian)? as usize
+    };
+    let name = read_bytes(reader, layout.value_label_table_labname_len)?;
+    let name = read_string(&name, encoding);
+    reader.seek(SeekFrom::Current(
+        layout.value_label_table_padding_len as i64,
+    ))?;
+    let table = read_bytes(reader, len)?;
+    if layout.file_is_xmlish {
+        read_tag(reader, b"</lbl>")?;
     }
 
-    Ok(labels)
+    let labels = if old_style {
+        old_value_labels(&table, endian, encoding)
+    } else {
+        value_labels(&table, endian, encoding)
+            .ok_or_else(|| Error::ParseError(format!("the value labels {name} are damaged")))?
+    };
+    let mapping = labels
+        .into_iter()
+        .flat_map(|(value, label)| {
+            [
+                (ValueLabelKey::Integer(value), label.clone()),
+                (ValueLabelKey::Double(f64::from(value)), label),
+            ]
+        })
+        .collect();
+    Ok(ValueLabel {
+        name,
+        mapping: std::sync::Arc::new(mapping),
+    })
+}
+
+/// The values and labels of a table of a format before 106.
+fn old_value_labels(
+    table: &[u8],
+    endian: Endian,
+    encoding: &'static encoding_rs::Encoding,
+) -> Vec<(i32, String)> {
+    let (values, texts) = table.split_at(table.len() / 10 * 2);
+    let values = values.as_chunks::<2>().0.iter().map(|&value| match endian {
+        Endian::Little => i16::from_le_bytes(value),
+        Endian::Big => i16::from_be_bytes(value),
+    });
+    let texts = texts.as_chunks::<8>().0;
+    let texts = texts.iter().map(|text| read_string(text, encoding));
+    values.map(i32::from).zip(texts).collect()
+}
+
+/// The values and labels of a table: their number `n` and the length of their
+/// text, where each of `n` labels starts in it, `n` values, and the text.
+/// `None` if they don't fit in it.
+fn value_labels(
+    table: &[u8],
+    endian: Endian,
+    encoding: &'static encoding_rs::Encoding,
+) -> Option<Vec<(i32, String)>> {
+    if table.is_empty() {
+        return Some(Vec::new());
+    }
+    let int = |bytes: &[u8; 4]| match endian {
+        Endian::Little => i32::from_le_bytes(*bytes),
+        Endian::Big => i32::from_be_bytes(*bytes),
+    };
+    let length = |bytes: &[u8; 4]| usize::try_from(int(bytes)).ok();
+
+    let (n, table) = table.split_first_chunk::<4>()?;
+    let (text_len, table) = table.split_first_chunk::<4>()?;
+    let numbers_len = length(n)?.checked_mul(4)?;
+    let (starts, table) = table.split_at_checked(numbers_len)?;
+    let (values, table) = table.split_at_checked(numbers_len)?;
+    let text = table.get(..length(text_len)?)?;
+
+    let starts = starts.as_chunks::<4>().0.iter();
+    let values = values.as_chunks::<4>().0.iter();
+    starts
+        .zip(values)
+        .map(|(start, value)| {
+            let label = text.get(length(start)?..).filter(|text| !text.is_empty())?;
+            Some((int(value), read_string(label, encoding)))
+        })
+        .collect()
 }
 
 fn skip_expansion_fields<R: Read + Seek>(
