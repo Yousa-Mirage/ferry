@@ -612,6 +612,32 @@ corrupt_sas_column_names <- function(path, columns) {
   path
 }
 
+# Damage the SAS file at `path` so that column `column` (1-based) is at `offset`
+# in the rows, or has `length` bytes.
+corrupt_sas_column <- function(path, column, offset = NULL, length = NULL) {
+  bytes <- readBin(path, "raw", file.size(path))
+  layout <- sas_layout(bytes)
+  int <- layout$int
+  # A column attributes subheader's signature is -4; its entries (an offset, a
+  # length of 4 bytes, and 4 of flags and the type) start 8 bytes on.
+  signature <- rep(as.raw(0xff), int)
+  signature[layout$int_bytes(int, 1) == as.raw(1)] <- as.raw(0xfc)
+  starts <- Filter(
+    function(offset) identical(bytes[offset + seq_len(int)], signature),
+    layout$pointers$offset
+  )
+  stopifnot(length(starts) == 1L)
+  entry <- starts + int + 8L + (column - 1L) * (int + 8L)
+  if (!is.null(offset)) {
+    bytes[entry + seq_len(int)] <- layout$int_bytes(int, offset)
+  }
+  if (!is.null(length)) {
+    bytes[entry + int + 1:4] <- layout$int_bytes(4L, length)
+  }
+  writeBin(bytes, path)
+  path
+}
+
 # Damage the SAS format catalog at `path` (32-bit, as the fixtures are): the
 # block of format `format` records one more label than it holds.
 corrupt_catalog_label_count <- function(path, format) {

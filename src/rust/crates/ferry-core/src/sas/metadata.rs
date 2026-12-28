@@ -367,6 +367,26 @@ struct ColumnAttrEntry {
     col_type: ColumnType,
 }
 
+impl ColumnAttrEntry {
+    /// What is wrong with it in a file whose rows have `row_length` bytes, as
+    /// ReadStat checks it: its values would be missing, or another column's.
+    fn check(&self, row_length: usize) -> std::result::Result<(), String> {
+        let Self { offset, length, .. } = *self;
+        if self.col_type == ColumnType::Numeric && !(3..=8).contains(&length) {
+            return Err(format!("has numbers of {length} bytes"));
+        }
+        if offset
+            .checked_add(length)
+            .is_none_or(|end| end > row_length)
+        {
+            return Err(format!(
+                "has {length} bytes at {offset}, past the end of rows of {row_length}"
+            ));
+        }
+        Ok(())
+    }
+}
+
 /// Where a string lives in the column-text blocks.
 #[derive(Clone, Copy, Debug)]
 struct TextRef {
@@ -890,6 +910,17 @@ impl MetadataBuilder {
         if i32::try_from(row_length).is_err() {
             return Err(Error::ParseError(format!("rows of {row_length} bytes")));
         }
+        let described = self.column_attr_entries.len();
+        if column_count > described {
+            return Err(Error::ParseError(format!(
+                "header records {column_count} columns, but the file says where {described} are"
+            )));
+        }
+        for (i, entry) in self.column_attr_entries[..column_count].iter().enumerate() {
+            entry
+                .check(row_length)
+                .map_err(|problem| Error::ParseError(format!("column {} {problem}", i + 1)))?;
+        }
         let mix_page_row_count = self.mix_page_row_count.unwrap_or(total_row_count);
 
         let mut columns = vec![ColumnBuilder::default(); column_count];
@@ -1001,7 +1032,39 @@ impl MetadataBuilder {
 
 #[cfg(test)]
 mod tests {
-    use super::sas_format;
+    use super::{sas_format, ColumnAttrEntry};
+    use crate::types::ColumnType;
+
+    #[test]
+    fn columns_have_to_be_in_the_row() {
+        let is_ok = |col_type, offset, length| {
+            let entry = ColumnAttrEntry {
+                offset,
+                length,
+                col_type,
+            };
+            entry.check(20).is_ok()
+        };
+        assert!(is_ok(ColumnType::Numeric, 12, 8));
+        assert!(!is_ok(ColumnType::Numeric, 13, 8));
+        assert!(is_ok(ColumnType::Character, 0, 20));
+        assert!(!is_ok(ColumnType::Character, 0, 21));
+        assert!(!is_ok(ColumnType::Character, usize::MAX, 2));
+    }
+
+    #[test]
+    fn numbers_have_3_to_8_bytes() {
+        let is_ok = |length| {
+            let entry = ColumnAttrEntry {
+                offset: 0,
+                length,
+                col_type: ColumnType::Numeric,
+            };
+            entry.check(20).is_ok()
+        };
+        let ok: Vec<usize> = (0..12).filter(|&length| is_ok(length)).collect();
+        assert_eq!(ok, [3, 4, 5, 6, 7, 8]);
+    }
 
     #[test]
     fn formats_end_in_a_period_unless_they_have_decimals() {

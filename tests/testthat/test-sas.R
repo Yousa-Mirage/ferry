@@ -191,3 +191,21 @@ test_that("numbers in compressed SAS files that look like SAS's own signatures a
     expect_equal(read_ours(path), df)
   }
 })
+
+test_that("a SAS column past the end of the rows is an error, like in haven", {
+  path <- withr::local_tempfile(fileext = ".sas7bdat")
+  haven::write_sas(data.frame(a = 1:2, b = c("x", "y"), c = 3:4), path)
+  corrupt_sas_column(path, 3, offset = 1000)
+
+  expect_error(read_haven(path))
+  expect_error(read_ours(path), "column 3 has 8 bytes at 1000, past the end")
+})
+
+test_that("a SAS numeric column of more than 8 bytes is an error, like in haven", {
+  path <- withr::local_tempfile(fileext = ".sas7bdat")
+  haven::write_sas(data.frame(a = 1:2, b = c("x", "y"), c = 3:4), path)
+  corrupt_sas_column(path, 1, length = 9)
+
+  expect_error(read_haven(path))
+  expect_error(read_ours(path), "column 1 has numbers of 9 bytes")
+})
