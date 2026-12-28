@@ -30,6 +30,32 @@ test_that("SAS MONNAME columns are dates (haven returns the SAS day count)", {
   )
 })
 
+test_that("SAS dates and datetimes after year 4000 are the dates written, like haven", {
+  # SAS has no 29 February in the years 4000 and 8000.
+  dates <- as.Date(c(
+    "3999-12-31",
+    "4000-02-28",
+    "4000-03-01",
+    "7777-07-07",
+    "8000-02-28",
+    "8000-03-01",
+    "9999-12-31"
+  ))
+  expected <- data.frame(
+    date = dates,
+    datetime = as.POSIXct(paste(dates, "12:30:15"), tz = "UTC")
+  )
+  sas7bdat <- withr::local_tempfile(fileext = ".sas7bdat")
+  xpt <- withr::local_tempfile(fileext = ".xpt")
+  haven::write_sas(expected, sas7bdat)
+  haven::write_xpt(expected, xpt, name = "dates")
+
+  for (path in c(sas7bdat, xpt)) {
+    expect_equal(read_ours(path), expected)
+    expect_equal(read_ours(path), read_haven(path))
+  }
+})
+
 test_that("a SAS file with no variables reads as an empty data frame (haven errors)", {
   path <- fixture("sas", "data_pandas", "zero_variables.sas7bdat")
 

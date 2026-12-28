@@ -3,8 +3,7 @@ use crate::output::{
     select_columns, Batches, OutputColumn, ReadError, ReadResult, RowDecoder, TextDecoder,
 };
 use crate::parallel::FixedRows;
-use crate::sas::columns::{sas_datetime_to_micros, sas_time_to_nanos, TimeKind};
-use crate::sas::constants::SAS_EPOCH_OFFSET_DAYS;
+use crate::sas::columns::{sas_date_to_days, sas_datetime_to_micros, sas_time_to_nanos, TimeKind};
 use crate::source::ReadSource;
 use crate::text_utils::trim_trailing_pad;
 use crate::variables::VariableMetadata;
@@ -525,9 +524,9 @@ fn output_column(i: usize, column: &XptColumn, opts: &ScanOptions) -> OutputColu
     }
     let read = decode_xpt_numeric;
     match TimeKind::of_format(&column.format) {
-        Some(TimeKind::Date) => OutputColumn::values::<Date32Type>(name, field, move |b| {
-            read(b).map(|days| days as i32 - SAS_EPOCH_OFFSET_DAYS)
-        }),
+        Some(TimeKind::Date) => {
+            OutputColumn::values::<Date32Type>(name, field, move |b| read(b).map(sas_date_to_days))
+        }
         Some(TimeKind::DateTime) => {
             OutputColumn::values::<TimestampMicrosecondType>(name, field, move |b| {
                 read(b).map(sas_datetime_to_micros)

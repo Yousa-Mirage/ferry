@@ -44,14 +44,25 @@ impl TimeKind {
     }
 }
 
+/// The leap days of the Gregorian calendar before `days`, a SAS day count
+/// since 1960-01-01, that SAS skips: it has no 29 February in the years 4000
+/// and 8000 (nor 12000 and 16000, the last before SAS's largest date).
+fn skipped_leap_days(days: f64) -> i32 {
+    /// 1 March of these years, as SAS counts days.
+    const MARCH_1: [f64; 4] = [745_154.0, 2_206_123.0, 3_667_092.0, 5_128_061.0];
+    MARCH_1.iter().take_while(|&&first| days >= first).count() as i32
+}
+
 /// SAS date (days since 1960-01-01) → days since 1970-01-01.
 pub(crate) fn sas_date_to_days(days: f64) -> i32 {
-    days.round() as i32 - SAS_EPOCH_OFFSET_DAYS
+    let days = days.round();
+    days as i32 + skipped_leap_days(days) - SAS_EPOCH_OFFSET_DAYS
 }
 
 /// SAS datetime (seconds since 1960-01-01) → microseconds since 1970-01-01.
 pub(crate) fn sas_datetime_to_micros(seconds: f64) -> i64 {
-    let unix_seconds = seconds - (SAS_EPOCH_OFFSET_DAYS as f64 * SECONDS_PER_DAY as f64);
+    let days = skipped_leap_days(seconds / SECONDS_PER_DAY as f64) - SAS_EPOCH_OFFSET_DAYS;
+    let unix_seconds = seconds + days as f64 * SECONDS_PER_DAY as f64;
     (unix_seconds * 1_000_000.0) as i64
 }
 
@@ -223,6 +234,19 @@ mod tests {
     fn dates_far_in_the_future_are_not_taken_for_seconds() {
         assert_eq!(sas_date_to_days(156_936.0), 156_936 - SAS_EPOCH_OFFSET_DAYS);
         assert_eq!(sas_date_to_days(200_000.0), 200_000 - SAS_EPOCH_OFFSET_DAYS);
+    }
+
+    #[test]
+    fn leap_days_sas_skips_are_added_from_1_march() {
+        // Days since 1970-01-01 of 1 March 4000, 8000, 12000 and 16000, as R
+        // counts them.
+        let march_1 = [741_502, 2_202_472, 3_663_442, 5_124_412];
+        for (skipped, day) in march_1.into_iter().enumerate() {
+            let sas = f64::from(day + SAS_EPOCH_OFFSET_DAYS) - (skipped + 1) as f64;
+            assert_eq!(sas_date_to_days(sas), day);
+            // The day before is 28 February.
+            assert_eq!(sas_date_to_days(sas - 1.0), day - 2);
+        }
     }
 
     #[test]
