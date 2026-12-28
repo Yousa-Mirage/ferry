@@ -1,5 +1,6 @@
 mod columns;
 mod error;
+mod interrupts;
 mod metadata;
 mod options;
 mod panics;
@@ -10,6 +11,8 @@ use std::sync::Arc;
 
 use ferry_core::Diagnostics;
 use savvy::{ListSexp, NotAvailableValue, OwnedStringSexp, savvy};
+
+use crate::interrupts::Interrupts;
 
 /// Read the data of a SAS/Stata/SPSS file.
 ///
@@ -29,8 +32,10 @@ fn readstat_columns(
         let format = options::parse_format(format)?;
         let options = options::ReadOptions::try_from(options)?;
         let diagnostics = warnings.diagnostics.clone();
-        let (batches, threads) = read::read_batches(path, format, &options, diagnostics)?;
-        columns::read_columns(batches, threads)
+        let interrupts = Arc::new(Interrupts::new());
+        let columns = read::read_batches(path, format, &options, diagnostics, &interrupts)
+            .and_then(|(batches, threads)| columns::read_columns(batches, threads, &interrupts));
+        interrupts.or(columns)
     })
 }
 

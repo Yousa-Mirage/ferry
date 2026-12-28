@@ -26,15 +26,26 @@ use savvy::{
 use savvy_ffi::{INTEGER, R_NaString, R_NilValue, REAL, Rf_mkCharLenCE, SET_STRING_ELT, SEXP};
 
 use crate::error::ResultExt;
+use crate::interrupts::Interrupts;
 
 /// Reads with fewer rows than this aren't worth handing to other threads.
 const MIN_PARALLEL_ROWS: usize = 1000;
 
 /// The rows of `batches` as a list of `columns`, a named list with a vector
-/// each, and `n_rows`. Up to `threads` batches are converted at a time.
-pub fn read_columns(batches: Batches, threads: usize) -> savvy::Result<Sexp> {
+/// each, and `n_rows`. Up to `threads` batches are converted at a time. Errors
+/// after one of `interrupts`.
+pub fn read_columns(
+    batches: Batches,
+    threads: usize,
+    interrupts: &Interrupts,
+) -> savvy::Result<Sexp> {
     let schema = batches.schema();
-    let (rows, batches): (usize, BatchIter) = match batches.row_count() {
+    let row_count = batches.row_count();
+    let batches = batches.map(|batch| {
+        interrupts.check()?;
+        batch
+    });
+    let (rows, batches): (usize, BatchIter) = match row_count {
         Some(rows) => (rows, Box::new(batches)),
         None => {
             let batches: Vec<RecordBatch> = batches.collect::<Result<_, _>>().r_err()?;
@@ -66,7 +77,7 @@ pub fn read_columns(batches: Batches, threads: usize) -> savvy::Result<Sexp> {
     out.into()
 }
 
-type BatchIter = Box<dyn Iterator<Item = Result<RecordBatch, ReadError>>>;
+type BatchIter<'a> = Box<dyn Iterator<Item = Result<RecordBatch, ReadError>> + 'a>;
 
 /// A column's vector.
 enum Vector {
