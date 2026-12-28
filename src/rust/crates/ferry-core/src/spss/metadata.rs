@@ -4,7 +4,6 @@ use crate::spss::types::{
     ColumnPlan, Endian, Header, Metadata, ValueLabel, ValueLabelKey, VarType,
 };
 use crate::text_utils::{decode_field, trim_trailing_pad};
-use crate::times::TimeKind;
 use crate::variables::VariableMetadata;
 use std::io::{Read, Seek, SeekFrom};
 
@@ -412,7 +411,7 @@ fn read_variable_record<R: Read + Seek>(
     *current_offset += width;
 
     let (format_type, format_width, format_decimals) = decode_format(print_format);
-    let time_kind = time_kind_of_type(format_type);
+    let time_kind = super::time_kind_of_format(format_type.into());
 
     let mut label: Option<String> = None;
     if has_label != 0 {
@@ -559,16 +558,6 @@ fn alignment_str_from_i32(value: i32) -> Option<&'static str> {
         0 => Some("Left"),
         1 => Some("Right"),
         2 => Some("Center"),
-        _ => None,
-    }
-}
-
-fn time_kind_of_type(code: u8) -> Option<TimeKind> {
-    match code {
-        20 | 23 | 24 | 38 | 39 => Some(TimeKind::Date),
-        21 => Some(TimeKind::Time),
-        22 | 41 => Some(TimeKind::DateTime),
-        25 => Some(TimeKind::Duration),
         _ => None,
     }
 }

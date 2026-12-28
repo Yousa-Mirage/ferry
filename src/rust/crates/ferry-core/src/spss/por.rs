@@ -2,7 +2,7 @@ use crate::output::{select_columns, Batches, NumberLabels, ReadResult};
 use crate::source::ReadSource;
 use crate::spss::base30;
 use crate::spss::error::{Error, Result};
-use crate::spss::spss_time;
+use crate::spss::{spss_time, time_kind_of_format};
 use crate::text_utils::up_to_nul;
 use crate::times::TimeKind;
 use crate::variables::{label_field, VariableMetadata};
@@ -268,16 +268,6 @@ fn por_format_code(code: u32) -> u32 {
     }
 }
 
-fn time_kind_of_type(code: u32) -> Option<TimeKind> {
-    match por_format_code(code) {
-        20 | 23 | 24 | 38 | 39 => Some(TimeKind::Date),
-        21 => Some(TimeKind::Time),
-        22 | 41 => Some(TimeKind::DateTime),
-        25 => Some(TimeKind::Duration),
-        _ => None,
-    }
-}
-
 // ─── Reader: parse metadata + data ───────────────────────────────────────────
 
 /// The rows `opts` asks for. A portable file can only be read from its start,
@@ -386,7 +376,7 @@ fn read_por_header<R: Read>(stream: &mut PorStream<R>) -> Result<PorMetadata> {
                     let _ = stream.read_integer()?;
                 }
                 let time_kind = if width == 0 {
-                    time_kind_of_type(pft)
+                    time_kind_of_format(por_format_code(pft))
                 } else {
                     None
                 };

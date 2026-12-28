@@ -38,6 +38,17 @@ pub fn format_string(code: u32, width: u32, decimals: u32) -> Option<String> {
     })
 }
 
+/// How the values of a variable with this display format count time, if they do.
+fn time_kind_of_format(code: u32) -> Option<TimeKind> {
+    match code {
+        20 | 23 | 24 | 38 | 39 => Some(TimeKind::Date),
+        21 => Some(TimeKind::Time),
+        22 | 41 => Some(TimeKind::DateTime),
+        25 => Some(TimeKind::Duration),
+        _ => None,
+    }
+}
+
 /// Seconds from SPSS's epoch (1582-10-14) to 1970-01-01.
 const SPSS_EPOCH_SHIFT_SECS: f64 = 12_219_379_200.0;
 
