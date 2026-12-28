@@ -261,6 +261,28 @@ test_that("SPSS user-defined missing values of strings are read as written", {
   }
 })
 
+test_that("SPSS user-defined missing values of long strings are read as written", {
+  df <- tibble::tibble(
+    x = haven::labelled_spss(
+      c("a long enough value", "none", "refused"),
+      na_values = c("none", "refused")
+    )
+  )
+
+  for (format in formats_with("sav")) {
+    path <- do.call(local_written, c(list(df), format))
+
+    expect_equal(
+      read_ours(path),
+      data.frame(x = c("a long enough value", NA, NA))
+    )
+    expect_equal(
+      read_sav_metadata(path)$na_values,
+      list(x = c("none", "refused"))
+    )
+  }
+})
+
 test_that("display formats and widths are read as written", {
   spss <- tibble::tibble(
     a = structure(c(1, 1, 2), format.spss = "F1.0", display_width = 10),

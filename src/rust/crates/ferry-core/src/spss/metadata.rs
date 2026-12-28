@@ -233,7 +233,13 @@ pub fn read_metadata<R: Read + Seek>(reader: &mut R, header: &Header) -> Result<
                     flush_long_names(&mut pending_long_names, &mut variables, &mut table, &ghosts)?;
                     let mut buf = vec![0u8; data_len];
                     reader.read_exact(&mut buf)?;
-                    parse_long_string_missing_values(&buf, header, encoding, &mut variables)?;
+                    parse_long_string_missing_values(
+                        &buf,
+                        header,
+                        encoding,
+                        &mut variables,
+                        &mut table,
+                    )?;
                 } else {
                     drain(reader, data_len)?;
                 }
@@ -779,6 +785,7 @@ fn parse_long_string_missing_values(
     header: &Header,
     encoding: &'static encoding_rs::Encoding,
     variables: &mut [ColumnPlan],
+    table: &mut [VariableMetadata],
 ) -> Result<()> {
     let name_to_idx: std::collections::HashMap<String, usize> = variables
         .iter()
@@ -820,6 +827,7 @@ fn parse_long_string_missing_values(
             pos += len;
         }
         if let Some(&idx) = name_to_idx.get(name.as_str()) {
+            table[idx].missing_values.clone_from(&values);
             variables[idx].missing_strings = values;
         }
     }
