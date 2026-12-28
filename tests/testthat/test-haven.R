@@ -26,13 +26,34 @@ test_that("empty_as_na = FALSE keeps empty strings like haven", {
   }
 })
 
-test_that("value labels are returned like haven::as_factor()", {
-  for (file in c("sample.sav", "sample.por")) {
-    path <- fixture("spss", file)
+test_that("every fixture is read with its value labels like haven::as_factor() gives them", {
+  for (file in setdiff(haven_fixtures(), labels_differ_from_haven)) {
+    path <- fixture(file)
 
     expect_equal_data(
       read_readstat(path),
       read_haven(path, value_labels = TRUE)
+    )
+  }
+})
+
+test_that("columns and rows of every fixture are read with their value labels like haven", {
+  for (file in setdiff(haven_fixtures(), labels_differ_from_haven)) {
+    path <- fixture(file)
+    theirs <- read_haven(path, value_labels = TRUE)
+    # Not those of names that the file has twice, which can't be selected.
+    names <- setdiff(names(theirs), names(theirs)[duplicated(names(theirs))])
+    rows <- intersect(2:51, seq_len(nrow(theirs)))
+
+    expect_equal_data(
+      read_readstat(
+        path,
+        col_select = rev(names),
+        skip = 1,
+        n_max = 50,
+        threads = 2
+      ),
+      slice_rows(theirs[rev(names)], rows)
     )
   }
 })

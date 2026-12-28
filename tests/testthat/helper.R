@@ -389,6 +389,10 @@ differs_from_haven <- c(
   "stata/stata1_encoding_118.dta"
 )
 
+# Files whose value labels, or data, differ from haven on purpose: of
+# missing_test.dta, the label of a special missing value (see test-stata.R).
+labels_differ_from_haven <- c(differs_from_haven, "stata/missing_test.dta")
+
 # `expr`, muffling its warnings about invalid text (tested in
 # test-warnings.R), for tests of other things that read such files.
 without_invalid_text_warnings <- function(expr) {
