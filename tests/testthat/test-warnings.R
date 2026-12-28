@@ -273,6 +273,20 @@ test_that("strLs that aren't in a Stata file are NA in haven too", {
   expect_equal(df, read_haven(path))
 })
 
+test_that("strLs that aren't in a Stata file are warned about if their rows are read", {
+  path <- withr::local_tempfile(fileext = ".dta")
+  write_missing_strl(path)
+
+  expect_no_warning(df <- read_ours(path, n_max = 2))
+  expect_equal(df, data.frame(x = strrep(c("a", "b"), 3000)))
+
+  expect_warning(
+    df <- read_ours(path, skip = 2, empty_as_na = FALSE),
+    class = "ferry_warning_missing_long_text"
+  )
+  expect_equal(df, data.frame(x = c(NA, "")))
+})
+
 test_that("the warning about missing strLs names the columns", {
   withr::local_dir(withr::local_tempdir())
   write_missing_strl("long.dta")

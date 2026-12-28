@@ -22,10 +22,14 @@ use crate::times::TimeKind;
 use crate::ScanOptions;
 use arrow_array::types::{Float32Type, Float64Type, Int16Type, Int32Type, Int64Type, Int8Type};
 use byteorder::ReadBytesExt;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::{BufReader, Read, Seek, SeekFrom};
 use std::ops::Range;
 use std::sync::Arc;
+
+/// The variable and the row a strL was first in, by which cells refer to it.
+/// (0, 0) stands for an empty string, which isn't stored.
+type StrlRef = (u32, u64);
 
 /// A strL's text, and whether it had malformed bytes.
 type Strl = (String, bool);
@@ -42,7 +46,6 @@ pub(crate) fn batches(reader: &StataReader, opts: &ScanOptions) -> ReadResult<Ba
         .iter()
         .map(|w| usize::from(*w))
         .sum();
-    let decoder = RowDecoder::new(columns(reader, opts)?, row_len);
     let rows = opts.row_range(usize::try_from(metadata.row_count).unwrap_or(usize::MAX));
 
     let mut data_start = metadata.data_offset.ok_or(Error::MissingMetadata)?;
@@ -50,6 +53,12 @@ pub(crate) fn batches(reader: &StataReader, opts: &ScanOptions) -> ReadResult<Ba
         check_data_tags(source.as_ref(), metadata, &rows, row_len)?;
         data_start += DATA_TAG.len() as u64;
     }
+    let data = StoredRows {
+        start: data_start + rows.start as u64 * row_len as u64,
+        n: rows.len(),
+        row_len,
+    };
+    let decoder = RowDecoder::new(columns(reader, opts, &data)?, row_len);
     let fixed = FixedRows {
         source,
         data_start,
@@ -119,9 +128,20 @@ impl NumberCell {
     }
 }
 
+/// Where the rows of a read are in the file.
+struct StoredRows {
+    start: u64,
+    n: usize,
+    row_len: usize,
+}
+
 /// The columns `opts` asks for, each followed by its column of missing codes
-/// if it has one.
-fn columns(reader: &StataReader, opts: &ScanOptions) -> ReadResult<Vec<OutputColumn>> {
+/// if it has one. `rows` are those they will be decoded from.
+fn columns(
+    reader: &StataReader,
+    opts: &ScanOptions,
+    rows: &StoredRows,
+) -> ReadResult<Vec<OutputColumn>> {
     let metadata = reader.metadata();
     let version = reader.header().version;
     let endian = reader.header().endian;
@@ -139,15 +159,30 @@ fn columns(reader: &StataReader, opts: &ScanOptions) -> ReadResult<Vec<OutputCol
     }
     // Variables that share a set of value labels share its lookup table.
     let mut number_labels: HashMap<&str, Arc<NumberLabels>> = HashMap::new();
-    let strls = if selected
+    let is_strl = |i: &usize| variables[*i].var_type == VarType::StrL;
+    let strl_fields: Vec<Range<usize>> = selected
         .iter()
-        .any(|&i| variables[i].var_type == VarType::StrL)
-    {
-        let source = reader.source();
-        Arc::new(load_strls(source.as_ref(), metadata, endian, version)?)
+        .filter(|i| is_strl(i))
+        .map(|&i| fields[i].clone())
+        .collect();
+    let strls = if strl_fields.is_empty() {
+        HashMap::new()
     } else {
-        Arc::default()
+        let source = reader.source();
+        // Finding out which strLs a read needs takes about as long as loading
+        // as many, so it only pays off for less than half of them.
+        let cells = strl_fields.len() as u64 * rows.n as u64;
+        let all_cells = (0..variables.len()).filter(is_strl).count() as u64;
+        let all_cells = all_cells.saturating_mul(metadata.row_count);
+        let wanted = if cells <= all_cells / 2 {
+            let source = source.as_ref();
+            Some(strl_refs(source, rows, &strl_fields, endian, version)?)
+        } else {
+            None
+        };
+        load_strls(source.as_ref(), metadata, endian, version, wanted)?
     };
+    let strls = Arc::new(strls);
 
     let mut columns = Vec::with_capacity(selected.len());
     for (&i, codes_name) in selected.iter().zip(codes) {
@@ -339,13 +374,41 @@ fn read_tag<R: Read>(reader: &mut R, tag: &[u8]) -> Result<()> {
     Ok(())
 }
 
-/// The text of every strL of the file, by its reference.
+/// The strLs that the cells at `fields` of `rows` refer to.
+fn strl_refs(
+    source: &dyn ReadSource,
+    rows: &StoredRows,
+    fields: &[Range<usize>],
+    endian: Endian,
+    ds_format: u16,
+) -> Result<HashSet<StrlRef>> {
+    let mut refs = HashSet::new();
+    if rows.n == 0 {
+        return Ok(refs);
+    }
+    let mut reader = BufReader::with_capacity(1 << 20, source.open_reader()?);
+    reader.seek(SeekFrom::Start(rows.start))?;
+    let mut row = vec![0; rows.row_len];
+    for _ in 0..rows.n {
+        reader.read_exact(&mut row)?;
+        for field in fields {
+            if let Ok(cell) = <[u8; 8]>::try_from(&row[field.clone()]) {
+                refs.insert(decode_strl_ref(cell, endian, ds_format));
+            }
+        }
+    }
+    refs.remove(&(0, 0));
+    Ok(refs)
+}
+
+/// The text of the `wanted` strLs of the file, or of all, by their references.
 fn load_strls(
     source: &dyn ReadSource,
     metadata: &Metadata,
     endian: Endian,
     ds_format: u16,
-) -> Result<HashMap<(u32, u64), Strl>> {
+    mut wanted: Option<HashSet<StrlRef>>,
+) -> Result<HashMap<StrlRef, Strl>> {
     // Only the formats with strLs have a map with their offset.
     let strls_offset = metadata.strls_offset.ok_or(Error::MissingMetadata)?;
     let reader = &mut BufReader::with_capacity(1 << 20, source.open_reader()?);
@@ -353,28 +416,28 @@ fn load_strls(
     read_tag(reader, b"<strls>")?;
 
     let mut map = HashMap::new();
-    loop {
+    while !wanted.as_ref().is_some_and(HashSet::is_empty) {
         let mut tag = [0u8; 3];
         reader.read_exact(&mut tag)?;
         if &tag == b"GSO" {
-            let (v, o, data_type, len) = read_strl_header(reader, endian, ds_format)?;
+            let (key, data_type, len) = read_strl_header(reader, endian, ds_format)?;
             if len < 0 {
                 return Err(Error::ParseError("negative strl length".to_string()));
             }
-            let len = len as usize;
             // Text, or bytes that needn't be text, of which this reads what is
             // before the first NUL, like ReadStat.
-            if matches!(data_type, 0x81 | 0x82) {
-                let buf = read_bytes(reader, len)?;
+            let is_text = matches!(data_type, 0x81 | 0x82);
+            if wanted.as_mut().is_none_or(|refs| refs.remove(&key)) && is_text {
+                let buf = read_bytes(reader, len as usize)?;
                 let mut s = String::new();
                 let had_errors = crate::text_utils::decode_field_into(
                     str_bytes(&buf),
                     metadata.encoding,
                     &mut s,
                 );
-                map.insert((v, o), (s, had_errors));
+                map.insert(key, (s, had_errors));
             } else {
-                reader.seek(SeekFrom::Current(len as i64))?;
+                reader.seek_relative(i64::from(len))?;
             }
         } else if &tag == b"</s" {
             read_tag(reader, b"trls>")?;
@@ -391,7 +454,7 @@ fn read_strl_header<R: Read>(
     reader: &mut R,
     endian: Endian,
     ds_format: u16,
-) -> Result<(u32, u64, u8, i32)> {
+) -> Result<(StrlRef, u8, i32)> {
     let v = read_u32_endian(reader, endian)?;
     let o = if ds_format >= 118 {
         read_u64_endian(reader, endian)?
@@ -401,7 +464,7 @@ fn read_strl_header<R: Read>(
     let mut typ = [0u8; 1];
     reader.read_exact(&mut typ)?;
     let len = read_i32_endian(reader, endian)?;
-    Ok((v, o, typ[0], len))
+    Ok(((v, o), typ[0], len))
 }
 
 /// Decodes the 8-byte `(v, o)` reference a strL cell stores.
@@ -410,7 +473,7 @@ fn read_strl_header<R: Read>(
 /// 3 bytes, `o` 5. In 118+ the 8 bytes are one integer in the file's byte
 /// order with `v` in the first bytes, so `v` is the low part of a
 /// little-endian integer and the high part of a big-endian one.
-fn decode_strl_ref(bytes: [u8; 8], endian: Endian, ds_format: u16) -> (u32, u64) {
+fn decode_strl_ref(bytes: [u8; 8], endian: Endian, ds_format: u16) -> StrlRef {
     if ds_format < 118 {
         let (v, o) = match endian {
             Endian::Little => (

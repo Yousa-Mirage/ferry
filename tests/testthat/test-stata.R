@@ -421,3 +421,51 @@ test_that("a Stata value label past the end of the labels' text is an error, lik
   expect_error(read_haven(path))
   expect_error(read_ours(path), "value labels x are damaged")
 })
+
+test_that("some rows and columns of Stata long strings are read as written", {
+  # haven writes strings that are the same once, for the first cell that has
+  # them, which may be one that isn't read.
+  long <- function(x) paste0(x, strrep("-", 3000))
+  df <- data.frame(
+    x = c(long(c("a", "b", "a", "c", "b")), "", long(c("d", "a"))),
+    id = 1:8,
+    y = c(long(c("e", "a", "d")), "", long(c("b", "f", "f", "c")))
+  )
+
+  for (version in c(13, 14)) {
+    path <- withr::local_tempfile(fileext = ".dta")
+    haven::write_dta(df, path, version = version)
+
+    for (columns in list(c("x", "id", "y"), "x", "y", "id")) {
+      for (skip in 0:8) {
+        for (n_max in 0:(8 - skip)) {
+          expect_equal(
+            read_ours(
+              path,
+              col_select = columns,
+              skip = skip,
+              n_max = n_max,
+              empty_as_na = FALSE
+            ),
+            slice_rows(df[columns], skip + seq_len(n_max))
+          )
+        }
+      }
+    }
+  }
+})
+
+test_that("reading some rows of a Stata file only reads their long strings", {
+  path <- withr::local_tempfile(fileext = ".dta")
+  df <- data.frame(x = strrep(c("a", "b", "c", "d"), 3000))
+  haven::write_dta(df, path)
+  # "GSO" is before each string: damage that of the third.
+  bytes <- readBin(path, "raw", file.size(path))
+  third <- grepRaw(charToRaw("GSO"), bytes, fixed = TRUE, all = TRUE)[[3]]
+  bytes[third] <- as.raw(0)
+  writeBin(bytes, path)
+
+  expect_error(read_ours(path), "invalid strls tag")
+  expect_equal(read_ours(path, n_max = 0), slice_rows(df, 0))
+  expect_equal(read_ours(path, n_max = 2), slice_rows(df, 1:2))
+})
