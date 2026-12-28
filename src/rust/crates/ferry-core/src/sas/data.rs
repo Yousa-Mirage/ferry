@@ -95,12 +95,16 @@ const SH_ROW_MOVED: u8 = 0x06;
 const SH_NONE_UNREFERENCED: u8 = 0x09;
 const SH_ROW_UNREFERENCED: u8 = 0x0D;
 
+/// The most that a byte of a compressed row decodes to: the commands that write the most for
+/// their size are RLE's of 2 bytes, which write up to 4112.
+const MAX_EXPANSION: usize = 2056;
+
 impl<R: Read + Seek> DataReader<R> {
     pub fn new(page_reader: PageReader<R>, metadata: Arc<Metadata>) -> Result<Self> {
         let mut reader = Self {
             page_reader,
             decompressor: Decompressor::new(metadata.compression),
-            decompress_buf: vec![0u8; metadata.row_length],
+            decompress_buf: Vec::new(),
             metadata,
             current_row: 0,
             page_state: None,
@@ -193,6 +197,16 @@ impl<R: Read + Seek> DataReader<R> {
             }
         };
         let raw_bytes = slice(page, offset, length)?;
+        if self.decompress_buf.len() < row_length {
+            // The length of a row can be damaged, but not limited by that of a page:
+            // compressed rows can be longer.
+            if row_length / MAX_EXPANSION > length {
+                return Err(Error::DecompressionError(format!(
+                    "a compressed row of {length} bytes can't decode to {row_length}"
+                )));
+            }
+            self.decompress_buf.resize(row_length, 0);
+        }
         if let Some(declared) = declared_length {
             // The pointer's length is corrupt. Decode from the row's start until the row is
             // full, ignoring what follows, as SAS does (SAS reports "an internal error has
@@ -228,7 +242,7 @@ impl<R: Read + Seek> DataReader<R> {
     }
 
     /// Read up to `n` rows into `buf` as flat bytes (`row_length` bytes per row, consecutive).
-    /// `buf` is NOT cleared — caller should clear/reserve before calling if needed.
+    /// `buf` is NOT cleared — caller should clear before calling if needed.
     /// Returns the number of rows actually read.
     ///
     /// For uncompressed DATA pages the inner loop is replaced by a single bulk
@@ -239,7 +253,6 @@ impl<R: Read + Seek> DataReader<R> {
         if row_length == 0 || n == 0 {
             return Ok(0);
         }
-        buf.reserve(n * row_length);
         let mut count = 0;
 
         while count < n {

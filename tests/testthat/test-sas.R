@@ -252,3 +252,54 @@ test_that("a SAS row moved to a page no file can have is an error, like in haven
   expect_error(read_haven(path))
   expect_error(read_ours(path), "no file has a page 281474976710656")
 })
+
+# Write `df` with haven to a compressed SAS file at `path`, and make its rows
+# `longer` times 4112 bytes longer: each ends in as many commands (0x6FFF) for
+# that many spaces, which no column is in, and which aren't there if not
+# `stored`, as if the length of the rows were damaged.
+write_long_sas_rows <- function(df, path, longer, stored = TRUE) {
+  haven::write_sas(df, path, compress = "char")
+  bytes <- readBin(path, "raw", file.size(path))
+  layout <- sas_layout(bytes)
+  int <- layout$int
+  row_size <- layout$pointers$offset[[which(layout$pointers$length == 808)]]
+  length_at <- row_size + 5L * int
+  row_length <- layout$read_int(length_at, int) + 4112 * longer
+  bytes[length_at + seq_len(int)] <- layout$int_bytes(int, row_length)
+
+  rows <- layout$pointers[layout$pointers$compression == 4L, ]
+  end <- min(rows$offset)
+  for (i in seq_len(if (stored) nrow(rows) else 0L)) {
+    row <- c(
+      bytes[rows$offset[[i]] + seq_len(rows$length[[i]])],
+      rep(as.raw(c(0x6f, 0xff)), longer)
+    )
+    end <- end - length(row)
+    bytes[end + seq_along(row)] <- row
+    at <- rows$at[[i]]
+    page <- layout$page_length
+    # Pages start after a header of a page's length.
+    bytes[at + seq_len(int)] <- layout$int_bytes(int, end %% page)
+    bytes[at + int + seq_len(int)] <- layout$int_bytes(int, length(row))
+  }
+  writeBin(bytes, path)
+  layout$page_length
+}
+
+test_that("compressed SAS rows longer than a page are read, like in haven", {
+  path <- withr::local_tempfile(fileext = ".sas7bdat")
+  df <- data.frame(x = 1:3, y = c("a", "b", "c"))
+  page_length <- write_long_sas_rows(df, path, longer = 100)
+  expect_lt(page_length, 4112 * 100)
+
+  expect_equal(read_ours(path), df)
+  expect_equal(read_haven(path), df)
+})
+
+test_that("compressed SAS rows too short for the length of a row are an error", {
+  path <- withr::local_tempfile(fileext = ".sas7bdat")
+  df <- data.frame(x = 1:3, y = c("a", "b", "c"))
+  write_long_sas_rows(df, path, longer = 1e5, stored = FALSE)
+
+  expect_error(read_ours(path), "bytes can't decode to 411200")
+})
