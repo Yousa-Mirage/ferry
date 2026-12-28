@@ -1,3 +1,4 @@
+use crate::variables::VariableMetadata;
 use std::sync::Arc;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -32,10 +33,8 @@ pub struct Header {
     pub timestamp: Option<String>,
 }
 
-/// Per-variable information needed by the data reader.
-/// Label and value_label_name are still included: label is used by the writer's
-/// build_labels path; value_label_name is used by the data reader for value label
-/// expansion. The user-visible metadata_df lives in `Metadata.metadata_df`.
+/// What the data reader needs to know about a variable. What users see is in
+/// [`Metadata::table`].
 #[derive(Debug, Clone)]
 pub struct Variable {
     pub name: String,
@@ -47,7 +46,7 @@ pub struct Variable {
 #[derive(Debug, Clone)]
 pub struct Metadata {
     pub variables: Vec<Variable>,
-    pub metadata_df: polars::prelude::DataFrame,
+    pub table: Vec<VariableMetadata>,
     pub value_labels: Vec<ValueLabel>,
     pub sort_order: Vec<u32>,
     pub byte_order: Endian,
@@ -68,7 +67,7 @@ impl Default for Metadata {
     fn default() -> Self {
         Self {
             variables: Vec::new(),
-            metadata_df: polars::prelude::DataFrame::empty(),
+            table: Vec::new(),
             value_labels: Vec::new(),
             sort_order: Vec::new(),
             byte_order: Endian::Little,

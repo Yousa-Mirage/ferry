@@ -1,9 +1,9 @@
-use crate::metadata_df::MetadataAccumulator;
 use crate::stata::encoding;
 use crate::stata::error::{Error, Result};
 use crate::stata::types::{
     Endian, Header, Metadata, NumericType, ValueLabel, ValueLabelKey, VarType, Variable,
 };
+use crate::variables::VariableMetadata;
 use byteorder::{BigEndian, LittleEndian, ReadBytesExt};
 use std::io::{Read, Seek, SeekFrom};
 
@@ -83,7 +83,7 @@ pub fn read_metadata<R: Read + Seek>(
     let n = header.nvars as usize;
     let mut variables = Vec::with_capacity(n);
     let mut storage_widths = Vec::with_capacity(n);
-    let mut acc = MetadataAccumulator::with_capacity(n);
+    let mut table = Vec::with_capacity(n);
 
     for (i, &typecode) in typlist.iter().enumerate() {
         let (var_type, storage_width) = typecode_to_vartype(typecode, &layout)?;
@@ -92,12 +92,13 @@ pub fn read_metadata<R: Read + Seek>(
         let format = formats.get(i).cloned().filter(|s| !s.is_empty());
         let label = variable_labels.get(i).cloned().filter(|s| !s.is_empty());
         let value_label_name = value_label_names.get(i).cloned().filter(|s| !s.is_empty());
-        acc.push(name.clone(), label, format.clone(), None, None, None);
-        match var_type {
-            crate::stata::types::VarType::Str(n) => acc.set_string_width_bytes(i, Some(n as i32)),
-            crate::stata::types::VarType::StrL => acc.set_string_without_width(i),
-            crate::stata::types::VarType::Numeric(_) => acc.set_string_width_bytes(i, None),
-        }
+        table.push(VariableMetadata {
+            name: name.clone(),
+            label,
+            format: format.clone(),
+            is_string: !matches!(var_type, VarType::Numeric(_)),
+            ..VariableMetadata::default()
+        });
         variables.push(Variable {
             name,
             var_type,
@@ -125,45 +126,43 @@ pub fn read_metadata<R: Read + Seek>(
 
     let value_labels = read_value_labels(reader, header, &layout, &metadata)?;
 
-    // Populate value-label groups in accumulator for metadata_df resolution.
-    for (i, var) in metadata.variables.iter().enumerate() {
-        if let Some(vl_name) = &var.value_label_name {
-            if let Some(vl) = value_labels.iter().find(|v| &v.name == vl_name) {
-                // The mapping holds each integer key twice (as Integer and
-                // Double); keep the first of each, in file order.
-                let mut seen = std::collections::HashSet::new();
-                let (codes, labels): (Vec<String>, Vec<String>) = vl
-                    .mapping
-                    .iter()
-                    .map(|(k, l)| {
-                        let code = match k {
-                            ValueLabelKey::Integer(v) => value_label_code(*v),
-                            // Stata label keys are integers; the double copy
-                            // must give the same text.
-                            ValueLabelKey::Double(v)
-                                if v.fract() == 0.0 && v.abs() <= f64::from(i32::MAX) =>
-                            {
-                                value_label_code(*v as i32)
-                            }
-                            ValueLabelKey::Double(v) => v.to_string(),
-                            ValueLabelKey::Str(s) => s.clone(),
-                        };
-                        (code, l.clone())
-                    })
-                    .filter(|(code, _)| seen.insert(code.clone()))
-                    .unzip();
-                acc.add_value_label_group(vl_name.clone(), codes, labels);
-            }
-            acc.set_value_label_name(i, vl_name.clone());
+    for (variable, var) in table.iter_mut().zip(&metadata.variables) {
+        let set = var
+            .value_label_name
+            .as_ref()
+            .and_then(|name| value_labels.iter().find(|set| &set.name == name));
+        if let Some(set) = set {
+            variable.value_labels = label_pairs(set);
         }
     }
 
-    metadata.metadata_df = acc
-        .into_dataframe()
-        .map_err(|e| Error::ParseError(e.to_string()))?;
+    metadata.table = table;
     metadata.value_labels = value_labels;
 
     Ok(metadata)
+}
+
+/// The codes and labels of `set`, in file order. Its mapping holds each
+/// integer twice (as `Integer` and `Double`): the first is kept.
+fn label_pairs(set: &ValueLabel) -> Vec<(String, String)> {
+    let mut seen = std::collections::HashSet::new();
+    set.mapping
+        .iter()
+        .map(|(key, label)| {
+            let code = match key {
+                ValueLabelKey::Integer(v) => value_label_code(*v),
+                // Stata label keys are integers; the double copy must give
+                // the same text.
+                ValueLabelKey::Double(v) if v.fract() == 0.0 && v.abs() <= f64::from(i32::MAX) => {
+                    value_label_code(*v as i32)
+                }
+                ValueLabelKey::Double(v) => v.to_string(),
+                ValueLabelKey::Str(s) => s.clone(),
+            };
+            (code, label.clone())
+        })
+        .filter(|(code, _)| seen.insert(code.clone()))
+        .collect()
 }
 
 #[derive(Debug, Clone)]

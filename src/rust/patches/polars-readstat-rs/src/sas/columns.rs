@@ -1,0 +1,242 @@
+//! The columns of a SAS7BDAT file's data, and how their cells are decoded.
+
+use crate::diagnostics::InvalidTextTally;
+use crate::output::{
+    missing_code_columns, select_columns, NumberLabels, OutputColumn, ReadResult, TextDecoder,
+};
+use crate::sas::catalog::CatalogKey;
+use crate::sas::constants::{
+    DATETIME_FORMATS, DATE_FORMATS, SAS_EPOCH_OFFSET_DAYS, SECONDS_PER_DAY, TIME_FORMATS,
+};
+use crate::sas::encoding::get_encoding;
+use crate::sas::types::{Column, ColumnType, Endian, Metadata};
+use crate::sas::value::{decode_missing_tag, decode_number, sas_offset_to_label};
+use crate::sas::value_labels::catalog_format;
+use crate::text_utils::trim_padded_c_string;
+use crate::ScanOptions;
+use arrow_array::types::{Date32Type, Float64Type, Time64NanosecondType, TimestampMicrosecondType};
+use std::collections::HashMap;
+use std::ops::Range;
+use std::sync::Arc;
+
+/// What the numbers of a column stand for, if its display format says so.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum TimeKind {
+    Date,
+    DateTime,
+    Time,
+}
+
+impl TimeKind {
+    pub(crate) fn of_format(format: &str) -> Option<Self> {
+        let format = format.to_uppercase();
+        let is_any = |names: &[&str]| names.iter().any(|name| format.starts_with(name));
+        // DATETIME before DATE, which it starts with.
+        if is_any(DATETIME_FORMATS) {
+            Some(Self::DateTime)
+        } else if is_any(DATE_FORMATS) {
+            Some(Self::Date)
+        } else if is_any(TIME_FORMATS) {
+            Some(Self::Time)
+        } else {
+            None
+        }
+    }
+}
+
+/// SAS date (days since 1960-01-01) → days since 1970-01-01.
+pub(crate) fn sas_date_to_days(days: f64) -> i32 {
+    days.round() as i32 - SAS_EPOCH_OFFSET_DAYS
+}
+
+/// SAS datetime (seconds since 1960-01-01) → microseconds since 1970-01-01.
+pub(crate) fn sas_datetime_to_micros(seconds: f64) -> i64 {
+    let unix_seconds = seconds - (SAS_EPOCH_OFFSET_DAYS as f64 * SECONDS_PER_DAY as f64);
+    (unix_seconds * 1_000_000.0) as i64
+}
+
+/// SAS time (seconds since midnight) → nanoseconds.
+pub(crate) fn sas_time_to_nanos(seconds: f64) -> i64 {
+    (seconds * 1_000_000_000.0) as i64
+}
+
+/// The columns `opts` asks for, each followed by its column of missing codes
+/// if it has one.
+pub(crate) fn columns(
+    metadata: &Metadata,
+    endian: Endian,
+    opts: &ScanOptions,
+) -> ReadResult<Vec<OutputColumn>> {
+    let names: Vec<&str> = metadata.columns.iter().map(|c| c.name.as_str()).collect();
+    let selected = select_columns(&names, opts)?;
+    let codes = missing_code_columns(&names, &selected, opts, |i| {
+        metadata.columns[i].col_type == ColumnType::Numeric
+    })?;
+    let catalog = opts
+        .sas_catalog
+        .as_deref()
+        .filter(|_| opts.value_labels_as_strings);
+
+    let mut columns = Vec::with_capacity(selected.len());
+    for (&i, codes_name) in selected.iter().zip(codes) {
+        let column = &metadata.columns[i];
+        let labels = catalog.and_then(|catalog| catalog_format(catalog, &column.format));
+        columns.push(match column.col_type {
+            ColumnType::Numeric => number_column(column, endian, labels),
+            ColumnType::Character => {
+                let tally = {
+                    let diagnostics = metadata.diagnostics.clone();
+                    let name = column.name.clone();
+                    let encoding = get_encoding(metadata.encoding_byte);
+                    move || InvalidTextTally::new(diagnostics.as_ref(), i, &name, encoding)
+                };
+                text_column(
+                    column,
+                    metadata.encoding_byte,
+                    opts.missing_string_as_null,
+                    labels,
+                    tally,
+                )
+            }
+        });
+        if let Some(codes_name) = codes_name {
+            columns.push(OutputColumn::text(codes_name, field(column), move || {
+                move |cell, out| match decode_missing_tag(endian, cell) {
+                    Some(offset) => out.append_value(sas_offset_to_label(offset)),
+                    None => out.append_null(),
+                }
+            }));
+        }
+    }
+    Ok(columns)
+}
+
+fn field(column: &Column) -> Range<usize> {
+    column.offset..column.offset + column.length
+}
+
+/// A numeric column. The labels of a catalog apply to plain numbers, not e.g.
+/// to dates; values without one are written out as text.
+fn number_column(
+    column: &Column,
+    endian: Endian,
+    labels: Option<&[(CatalogKey, String)]>,
+) -> OutputColumn {
+    let name = column.name.as_str();
+    let field = field(column);
+    let read = move |cell: &[u8]| decode_number(endian, cell);
+    match (TimeKind::of_format(&column.format), labels) {
+        (Some(TimeKind::Date), _) => {
+            OutputColumn::values::<Date32Type>(name, field, move |b| read(b).map(sas_date_to_days))
+        }
+        (Some(TimeKind::DateTime), _) => {
+            OutputColumn::values::<TimestampMicrosecondType>(name, field, move |b| {
+                read(b).map(sas_datetime_to_micros)
+            })
+        }
+        (Some(TimeKind::Time), _) => {
+            OutputColumn::values::<Time64NanosecondType>(name, field, move |b| {
+                read(b).map(sas_time_to_nanos)
+            })
+        }
+        (None, None) => OutputColumn::values::<Float64Type>(name, field, read),
+        (None, Some(labels)) => {
+            // Labels of missing values never apply: those values are null.
+            let labels = labels.iter().filter_map(|(key, label)| match key {
+                CatalogKey::Numeric(v) => Some((*v, label.clone())),
+                _ => None,
+            });
+            let labels: Arc<NumberLabels> = Arc::new(labels.collect());
+            OutputColumn::text(name, field, move || {
+                let labels = Arc::clone(&labels);
+                let mut buf = String::new();
+                move |cell, out| match read(cell) {
+                    Some(value) => labels.append(value, &mut buf, out),
+                    None => out.append_null(),
+                }
+            })
+        }
+    }
+}
+
+fn text_column(
+    column: &Column,
+    encoding_byte: u8,
+    null_if_empty: bool,
+    labels: Option<&[(CatalogKey, String)]>,
+    tally: impl Fn() -> InvalidTextTally + Send + Sync + 'static,
+) -> OutputColumn {
+    let labels: Option<Arc<HashMap<String, String>>> = labels.map(|labels| {
+        let labels = labels.iter().filter_map(|(key, label)| match key {
+            CatalogKey::Text(value) => Some((value.clone(), label.clone())),
+            _ => None,
+        });
+        Arc::new(labels.collect())
+    });
+    OutputColumn::text(column.name.as_str(), field(column), move || {
+        let mut text = SasText {
+            latin1: (encoding_byte == LATIN1).then(String::new),
+            decoder: TextDecoder::new(get_encoding(encoding_byte), tally()),
+        };
+        let labels = labels.clone();
+        move |cell, out| match text.decode(trim_padded_c_string(cell)) {
+            "" if null_if_empty => out.append_null(),
+            value => {
+                let label = labels.as_ref().and_then(|labels| labels.get(value));
+                out.append_value(label.map_or(value, String::as_str));
+            }
+        }
+    })
+}
+
+/// SAS's code for ISO-8859-1.
+const LATIN1: u8 = 29;
+
+/// Decodes the text of a column. ISO-8859-1 is decoded here, as `encoding_rs`
+/// takes it for Windows-1252.
+struct SasText {
+    /// The text last decoded, in an ISO-8859-1 file.
+    latin1: Option<String>,
+    decoder: TextDecoder,
+}
+
+impl SasText {
+    fn decode<'a>(&'a mut self, bytes: &'a [u8]) -> &'a str {
+        match &mut self.latin1 {
+            Some(text) if !bytes.is_ascii() => {
+                text.clear();
+                // Each byte is the code point U+0000..U+00FF.
+                text.extend(bytes.iter().map(|&b| char::from(b)));
+                text
+            }
+            _ => self.decoder.decode(bytes),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{sas_date_to_days, TimeKind};
+    use crate::sas::constants::SAS_EPOCH_OFFSET_DAYS;
+
+    #[test]
+    fn dates_far_in_the_future_are_not_taken_for_seconds() {
+        assert_eq!(sas_date_to_days(156_936.0), 156_936 - SAS_EPOCH_OFFSET_DAYS);
+        assert_eq!(sas_date_to_days(200_000.0), 200_000 - SAS_EPOCH_OFFSET_DAYS);
+    }
+
+    #[test]
+    fn dates_are_rounded_to_the_nearest_day() {
+        assert_eq!(sas_date_to_days(100.6), 101 - SAS_EPOCH_OFFSET_DAYS);
+        assert_eq!(sas_date_to_days(-100.6), -101 - SAS_EPOCH_OFFSET_DAYS);
+    }
+
+    #[test]
+    fn formats_say_what_numbers_stand_for() {
+        assert_eq!(TimeKind::of_format("DATETIME20."), Some(TimeKind::DateTime));
+        assert_eq!(TimeKind::of_format("date9."), Some(TimeKind::Date));
+        assert_eq!(TimeKind::of_format("TIME8."), Some(TimeKind::Time));
+        assert_eq!(TimeKind::of_format("BEST12."), None);
+        assert_eq!(TimeKind::of_format(""), None);
+    }
+}

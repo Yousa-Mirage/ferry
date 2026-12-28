@@ -449,3 +449,36 @@ Changes:
     however a read is split into batches and threads); R tests and snapshots
     in `test-warnings.R`. No fixture warns except
     `stata1_encoding_118.dta`, a Stata 118 file holding Latin-1 text.
+
+33. Off polars: the crate outputs `arrow-array` `RecordBatch`es and depends on
+    `arrow-array`/`arrow-schema` instead of `polars`/`polars-arrow` (and no
+    longer on `serde_json`/`libc`). Earlier entries name files and types that
+    are gone; this is what replaced them:
+    - The API is `readstat_batches()` (a `Batches` iterator with its schema)
+      and `readstat_metadata()` (plain structs, `VariableMetadata`), with
+      `ReadError` for errors. Upstream's `*Reader` builders and `DataFrame`
+      results, and the options we don't use (informative-null modes other than
+      a separate column, unordered reads, schema overrides, compression of
+      Stata types), are removed.
+    - Each format builds a list of `OutputColumn`s once (`output.rs`), and
+      both the schema and the decoders come from it. Deleted:
+      `*/polars_output.rs`, `stata/compress.rs`, `sas/profile.rs`,
+      `readstat_stream.rs`, `metadata_df.rs`. New: `output.rs`,
+      `stata/dates.rs`, `sas/columns.rs`, `sas/batches.rs`.
+    - Threads come from the crate's own rayon pool (`parallel.rs`), so
+      `RAYON_NUM_THREADS`, not `POLARS_MAX_THREADS`, limits them.
+    - Behaviour changes, none of which any fixture shows:
+      - An uncompressed `.sav` cut off inside its data is an error, like
+        haven; it was read without the missing rows.
+      - xpt: a row after blank rows is no longer lost when the blank rows fill
+        up the batch before it. The row count is known before decoding (trailing
+        blank rows are padding, as before).
+      - Stata files without their `<data>` tags where the header says are an
+        error.
+      - Negative block sizes in a zsav file are an error.
+      - Unknown column names are an error for files without rows too.
+      - A value of -0 gets the label of 0.
+      - `.por` columns and rows that aren't selected aren't decoded, so a bad
+        value in one is no longer an error.
+      - The name of a column of missing codes may clash with a column that
+        isn't selected.

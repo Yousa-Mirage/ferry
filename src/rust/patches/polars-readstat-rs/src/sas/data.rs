@@ -4,9 +4,6 @@ use crate::page::{PageHeader, PageReader, PageSubheader};
 use crate::types::{Compression, Endian, Format, Metadata, PageType};
 use std::io::{Read, Seek};
 
-/// Represents a row of raw bytes from the SAS file
-pub type RowBytes = Vec<u8>;
-
 /// Iterator-like reader for SAS data rows
 pub struct DataReader<R: Read + Seek> {
     page_reader: PageReader<R>,
@@ -111,8 +108,6 @@ impl<R: Read + Seek> DataReader<R> {
     pub fn new(
         page_reader: PageReader<R>,
         metadata: Metadata,
-        _endian: Endian,
-        _format: Format,
         initial_data_subheaders: Vec<DataSubheader>,
     ) -> Result<Self> {
         let decompressor = Decompressor::new(metadata.compression);
@@ -164,13 +159,6 @@ impl<R: Read + Seek> DataReader<R> {
         self.max_physical_pages = Some(n);
     }
 
-    /// Set the current row counter (for direct-seek parallel reads).
-    /// Call this after constructing a DataReader that was seeked to a specific page,
-    /// so that the row counter correctly reflects the logical position.
-    pub fn set_current_row(&mut self, row: usize) {
-        self.current_row = row;
-    }
-
     /// Drop the page loaded during construction, so reading resumes at the next page
     /// (subject to the page budgets).
     pub fn discard_current_page(&mut self) {
@@ -182,11 +170,6 @@ impl<R: Read + Seek> DataReader<R> {
     /// data_reader_at_page_range.
     pub fn physical_pages_consumed(&self) -> usize {
         self.physical_pages_consumed
-    }
-
-    /// Read the next row (allocating). Used by streaming paths that need owned data.
-    pub fn read_row(&mut self) -> Result<Option<RowBytes>> {
-        Ok(self.read_row_borrowed()?.map(|row| row.to_vec()))
     }
 
     /// Ensure we're positioned on a valid row, advancing pages if needed.
@@ -271,34 +254,6 @@ impl<R: Read + Seek> DataReader<R> {
             self.decompress_buf[..length].copy_from_slice(raw_bytes);
         }
         Ok(())
-    }
-
-    /// Read the next row without allocating. Returns a reference to either the
-    /// page buffer (uncompressed) or the internal decompress buffer (compressed).
-    /// The returned slice is valid until the next call to any read method.
-    pub fn read_row_borrowed(&mut self) -> Result<Option<&[u8]>> {
-        let loc = match self.ensure_row_ready()? {
-            Some(v) => v,
-            None => return Ok(None),
-        };
-
-        if self.metadata.compression != Compression::None {
-            self.load_subheader_row(loc)?;
-            self.advance_row();
-            return Ok(Some(&self.decompress_buf));
-        }
-        let RowLocation::Here { offset, length, .. } = loc else {
-            return Err(Error::ParseError(
-                "moved row in an uncompressed file".into(),
-            ));
-        };
-        if offset + length > self.page_reader.page_buffer().len() {
-            return Err(Error::BufferOutOfBounds { offset, length });
-        }
-        self.advance_row();
-        Ok(Some(
-            &self.page_reader.page_buffer()[offset..offset + length],
-        ))
     }
 
     /// Read up to `n` rows into `buf` as flat bytes (`row_length` bytes per row, consecutive).
@@ -949,9 +904,12 @@ pub(crate) fn is_known_metadata_signature(sig: &[u8]) -> bool {
 
 #[cfg(test)]
 mod corrupt_length_tests {
-    use crate::reader::Sas7bdatReader;
+    use crate::output::test_utils;
+    use crate::sas::batches::batches;
+    use crate::sas::reader::Sas7bdatReader;
     use crate::types::{Compression, Endian, Format};
-    use polars::prelude::DataFrame;
+    use crate::ScanOptions;
+    use arrow_array::ArrayRef;
     use std::path::{Path, PathBuf};
 
     /// A compressed-row pointer (compression 4, type 1): where its offset and length fields
@@ -1032,22 +990,41 @@ mod corrupt_length_tests {
         out
     }
 
-    /// Reads the file sequentially and in ordered parallel chunks of a few rows, so that
-    /// the parallel read splits the file.
-    fn read_all_modes(bytes: &[u8]) -> Vec<(&'static str, crate::error::Result<DataFrame>)> {
+    /// The rows of a file, each a list of one-value arrays.
+    type Rows = Vec<Vec<ArrayRef>>;
+
+    /// How a file is read: all at once, or in parallel in batches of a few
+    /// rows, so that the read splits the file.
+    fn sequential() -> ScanOptions {
+        ScanOptions {
+            threads: Some(1),
+            ..ScanOptions::default()
+        }
+    }
+
+    fn parallel() -> ScanOptions {
+        ScanOptions {
+            threads: Some(4),
+            chunk_size: Some(3),
+            ..ScanOptions::default()
+        }
+    }
+
+    /// Reads the file sequentially and in parallel.
+    fn read_all_modes(bytes: &[u8]) -> Vec<(&'static str, crate::ReadResult<Rows>)> {
         let reader = Sas7bdatReader::open_bytes(bytes.to_vec()).unwrap();
-        vec![
-            ("sequential", reader.read().sequential().finish()),
-            (
-                "ordered parallel",
-                reader
-                    .read()
-                    .with_n_threads(4)
-                    .with_chunk_size(3)
-                    .preserve_order(true)
-                    .finish(),
-            ),
-        ]
+        [("sequential", sequential()), ("parallel", parallel())]
+            .into_iter()
+            .map(|(mode, opts)| (mode, read(&reader, &opts)))
+            .collect()
+    }
+
+    fn read(reader: &Sas7bdatReader, opts: &ScanOptions) -> crate::ReadResult<Rows> {
+        let mut rows = Vec::new();
+        for batch in batches(reader, opts)? {
+            rows.extend(test_utils::batch_rows(&batch?));
+        }
+        Ok(rows)
     }
 
     /// The compressed fixtures, one per compression: the R package's (gitignored), as
@@ -1078,7 +1055,7 @@ mod corrupt_length_tests {
         };
         for (path, compression) in files {
             let (mut bytes, reader, ints) = open(&path, compression);
-            let expected = reader.read().sequential().finish().unwrap();
+            let expected = read(&reader, &sequential()).unwrap();
 
             // A row in the middle of the file records a length far past the row.
             let pointers = row_pointers(&bytes, &reader, &ints);
@@ -1086,9 +1063,9 @@ mod corrupt_length_tests {
             let row = &pointers[pointers.len() / 2];
             ints.write(&mut bytes, row.length_at, row.length + 0x3000);
 
-            for (mode, df) in read_all_modes(&bytes) {
-                let df = df.unwrap_or_else(|e| panic!("{path:?} {mode}: {e}"));
-                assert!(df.equals_missing(&expected), "{path:?} {mode}");
+            for (mode, rows) in read_all_modes(&bytes) {
+                let rows = rows.unwrap_or_else(|e| panic!("{path:?} {mode}: {e}"));
+                assert_eq!(rows, expected, "{path:?} {mode}");
             }
         }
     }
@@ -1107,19 +1084,11 @@ mod corrupt_length_tests {
             let row = &pointers[index];
             ints.write(&mut bytes, row.length_at, row.length + 0x3000);
 
-            for parallel in [false, true] {
+            for (mode, opts) in [("sequential", sequential()), ("parallel", parallel())] {
                 let mut reader = Sas7bdatReader::open_bytes(bytes.clone()).unwrap();
                 let diagnostics = std::sync::Arc::new(crate::Diagnostics::new());
                 reader.set_diagnostics(diagnostics.clone());
-                let read = reader.read();
-                let read = if parallel {
-                    read.with_n_threads(4)
-                        .with_chunk_size(3)
-                        .preserve_order(true)
-                } else {
-                    read.sequential()
-                };
-                read.finish().unwrap();
+                read(&reader, &opts).unwrap();
                 assert_eq!(
                     diagnostics.take(),
                     vec![crate::WarningReport {
@@ -1127,7 +1096,7 @@ mod corrupt_length_tests {
                         count: 1,
                         locations: vec![index + 1],
                     }],
-                    "{path:?} parallel {parallel}"
+                    "{path:?} {mode}"
                 );
             }
         }
@@ -1142,7 +1111,7 @@ mod corrupt_length_tests {
             let (_, mut reader, _) = open(&path, compression);
             let diagnostics = std::sync::Arc::new(crate::Diagnostics::new());
             reader.set_diagnostics(diagnostics.clone());
-            reader.read().sequential().finish().unwrap();
+            read(&reader, &sequential()).unwrap();
             assert_eq!(diagnostics.take(), Vec::new(), "{path:?}");
         }
     }
@@ -1166,8 +1135,8 @@ mod corrupt_length_tests {
             ints.write(&mut bytes, row.offset_at, page_length - 1);
             ints.write(&mut bytes, row.length_at, row.length + 0x3000);
 
-            for (mode, df) in read_all_modes(&bytes) {
-                let err = df.expect_err(&format!("{path:?} {mode}")).to_string();
+            for (mode, rows) in read_all_modes(&bytes) {
+                let err = rows.expect_err(&format!("{path:?} {mode}")).to_string();
                 assert!(
                     err.contains(&format!(
                         "compressed row length {} exceeds the row length {row_length}, \

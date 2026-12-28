@@ -44,9 +44,6 @@ pub enum Error {
     #[error("IO error: {0}")]
     Io(#[from] std::io::Error),
 
-    #[error("Polars error: {0}")]
-    Polars(#[from] polars::error::PolarsError),
-
     #[error("UTF-8 conversion error: {0}")]
     Utf8(#[from] std::str::Utf8Error),
 

@@ -6,6 +6,7 @@ use crate::error::{Error, Result};
 use crate::page::{PageHeader, PageReader, PageSubheader};
 use crate::source::{LocalFileSource, ReadSource};
 use crate::types::{Column, ColumnType, Compression, Endian, Format, Header, Metadata};
+use crate::variables::VariableMetadata;
 use std::io::{BufReader, Read, Seek, SeekFrom};
 use std::path::Path;
 
@@ -987,24 +988,18 @@ impl MetadataBuilder {
             columns[idx].label = label;
         }
 
-        let mut acc = crate::metadata_df::MetadataAccumulator::with_capacity(column_count);
+        let mut table: Vec<VariableMetadata> = Vec::with_capacity(column_count);
         let mut built_columns: Vec<Column> = Vec::with_capacity(column_count);
-        for (i, cb) in columns.into_iter().enumerate() {
-            let label = if cb.label.is_empty() {
-                None
-            } else {
-                Some(cb.label.clone())
-            };
-            // Like ReadStat (and so haven): e.g. BEST12., COMMA10.2, DATE.,
-            // or 12. for SAS's nameless w.d format.
-            let format = sas_format(&cb.format, cb.format_width, cb.format_decimals);
-            acc.push(cb.name.clone(), label, format, None, None, None);
-            let str_width = if cb.col_type == crate::sas::types::ColumnType::Character {
-                Some(cb.length as i32)
-            } else {
-                None
-            };
-            acc.set_string_width_bytes(i, str_width);
+        for cb in columns {
+            table.push(VariableMetadata {
+                name: cb.name.clone(),
+                label: Some(cb.label).filter(|label| !label.is_empty()),
+                // Like ReadStat (and so haven): e.g. BEST12., COMMA10.2, DATE.,
+                // or 12. for SAS's nameless w.d format.
+                format: sas_format(&cb.format, cb.format_width, cb.format_decimals),
+                is_string: cb.col_type == ColumnType::Character,
+                ..VariableMetadata::default()
+            });
             built_columns.push(Column {
                 name: cb.name,
                 format: cb.format,
@@ -1015,9 +1010,6 @@ impl MetadataBuilder {
         }
         let columns = built_columns;
 
-        let metadata_df = acc
-            .into_dataframe()
-            .map_err(|e| Error::ParseError(e.to_string()))?;
         let file_label = match self.file_label_ref {
             Some(r) => self.extract_text_from_text_block(None, r.idx, r.offset, r.length, false)?,
             None => String::new(),
@@ -1036,7 +1028,7 @@ impl MetadataBuilder {
             mix_page_row_count,
             column_count,
             columns,
-            metadata_df,
+            table,
             creator: self.creator,
             creator_proc: self.creator_proc,
             file_label,

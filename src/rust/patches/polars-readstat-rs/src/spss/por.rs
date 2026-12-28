@@ -1,10 +1,22 @@
-use crate::source::{LocalFileSource, ReadSource};
+use crate::output::{select_columns, Batches, NumberLabels, ReadResult};
+use crate::source::ReadSource;
 use crate::spss::base30;
 use crate::spss::error::{Error, Result};
 use crate::spss::types::FormatClass;
-use polars::prelude::*;
+use crate::spss::{
+    spss_date_to_days, spss_datetime_to_millis, spss_duration_to_micros, spss_time_to_nanos,
+};
+use crate::variables::VariableMetadata;
+use crate::ScanOptions;
+use arrow_array::builder::{
+    Date32Builder, DurationMicrosecondBuilder, Float64Builder, StringViewBuilder,
+    Time64NanosecondBuilder, TimestampMillisecondBuilder,
+};
+use arrow_array::{ArrayRef, RecordBatch};
+use arrow_schema::{Field, Schema};
+use std::collections::HashMap;
 use std::io::{BufReader, Read};
-use std::path::Path;
+use std::sync::Arc;
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -130,9 +142,6 @@ pub struct PorVariable {
     pub print_format_type: u32,
     pub print_format_width: u32,
     pub print_format_decimals: u32,
-    pub write_format_type: u32,
-    pub write_format_width: u32,
-    pub write_format_decimals: u32,
     pub label: Option<String>,
     pub format_class: Option<FormatClass>,
     /// User-defined missing values; read as null.
@@ -172,27 +181,12 @@ pub enum PorLabelKey {
     Str(String),
 }
 
-/// How to decode the data records.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct PorReadOptions {
-    /// Return labelled columns as `String` holding the labels (unlabelled
-    /// values written out as text).
-    pub value_labels_as_strings: bool,
-    /// Read empty strings as null.
-    pub missing_string_as_null: bool,
-    /// Keep user-defined missing values as values instead of nulls.
-    pub keep_user_missing: bool,
-    /// Stop after this many rows.
-    pub max_rows: Option<usize>,
-}
-
 #[derive(Debug, Clone)]
 pub struct PorMetadata {
     pub file_label: String,
     pub variables: Vec<PorVariable>,
-    pub metadata_df: polars::prelude::DataFrame,
-    pub precision: u32,
-    pub row_count: Option<u64>,
+    /// What the file says about each of `variables`.
+    pub table: Vec<VariableMetadata>,
 }
 
 // ─── Line-aware byte stream ───────────────────────────────────────────────────
@@ -398,21 +392,48 @@ fn format_class_from_por_type(code: u32) -> Option<FormatClass> {
 
 // ─── Reader: parse metadata + data ───────────────────────────────────────────
 
-pub fn read_por<P: AsRef<Path>>(path: P, opts: PorReadOptions) -> Result<(PorMetadata, DataFrame)> {
-    read_por_from_source(&LocalFileSource::new(path), opts)
+/// The rows `opts` asks for. A portable file can only be read from its start,
+/// value by value, so they are read at once, as one batch: none if there are
+/// no rows.
+pub(crate) fn batches(source: &dyn ReadSource, opts: &ScanOptions) -> ReadResult<Batches> {
+    let mut stream = PorStream::new(BufReader::with_capacity(1 << 20, source.open_reader()?));
+    let variables = read_por_header(&mut stream)?.variables;
+    let names: Vec<&str> = variables.iter().map(|v| v.name.as_str()).collect();
+    let selected = select_columns(&names, opts)?;
+
+    // A column for each variable, if it was asked for.
+    let mut columns: Vec<Option<ColumnReader>> = variables.iter().map(|_| None).collect();
+    for &i in &selected {
+        columns[i] = Some(ColumnReader::new(&variables[i], opts));
+    }
+    let rows = read_por_data(&mut stream, &variables, &mut columns, opts)?;
+
+    let arrays: Vec<Option<ArrayRef>> = columns
+        .into_iter()
+        .map(|column| column.map(ColumnReader::finish))
+        .collect();
+    let (fields, arrays): (Vec<Field>, Vec<ArrayRef>) = selected
+        .iter()
+        .filter_map(|&i| {
+            let array = arrays[i].clone()?;
+            Some((Field::new(names[i], array.data_type().clone(), true), array))
+        })
+        .unzip();
+    let schema = Arc::new(Schema::new(fields));
+    let batch = if rows > 0 {
+        Some(RecordBatch::try_new(Arc::clone(&schema), arrays)?)
+    } else {
+        None
+    };
+    Ok(Batches::new(schema, batch.into_iter().map(Ok)))
 }
 
-/// Same as [`read_por`] but backed by any [`ReadSource`].
-pub fn read_por_from_source(
-    source: &dyn ReadSource,
-    opts: PorReadOptions,
-) -> Result<(PorMetadata, DataFrame)> {
-    let file = source.open_reader()?;
-    let reader = BufReader::with_capacity(1 << 20, file);
-    let mut stream = PorStream::new(reader);
-    let meta = read_por_header(&mut stream)?;
-    let df = read_por_data(&mut stream, &meta.variables, opts)?;
-    Ok((meta, df))
+/// What a file says about its data, without reading it.
+pub fn read_por_metadata(source: &dyn ReadSource) -> Result<PorMetadata> {
+    read_por_header(&mut PorStream::new(BufReader::with_capacity(
+        1 << 16,
+        source.open_reader()?,
+    )))
 }
 
 /// Parse everything before the data: vanity, character table, signature and
@@ -448,7 +469,6 @@ fn read_por_header<R: Read>(stream: &mut PorStream<R>) -> Result<PorMetadata> {
 
     // 5. Tag dispatch loop (metadata records).
     let mut variables: Vec<PorVariable> = Vec::new();
-    let mut precision = 20u32;
 
     loop {
         let tag = stream.read_char()?;
@@ -462,7 +482,8 @@ fn read_por_header<R: Read>(stream: &mut PorStream<R>) -> Result<PorMetadata> {
                 let _ = stream.read_integer()?;
             }
             b'5' => {
-                precision = stream.read_integer()? as u32;
+                // precision, in base-30 digits
+                let _ = stream.read_integer()?;
             }
             b'6' => {
                 // case weight variable name
@@ -475,9 +496,9 @@ fn read_por_header<R: Read>(stream: &mut PorStream<R>) -> Result<PorMetadata> {
                 let pft = stream.read_integer()? as u32;
                 let pfw = stream.read_integer()? as u32;
                 let pfd = stream.read_integer()? as u32;
-                let wft = stream.read_integer()? as u32;
-                let wfw = stream.read_integer()? as u32;
-                let wfd = stream.read_integer()? as u32;
+                for _write_format in 0..3 {
+                    let _ = stream.read_integer()?;
+                }
                 let format_class = if width == 0 {
                     format_class_from_por_type(pft)
                 } else {
@@ -489,9 +510,6 @@ fn read_por_header<R: Read>(stream: &mut PorStream<R>) -> Result<PorMetadata> {
                     print_format_type: pft,
                     print_format_width: pfw,
                     print_format_decimals: pfd,
-                    write_format_type: wft,
-                    write_format_width: wfw,
-                    write_format_decimals: wfd,
                     label: None,
                     format_class,
                     missing: PorMissing::default(),
@@ -584,13 +602,10 @@ fn read_por_header<R: Read>(stream: &mut PorStream<R>) -> Result<PorMetadata> {
         }
     }
 
-    let metadata_df = build_por_metadata_df(&variables)?;
     Ok(PorMetadata {
         file_label,
+        table: variables.iter().map(describe).collect(),
         variables,
-        metadata_df,
-        precision,
-        row_count: None,
     })
 }
 
@@ -601,332 +616,184 @@ fn last_variable(variables: &mut [PorVariable], tag: u8) -> Result<&mut PorVaria
     })
 }
 
-/// Whether `var` is read as a `String` column.
-fn is_string_column(var: &PorVariable, opts: PorReadOptions) -> bool {
-    var.is_string() || (opts.value_labels_as_strings && !var.value_labels.is_empty())
+/// The values of a column read so far.
+enum Values {
+    Float(Float64Builder),
+    Date(Date32Builder),
+    DateTime(TimestampMillisecondBuilder),
+    Time(Time64NanosecondBuilder),
+    Duration(DurationMicrosecondBuilder),
+    Text(StringViewBuilder),
 }
 
-enum ColBuilder {
-    Float(PrimitiveChunkedBuilder<Float64Type>),
-    DateI32(PrimitiveChunkedBuilder<Int32Type>),
-    DatetimeI64(PrimitiveChunkedBuilder<Int64Type>),
-    TimeI64(PrimitiveChunkedBuilder<Int64Type>),
-    DurationI64(PrimitiveChunkedBuilder<Int64Type>),
-    Str(StringChunkedBuilder),
+/// Reads the values of one variable into a column.
+struct ColumnReader<'a> {
+    values: Values,
+    /// The variable's user-defined missing values, if they read as null.
+    missing: Option<&'a PorMissing>,
+    null_if_empty: bool,
+    number_labels: NumberLabels,
+    text_labels: HashMap<&'a str, &'a str>,
+    /// Reused to write numbers out as text.
+    buf: String,
 }
 
-/// One column's builder plus what it needs to decode values.
-struct ColDecoder<'a> {
-    var: &'a PorVariable,
-    builder: ColBuilder,
-    /// Labels by value, when labels are returned instead of codes.
-    num_labels: Option<std::collections::HashMap<u64, &'a str>>,
-    str_labels: Option<std::collections::HashMap<&'a str, &'a str>>,
-}
-
-impl<'a> ColDecoder<'a> {
-    fn new(var: &'a PorVariable, opts: PorReadOptions, cap: usize) -> Self {
-        let name = var.name.as_str().into();
-        let labelled = opts.value_labels_as_strings && !var.value_labels.is_empty();
-        let builder = if is_string_column(var, opts) {
-            ColBuilder::Str(StringChunkedBuilder::new(name, cap))
+impl<'a> ColumnReader<'a> {
+    fn new(var: &'a PorVariable, opts: &ScanOptions) -> Self {
+        let labels: &[_] = if opts.value_labels_as_strings {
+            &var.value_labels
+        } else {
+            &[]
+        };
+        let values = if var.is_string() || !labels.is_empty() {
+            Values::Text(StringViewBuilder::new())
         } else {
             match var.format_class {
-                Some(FormatClass::Date) => {
-                    ColBuilder::DateI32(PrimitiveChunkedBuilder::new(name, cap))
-                }
-                Some(FormatClass::DateTime) => {
-                    ColBuilder::DatetimeI64(PrimitiveChunkedBuilder::new(name, cap))
-                }
-                Some(FormatClass::Time) => {
-                    ColBuilder::TimeI64(PrimitiveChunkedBuilder::new(name, cap))
-                }
-                Some(FormatClass::Duration) => {
-                    ColBuilder::DurationI64(PrimitiveChunkedBuilder::new(name, cap))
-                }
-                None => ColBuilder::Float(PrimitiveChunkedBuilder::new(name, cap)),
+                Some(FormatClass::Date) => Values::Date(Date32Builder::new()),
+                Some(FormatClass::DateTime) => Values::DateTime(TimestampMillisecondBuilder::new()),
+                Some(FormatClass::Time) => Values::Time(Time64NanosecondBuilder::new()),
+                Some(FormatClass::Duration) => Values::Duration(DurationMicrosecondBuilder::new()),
+                None => Values::Float(Float64Builder::new()),
             }
         };
-        let num_labels = (labelled && !var.is_string()).then(|| {
-            var.value_labels
+        Self {
+            values,
+            missing: (!opts.keep_user_missing).then_some(&var.missing),
+            null_if_empty: opts.missing_string_as_null,
+            number_labels: labels
                 .iter()
                 .filter_map(|(key, label)| match key {
-                    PorLabelKey::Double(v) => Some((v.to_bits(), label.as_str())),
+                    PorLabelKey::Double(v) => Some((*v, label.clone())),
                     PorLabelKey::Str(_) => None,
                 })
-                .collect()
-        });
-        let str_labels = (labelled && var.is_string()).then(|| {
-            var.value_labels
+                .collect(),
+            text_labels: labels
                 .iter()
                 .filter_map(|(key, label)| match key {
                     PorLabelKey::Str(s) => Some((s.as_str(), label.as_str())),
                     PorLabelKey::Double(_) => None,
                 })
-                .collect()
-        });
-        Self {
-            var,
-            builder,
-            num_labels,
-            str_labels,
+                .collect(),
+            buf: String::new(),
         }
     }
 
-    fn push_str(&mut self, s: &str, opts: PorReadOptions) {
-        let ColBuilder::Str(b) = &mut self.builder else {
+    fn push_text(&mut self, text: &str) {
+        let Values::Text(out) = &mut self.values else {
             return;
         };
-        if (opts.missing_string_as_null && s.is_empty())
-            || (!opts.keep_user_missing && self.var.missing.is_missing_str(s))
-        {
-            b.append_null();
-        } else if let Some(label) = self.str_labels.as_ref().and_then(|m| m.get(s)) {
-            b.append_value(label);
+        let missing = self.missing.is_some_and(|m| m.is_missing_str(text));
+        if missing || (self.null_if_empty && text.is_empty()) {
+            out.append_null();
         } else {
-            b.append_value(s);
+            out.append_value(self.text_labels.get(text).copied().unwrap_or(text));
         }
     }
 
-    fn push_num(&mut self, v: f64, opts: PorReadOptions) -> Result<()> {
+    fn push_number(&mut self, number: f64) -> Result<()> {
         // NaN is the system-missing value.
-        if v.is_nan() || (!opts.keep_user_missing && self.var.missing.is_missing_num(v)) {
-            match &mut self.builder {
-                ColBuilder::Float(b) => b.append_null(),
-                ColBuilder::DateI32(b) => b.append_null(),
-                ColBuilder::DatetimeI64(b) => b.append_null(),
-                ColBuilder::TimeI64(b) => b.append_null(),
-                ColBuilder::DurationI64(b) => b.append_null(),
-                ColBuilder::Str(b) => b.append_null(),
+        let missing = number.is_nan() || self.missing.is_some_and(|m| m.is_missing_num(number));
+        let value = (!missing).then_some(number);
+        match &mut self.values {
+            Values::Float(out) => out.append_option(value),
+            Values::Date(out) => out.append_option(value.map(spss_date_to_days)),
+            Values::DateTime(out) => out.append_option(value.map(spss_datetime_to_millis)),
+            Values::Time(out) => out.append_option(value.map(spss_time_to_nanos)),
+            Values::Duration(out) => {
+                out.append_option(value.map(spss_duration_to_micros).transpose()?)
             }
-            return Ok(());
-        }
-        match &mut self.builder {
-            ColBuilder::Float(b) => b.append_value(v),
-            ColBuilder::DateI32(b) => b.append_value(crate::spss::spss_date_to_days(v)),
-            ColBuilder::DatetimeI64(b) => b.append_value(crate::spss::spss_datetime_to_millis(v)),
-            ColBuilder::TimeI64(b) => b.append_value(crate::spss::spss_time_to_nanos(v)),
-            ColBuilder::DurationI64(b) => b.append_value(crate::spss::spss_duration_to_micros(v)?),
-            // A labelled number: its label, or the number written out.
-            ColBuilder::Str(b) => {
-                match self.num_labels.as_ref().and_then(|m| m.get(&v.to_bits())) {
-                    Some(label) => b.append_value(label),
-                    None => b.append_value(v.to_string()),
-                }
-            }
+            Values::Text(out) => match value {
+                Some(value) => self.number_labels.append(value, &mut self.buf, out),
+                None => out.append_null(),
+            },
         }
         Ok(())
     }
 
-    fn finish(self) -> Series {
-        match self.builder {
-            ColBuilder::Float(b) => b.finish().into_series(),
-            ColBuilder::DateI32(b) => b.finish().into_date().into_series(),
-            ColBuilder::DatetimeI64(b) => b
-                .finish()
-                .into_datetime(TimeUnit::Milliseconds, None)
-                .into_series(),
-            ColBuilder::TimeI64(b) => b.finish().into_time().into_series(),
-            ColBuilder::DurationI64(b) => b
-                .finish()
-                .into_duration(TimeUnit::Microseconds)
-                .into_series(),
-            ColBuilder::Str(b) => b.finish().into_series(),
+    fn finish(self) -> ArrayRef {
+        match self.values {
+            Values::Float(mut out) => Arc::new(out.finish()),
+            Values::Date(mut out) => Arc::new(out.finish()),
+            Values::DateTime(mut out) => Arc::new(out.finish()),
+            Values::Time(mut out) => Arc::new(out.finish()),
+            Values::Duration(mut out) => Arc::new(out.finish()),
+            Values::Text(mut out) => Arc::new(out.finish()),
         }
     }
 }
 
+/// Read the rows `opts` asks for into `columns`, one per variable, and return
+/// how many there are.
 fn read_por_data<R: Read>(
     stream: &mut PorStream<R>,
     variables: &[PorVariable],
-    opts: PorReadOptions,
-) -> Result<DataFrame> {
+    columns: &mut [Option<ColumnReader>],
+    opts: &ScanOptions,
+) -> Result<usize> {
     if variables.is_empty() {
-        return Ok(DataFrame::empty());
+        return Ok(0);
     }
-
-    let cap = opts.max_rows.unwrap_or(4096).min(4096);
-    let mut cols: Vec<ColDecoder> = variables
-        .iter()
-        .map(|v| ColDecoder::new(v, opts, cap))
-        .collect();
-
-    let mut rows = 0usize;
-    'rows: while opts.max_rows.is_none_or(|max| rows < max) {
-        for (i, col) in cols.iter_mut().enumerate() {
-            // 'Z' where a row would start marks the end of the data.
-            let end = if col.var.is_string() {
-                match stream.maybe_read_string_field()? {
-                    Some(s) => {
-                        col.push_str(&s, opts);
-                        false
-                    }
-                    None => true,
+    let end = opts
+        .offset
+        .saturating_add(opts.n_rows.unwrap_or(usize::MAX));
+    let mut row = 0;
+    while row < end {
+        for (i, (var, column)) in variables.iter().zip(columns.iter_mut()).enumerate() {
+            let column = column.as_mut().filter(|_| row >= opts.offset);
+            let found = if var.is_string() {
+                let text = stream.maybe_read_string_field()?;
+                if let (Some(text), Some(column)) = (&text, column) {
+                    column.push_text(text);
                 }
+                text.is_some()
             } else {
-                match stream.maybe_read_double()? {
-                    Some(v) => {
-                        col.push_num(v, opts)?;
-                        false
-                    }
-                    None => true,
+                let number = stream.maybe_read_double()?;
+                if let (Some(number), Some(column)) = (number, column) {
+                    column.push_number(number)?;
                 }
+                number.is_some()
             };
-            if end {
+            if !found {
+                // 'Z' where a row would start marks the end of the data.
                 if i == 0 {
-                    break 'rows;
+                    return Ok(row.saturating_sub(opts.offset));
                 }
                 return Err(Error::ParseError("POR: Z in middle of row".into()));
             }
         }
-        rows += 1;
+        row += 1;
     }
-
-    let columns = cols.into_iter().map(|c| Column::from(c.finish())).collect();
-    DataFrame::new_infer_height(columns).map_err(|e| Error::ParseError(e.to_string()))
+    Ok(row.saturating_sub(opts.offset))
 }
 
-// ─── Schema ───────────────────────────────────────────────────────────────────
-
-/// Build the output `Schema` for an SPSS .por file directly from its
-/// metadata — no data is read, so this is correct even for a zero-row file.
-pub fn schema_from_por_metadata(meta: &PorMetadata, opts: PorReadOptions) -> Schema {
-    let mut schema = Schema::with_capacity(meta.variables.len());
-    for v in &meta.variables {
-        let dtype = if is_string_column(v, opts) {
-            DataType::String
-        } else {
-            match v.format_class {
-                Some(FormatClass::Date) => DataType::Date,
-                Some(FormatClass::DateTime) => DataType::Datetime(TimeUnit::Milliseconds, None),
-                Some(FormatClass::Time) => DataType::Time,
-                Some(FormatClass::Duration) => DataType::Duration(TimeUnit::Microseconds),
-                None => DataType::Float64,
-            }
+/// What the file says about a variable, its missing values and value labels
+/// written as those of a .sav.
+fn describe(var: &PorVariable) -> VariableMetadata {
+    let value_labels = var.value_labels.iter().map(|(key, label)| {
+        let value = match key {
+            PorLabelKey::Double(v) => v.to_string(),
+            PorLabelKey::Str(s) => s.clone(),
         };
-        schema.with_column(v.name.as_str().into(), dtype);
-    }
-    schema
-}
-
-// ─── Metadata helpers ─────────────────────────────────────────────────────────
-
-fn build_por_metadata_df(variables: &[PorVariable]) -> Result<polars::prelude::DataFrame> {
-    let mut acc = crate::metadata_df::MetadataAccumulator::with_capacity(variables.len());
-    for (i, v) in variables.iter().enumerate() {
-        let label = v.label.clone().filter(|s| !s.is_empty());
-        acc.push(
-            v.name.clone(),
-            label,
-            super::format_string(
-                por_format_code(v.print_format_type),
-                v.print_format_width,
-                v.print_format_decimals,
-            ),
-            Some(v.print_format_type as i32),
-            Some(v.print_format_width as i32),
-            Some(v.print_format_decimals as i32),
-        );
-        acc.set_string_width_bytes(
-            i,
-            if v.width > 0 {
-                Some(v.width as i32)
-            } else {
-                None
-            },
-        );
+        (value, label.clone())
+    });
+    VariableMetadata {
+        name: var.name.clone(),
+        label: var.label.clone().filter(|label| !label.is_empty()),
+        format: super::format_string(
+            por_format_code(var.print_format_type),
+            var.print_format_width,
+            var.print_format_decimals,
+        ),
+        is_string: var.is_string(),
+        value_labels: value_labels.collect(),
         // Portable files have no display width; ReadStat uses the print width.
-        acc.set_display_width(i, Some(v.print_format_width as i32));
-
-        // Missing values and value labels as the .sav parser records them.
-        let missing = &v.missing;
-        let discrete: Vec<String> = if v.width > 0 {
-            missing.strings.clone()
+        display_width: Some(var.print_format_width as i32),
+        missing_values: if var.is_string() {
+            var.missing.strings.clone()
         } else {
-            missing.values.iter().map(f64::to_string).collect()
-        };
-        if !discrete.is_empty() {
-            acc.set_missing_discrete(i, Some(discrete));
-        }
-        if let Some(&(lo, hi)) = missing.ranges.first() {
-            acc.set_missing_range(i, Some(lo), Some(hi));
-        }
-        if !v.value_labels.is_empty() {
-            let (codes, labels) = v
-                .value_labels
-                .iter()
-                .map(|(key, label)| {
-                    let code = match key {
-                        PorLabelKey::Double(d) => d.to_string(),
-                        PorLabelKey::Str(s) => s.clone(),
-                    };
-                    (code, label.clone())
-                })
-                .unzip();
-            let group = format!("labels{i}");
-            acc.add_value_label_group(group.clone(), codes, labels);
-            acc.set_value_label_name(i, group);
-        }
+            var.missing.values.iter().map(f64::to_string).collect()
+        },
+        missing_range: var.missing.ranges.first().copied(),
+        ..VariableMetadata::default()
     }
-    acc.into_dataframe()
-        .map_err(|e| Error::ParseError(e.to_string()))
-}
-
-fn df_col_str<'a>(df: &'a polars::prelude::DataFrame, col: &str, row: usize) -> Option<&'a str> {
-    df.column(col).ok()?.str().ok()?.get(row)
-}
-
-// ─── Metadata JSON ────────────────────────────────────────────────────────────
-
-pub fn metadata_json_por<P: AsRef<Path>>(path: P) -> Result<String> {
-    metadata_json_por_from_source(&LocalFileSource::new(path))
-}
-
-/// Same as [`metadata_json_por`] but backed by any [`ReadSource`].
-pub fn metadata_json_por_from_source(source: &dyn ReadSource) -> Result<String> {
-    use serde_json::{json, Map, Value};
-    let file = source.open_reader()?;
-    let reader = BufReader::with_capacity(1 << 16, file);
-    let mut stream = PorStream::new(reader);
-    let meta = read_por_header(&mut stream)?;
-    let df = &meta.metadata_df;
-
-    let variables: Vec<Value> = meta
-        .variables
-        .iter()
-        .enumerate()
-        .map(|(i, v)| {
-            let mut obj = Map::new();
-            obj.insert("name".into(), json!(v.name));
-            obj.insert(
-                "type".into(),
-                json!(if v.is_string() { "Str" } else { "Numeric" }),
-            );
-            obj.insert("width".into(), json!(v.width));
-            obj.insert("format_type".into(), json!(v.print_format_type));
-            obj.insert("format_width".into(), json!(v.print_format_width));
-            obj.insert("format_decimals".into(), json!(v.print_format_decimals));
-            obj.insert("label".into(), json!(df_col_str(df, "label", i)));
-            Value::Object(obj)
-        })
-        .collect();
-
-    Ok(json!({
-        "file_label": meta.file_label,
-        "precision": meta.precision,
-        "variables": variables,
-    })
-    .to_string())
-}
-
-pub fn metadata_por<P: AsRef<Path>>(path: P) -> Result<PorMetadata> {
-    metadata_por_from_source(&LocalFileSource::new(path))
-}
-
-/// Same as [`metadata_por`] but backed by any [`ReadSource`].
-pub fn metadata_por_from_source(source: &dyn ReadSource) -> Result<PorMetadata> {
-    let file = source.open_reader()?;
-    let reader = BufReader::with_capacity(1 << 16, file);
-    let mut stream = PorStream::new(reader);
-    read_por_header(&mut stream)
 }

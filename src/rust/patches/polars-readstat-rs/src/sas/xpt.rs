@@ -1,9 +1,16 @@
 use crate::diagnostics::InvalidTextTally;
-use crate::sas::constants::{DATETIME_FORMATS, DATE_FORMATS, TIME_FORMATS};
-use crate::source::{LocalFileSource, ReadSeek, ReadSource};
-use polars::prelude::*;
+use crate::output::{
+    select_columns, Batches, OutputColumn, ReadError, ReadResult, RowDecoder, TextDecoder,
+};
+use crate::parallel::FixedRows;
+use crate::sas::columns::{sas_datetime_to_micros, sas_time_to_nanos, TimeKind};
+use crate::sas::constants::SAS_EPOCH_OFFSET_DAYS;
+use crate::source::ReadSource;
+use crate::text_utils::trim_trailing_pad;
+use crate::variables::VariableMetadata;
+use crate::ScanOptions;
+use arrow_array::types::{Date32Type, Float64Type, Time64NanosecondType, TimestampMicrosecondType};
 use std::io::{BufReader, Read, Seek, SeekFrom};
-use std::path::Path;
 use std::sync::Arc;
 
 const LINE_LEN: usize = 80;
@@ -38,72 +45,59 @@ pub struct XptMetadata {
     pub table_name: String,
     pub file_label: String,
     pub columns: Vec<XptColumn>,
-    pub metadata_df: polars::prelude::DataFrame,
+    /// What the file says about each of `columns`.
+    pub table: Vec<VariableMetadata>,
     pub row_length: usize,
     pub data_offset: u64,
-    /// Upper-bound row count derived from (file_size - data_offset) / row_length.
-    /// May be off by ≤1 due to trailing space-padding; workers discard blank rows naturally.
-    pub row_count: usize,
 }
 
 // ────────────────────────────────────────────────────────────────
 // Low-level helpers
 // ────────────────────────────────────────────────────────────────
 
-fn trim_bytes(bytes: &[u8]) -> &[u8] {
-    let mut end = bytes.len();
-    while end > 0 && (bytes[end - 1] == b' ' || bytes[end - 1] == 0) {
-        end -= 1;
-    }
-    &bytes[..end]
-}
-
 fn bytes_to_string(bytes: &[u8]) -> String {
-    crate::text_utils::decode_field(trim_bytes(bytes), encoding_rs::UTF_8)
+    crate::text_utils::decode_field(trim_trailing_pad(bytes), encoding_rs::UTF_8)
 }
 
-fn read_line(reader: &mut impl Read) -> PolarsResult<[u8; LINE_LEN]> {
+fn read_line(reader: &mut impl Read) -> ReadResult<[u8; LINE_LEN]> {
     let mut buf = [0u8; LINE_LEN];
     reader
         .read_exact(&mut buf)
-        .map_err(|e| PolarsError::ComputeError(format!("XPT read error: {e}").into()))?;
+        .map_err(|e| ReadError::Message(format!("XPT read error: {e}")))?;
     Ok(buf)
 }
 
-fn parse_5digit(bytes: &[u8]) -> PolarsResult<usize> {
+fn parse_5digit(bytes: &[u8]) -> ReadResult<usize> {
     let s = std::str::from_utf8(bytes)
-        .map_err(|_| PolarsError::ComputeError("XPT: invalid UTF-8 in header".into()))?;
+        .map_err(|_| ReadError::Message("XPT: invalid UTF-8 in header".to_string()))?;
     s.trim()
         .parse::<usize>()
-        .map_err(|_| PolarsError::ComputeError(format!("XPT: bad number {:?}", s).into()))
+        .map_err(|_| ReadError::Message(format!("XPT: bad number {:?}", s)))
 }
 
 // Header record format: "HEADER RECORD*******<8s> HEADER RECORD!!!!!!!"
 // followed by six %05d fields. The prefix is exactly 48 bytes:
 // "HEADER RECORD*******" (20) + name (7-8 chars padded to 8) + " HEADER RECORD!!!!!!!" (20).
 // num1=[48..53), num2=[53..58), num3=[58..63), ...
-fn header_num1(record: &[u8; LINE_LEN]) -> PolarsResult<usize> {
+fn header_num1(record: &[u8; LINE_LEN]) -> ReadResult<usize> {
     parse_5digit(&record[48..53])
 }
 
-fn header_num2(record: &[u8; LINE_LEN]) -> PolarsResult<usize> {
+fn header_num2(record: &[u8; LINE_LEN]) -> ReadResult<usize> {
     parse_5digit(&record[53..58])
 }
 
-fn detect_version(record: &[u8; LINE_LEN]) -> PolarsResult<u8> {
+fn detect_version(record: &[u8; LINE_LEN]) -> ReadResult<u8> {
     // bytes 20-27 hold the 8-char record name (e.g. "LIBRARY ", "LIBV8   ")
     if record[20..].starts_with(b"LIBRARY") {
         Ok(5)
     } else if record[20..].starts_with(b"LIBV8") {
         Ok(8)
     } else {
-        Err(PolarsError::ComputeError(
-            format!(
-                "Not a SAS XPORT file (got {:?})",
-                bytes_to_string(&record[20..28])
-            )
-            .into(),
-        ))
+        Err(ReadError::Message(format!(
+            "Not a SAS XPORT file (got {:?})",
+            bytes_to_string(&record[20..28])
+        )))
     }
 }
 
@@ -183,12 +177,12 @@ fn read_labels_v8(
     reader: &mut (impl Read + Seek),
     columns: &mut [XptColumn],
     label_count: usize,
-) -> PolarsResult<()> {
+) -> ReadResult<()> {
     for _ in 0..label_count {
         let mut hdr = [0u8; 6];
         reader
             .read_exact(&mut hdr)
-            .map_err(|e| PolarsError::ComputeError(format!("XPT LABELV8 read: {e}").into()))?;
+            .map_err(|e| ReadError::Message(format!("XPT LABELV8 read: {e}")))?;
         let index = u16::from_be_bytes([hdr[0], hdr[1]]) as usize;
         let name_len = u16::from_be_bytes([hdr[2], hdr[3]]) as usize;
         let label_len = u16::from_be_bytes([hdr[4], hdr[5]]) as usize;
@@ -196,7 +190,7 @@ fn read_labels_v8(
         let mut payload = vec![0u8; name_len + label_len];
         reader
             .read_exact(&mut payload)
-            .map_err(|e| PolarsError::ComputeError(format!("XPT LABELV8 payload: {e}").into()))?;
+            .map_err(|e| ReadError::Message(format!("XPT LABELV8 payload: {e}")))?;
 
         if index > 0 && index <= columns.len() {
             let col = &mut columns[index - 1];
@@ -217,12 +211,12 @@ fn read_labels_v9(
     reader: &mut (impl Read + Seek),
     columns: &mut [XptColumn],
     label_count: usize,
-) -> PolarsResult<()> {
+) -> ReadResult<()> {
     for _ in 0..label_count {
         let mut hdr = [0u8; 10];
         reader
             .read_exact(&mut hdr)
-            .map_err(|e| PolarsError::ComputeError(format!("XPT LABELV9 read: {e}").into()))?;
+            .map_err(|e| ReadError::Message(format!("XPT LABELV9 read: {e}")))?;
         let index = u16::from_be_bytes([hdr[0], hdr[1]]) as usize;
         let name_len = u16::from_be_bytes([hdr[2], hdr[3]]) as usize;
         let label_len = u16::from_be_bytes([hdr[4], hdr[5]]) as usize;
@@ -233,7 +227,7 @@ fn read_labels_v9(
         let mut payload = vec![0u8; total];
         reader
             .read_exact(&mut payload)
-            .map_err(|e| PolarsError::ComputeError(format!("XPT LABELV9 payload: {e}").into()))?;
+            .map_err(|e| ReadError::Message(format!("XPT LABELV9 payload: {e}")))?;
 
         if index > 0 && index <= columns.len() {
             let col = &mut columns[index - 1];
@@ -254,15 +248,15 @@ fn read_labels_v9(
     Ok(())
 }
 
-fn align_to_record(reader: &mut (impl Read + Seek)) -> PolarsResult<()> {
+fn align_to_record(reader: &mut (impl Read + Seek)) -> ReadResult<()> {
     let pos = reader
         .stream_position()
-        .map_err(|e| PolarsError::ComputeError(format!("XPT seek: {e}").into()))?;
+        .map_err(|e| ReadError::Message(format!("XPT seek: {e}")))?;
     let rem = (pos % LINE_LEN as u64) as usize;
     if rem != 0 {
         reader
             .seek(SeekFrom::Current((LINE_LEN - rem) as i64))
-            .map_err(|e| PolarsError::ComputeError(format!("XPT align seek: {e}").into()))?;
+            .map_err(|e| ReadError::Message(format!("XPT align seek: {e}")))?;
     }
     Ok(())
 }
@@ -271,15 +265,11 @@ fn align_to_record(reader: &mut (impl Read + Seek)) -> PolarsResult<()> {
 // Metadata parsing (public)
 // ────────────────────────────────────────────────────────────────
 
-pub fn read_xpt_metadata(path: &Path) -> PolarsResult<XptMetadata> {
-    read_xpt_metadata_from_source(&LocalFileSource::new(path))
-}
-
-/// Same as [`read_xpt_metadata`] but backed by any [`ReadSource`].
-pub fn read_xpt_metadata_from_source(source: &dyn ReadSource) -> PolarsResult<XptMetadata> {
+/// What a file says about its data, without reading it.
+pub fn read_xpt_metadata(source: &dyn ReadSource) -> ReadResult<XptMetadata> {
     let file = source
         .open_reader()
-        .map_err(|e| PolarsError::ComputeError(format!("XPT open: {e}").into()))?;
+        .map_err(|e| ReadError::Message(format!("XPT open: {e}")))?;
     let mut r = BufReader::new(file);
 
     // 1. LIBRARY/LIBV8 header
@@ -319,7 +309,7 @@ pub fn read_xpt_metadata_from_source(source: &dyn ReadSource) -> PolarsResult<Xp
     let namestr_padded = namestr_bytes.div_ceil(LINE_LEN) * LINE_LEN;
     let mut namestr_buf = vec![0u8; namestr_padded];
     r.read_exact(&mut namestr_buf)
-        .map_err(|e| PolarsError::ComputeError(format!("XPT namestr read: {e}").into()))?;
+        .map_err(|e| ReadError::Message(format!("XPT namestr read: {e}")))?;
 
     let mut columns: Vec<XptColumn> = (0..var_count)
         .map(|i| parse_namestr(&namestr_buf[i * NAMESTR_SIZE..], version))
@@ -351,50 +341,28 @@ pub fn read_xpt_metadata_from_source(source: &dyn ReadSource) -> PolarsResult<Xp
 
     let data_offset = r
         .stream_position()
-        .map_err(|e| PolarsError::ComputeError(format!("XPT seek: {e}").into()))?;
-
-    let file_size = source
-        .byte_len()
-        .map_err(|e| PolarsError::ComputeError(format!("XPT stat: {e}").into()))?;
+        .map_err(|e| ReadError::Message(format!("XPT seek: {e}")))?;
 
     let row_length: usize = columns.iter().map(|c| c.storage_width).sum();
-    let row_count = (file_size.saturating_sub(data_offset) as usize)
-        .checked_div(row_length)
-        .unwrap_or(0);
-
-    let mut acc = crate::metadata_df::MetadataAccumulator::with_capacity(columns.len());
-    for (i, col) in columns.iter().enumerate() {
-        let label = if col.label.is_empty() {
-            None
-        } else {
-            Some(col.label.clone())
-        };
-        let format = if col.format.is_empty() {
-            None
-        } else {
-            Some(col.format.clone())
-        };
-        acc.push(col.name.clone(), label, format, None, None, None);
-        let str_width = if col.col_type == XptColumnType::Character {
-            Some(col.storage_width as i32)
-        } else {
-            None
-        };
-        acc.set_string_width_bytes(i, str_width);
-    }
-    let metadata_df = acc
-        .into_dataframe()
-        .map_err(|e| PolarsError::ComputeError(format!("XPT metadata_df: {e}").into()))?;
+    let table = columns
+        .iter()
+        .map(|column| VariableMetadata {
+            name: column.name.clone(),
+            label: Some(column.label.clone()).filter(|label| !label.is_empty()),
+            format: Some(column.format.clone()).filter(|format| !format.is_empty()),
+            is_string: column.col_type == XptColumnType::Character,
+            ..VariableMetadata::default()
+        })
+        .collect();
 
     Ok(XptMetadata {
         version,
         table_name,
         file_label,
         columns,
-        metadata_df,
+        table,
         row_length,
         data_offset,
-        row_count,
     })
 }
 
@@ -487,591 +455,143 @@ fn decode_xpt_numeric(field: &[u8]) -> Option<f64> {
 }
 
 // ────────────────────────────────────────────────────────────────
-// Column kind (for Polars type mapping)
+// Data
 // ────────────────────────────────────────────────────────────────
 
-#[derive(Clone, Copy, Debug)]
-enum ColKind {
-    Numeric,
-    Date,
-    DateTime,
-    Time,
-    Character,
-}
-
-fn col_kind(col: &XptColumn) -> ColKind {
-    match col.col_type {
-        XptColumnType::Character => ColKind::Character,
-        XptColumnType::Numeric => {
-            let upper = col.format.to_uppercase();
-            // Check DATETIME before DATE (both start with "DATE")
-            if DATETIME_FORMATS.iter().any(|&f| upper.starts_with(f)) {
-                ColKind::DateTime
-            } else if DATE_FORMATS.iter().any(|&f| upper.starts_with(f)) {
-                ColKind::Date
-            } else if TIME_FORMATS.iter().any(|&f| upper.starts_with(f)) {
-                ColKind::Time
-            } else {
-                ColKind::Numeric
-            }
-        }
-    }
-}
-
-fn col_dtype(kind: ColKind) -> DataType {
-    match kind {
-        ColKind::Numeric => DataType::Float64,
-        ColKind::Date => DataType::Date,
-        ColKind::DateTime => DataType::Datetime(TimeUnit::Microseconds, None),
-        ColKind::Time => DataType::Time,
-        ColKind::Character => DataType::String,
-    }
-}
-
-// ────────────────────────────────────────────────────────────────
-// DataFrame builder for one batch of XPT rows
-// ────────────────────────────────────────────────────────────────
-
-enum ColBuf {
-    Numeric(PrimitiveChunkedBuilder<Float64Type>),
-    Date(PrimitiveChunkedBuilder<Int32Type>),
-    DateTime(PrimitiveChunkedBuilder<Int64Type>),
-    Time(PrimitiveChunkedBuilder<Int64Type>),
-    Character(StringChunkedBuilder),
-}
-
-impl ColBuf {
-    fn new(name: &str, kind: ColKind, cap: usize) -> Self {
-        match kind {
-            ColKind::Numeric => ColBuf::Numeric(PrimitiveChunkedBuilder::<Float64Type>::new(
-                name.into(),
-                cap,
-            )),
-            ColKind::Date => {
-                ColBuf::Date(PrimitiveChunkedBuilder::<Int32Type>::new(name.into(), cap))
-            }
-            ColKind::DateTime => {
-                ColBuf::DateTime(PrimitiveChunkedBuilder::<Int64Type>::new(name.into(), cap))
-            }
-            ColKind::Time => {
-                ColBuf::Time(PrimitiveChunkedBuilder::<Int64Type>::new(name.into(), cap))
-            }
-            ColKind::Character => ColBuf::Character(StringChunkedBuilder::new(name.into(), cap)),
-        }
-    }
-
-    fn finish(self) -> PolarsResult<Series> {
-        match self {
-            ColBuf::Numeric(b) => Ok(b.finish().into_series()),
-            ColBuf::Date(b) => b.finish().into_series().cast(&DataType::Date),
-            ColBuf::DateTime(b) => b
-                .finish()
-                .into_series()
-                .cast(&DataType::Datetime(TimeUnit::Microseconds, None)),
-            ColBuf::Time(b) => b.finish().into_series().cast(&DataType::Time),
-            ColBuf::Character(b) => Ok(b.finish().into_series()),
-        }
-    }
-
-    #[allow(dead_code)]
-    fn push_null(&mut self) {
-        match self {
-            ColBuf::Numeric(b) => b.append_null(),
-            ColBuf::Date(b) => b.append_null(),
-            ColBuf::DateTime(b) => b.append_null(),
-            ColBuf::Time(b) => b.append_null(),
-            ColBuf::Character(b) => b.append_null(),
-        }
-    }
-}
-
-// SAS epoch: Jan 1, 1960 = days before Unix epoch (Jan 1, 1970) = 3653 days
-const SAS_EPOCH_DAYS: i32 = 3653;
-const SECS_PER_DAY: f64 = 86400.0;
-
-fn sas_date_to_polars(v: f64) -> i32 {
-    v as i32 - SAS_EPOCH_DAYS
-}
-
-fn sas_datetime_to_polars_us(v: f64) -> i64 {
-    let unix_secs = v - SAS_EPOCH_DAYS as f64 * SECS_PER_DAY;
-    (unix_secs * 1_000_000.0) as i64
-}
-
-fn sas_time_to_polars_ns(v: f64) -> i64 {
-    (v * 1_000_000_000.0) as i64
-}
-
-struct XptBatchBuilder {
-    columns: Vec<(XptColumn, ColKind)>,
-    buffers: Vec<ColBuf>,
-    missing_string_as_null: bool,
-    /// Character values with malformed bytes, a tally per column.
-    invalid_text: Vec<InvalidTextTally>,
-}
-
-impl XptBatchBuilder {
-    fn new(
-        cols: &[(XptColumn, ColKind)],
-        cap: usize,
-        missing_string_as_null: bool,
-        invalid_text: Vec<InvalidTextTally>,
-    ) -> Self {
-        let columns: Vec<(XptColumn, ColKind)> = cols.to_vec();
-        let buffers = columns
-            .iter()
-            .map(|(col, kind)| ColBuf::new(&col.name, *kind, cap))
-            .collect();
-        Self {
-            columns,
-            buffers,
-            missing_string_as_null,
-            invalid_text,
-        }
-    }
-
-    fn push_row(&mut self, row: &[u8]) {
-        for (i, (col, kind)) in self.columns.iter().enumerate() {
-            let w = col.storage_width;
-            let offset = col.row_offset;
-            let field = if offset + w <= row.len() {
-                &row[offset..offset + w]
-            } else {
-                &[][..]
-            };
-            let buf = &mut self.buffers[i];
-            match kind {
-                ColKind::Character => {
-                    if let ColBuf::Character(b) = buf {
-                        let trimmed = trim_bytes(field);
-                        if trimmed.is_empty() {
-                            if self.missing_string_as_null {
-                                b.append_null();
-                            } else {
-                                b.append_value("");
-                            }
-                        } else {
-                            match std::str::from_utf8(trimmed) {
-                                Ok(text) => b.append_value(text),
-                                Err(_) => {
-                                    let mut text = String::new();
-                                    let had_errors = crate::text_utils::decode_field_into(
-                                        trimmed,
-                                        encoding_rs::UTF_8,
-                                        &mut text,
-                                    );
-                                    self.invalid_text[i].record(had_errors);
-                                    b.append_value(text);
-                                }
-                            }
-                        }
-                    }
-                }
-                ColKind::Numeric | ColKind::Date | ColKind::DateTime | ColKind::Time => {
-                    let opt = decode_xpt_numeric(field);
-                    match kind {
-                        ColKind::Numeric => {
-                            if let ColBuf::Numeric(b) = buf {
-                                b.append_option(opt);
-                            }
-                        }
-                        ColKind::Date => {
-                            if let ColBuf::Date(b) = buf {
-                                b.append_option(opt.map(sas_date_to_polars));
-                            }
-                        }
-                        ColKind::DateTime => {
-                            if let ColBuf::DateTime(b) = buf {
-                                b.append_option(opt.map(sas_datetime_to_polars_us));
-                            }
-                        }
-                        ColKind::Time => {
-                            if let ColBuf::Time(b) = buf {
-                                b.append_option(opt.map(sas_time_to_polars_ns));
-                            }
-                        }
-                        _ => {}
-                    }
-                }
-            }
-        }
-    }
-
-    fn build(self) -> PolarsResult<DataFrame> {
-        let series: Vec<Series> = self
-            .buffers
-            .into_iter()
-            .map(|buf| buf.finish())
-            .collect::<PolarsResult<_>>()?;
-        let cols: Vec<Column> = series.into_iter().map(Into::into).collect();
-        DataFrame::new_infer_height(cols)
-    }
-}
-
-// ────────────────────────────────────────────────────────────────
-// Batch iterator
-// ────────────────────────────────────────────────────────────────
-
-struct XptBatchIter {
-    reader: BufReader<Box<dyn ReadSeek>>,
-    col_plan: Vec<(XptColumn, ColKind)>,
-    row_length: usize,
-    batch_size: usize,
-    missing_string_as_null: bool,
-    row_index_name: Option<String>,
-    row_cursor: usize,
-    #[allow(dead_code)]
-    total: usize,
-    remaining: usize,
-    // blank row buffering (XPT padding uses space-filled rows)
-    pending_blanks: usize,
-    blank_row: Vec<u8>,
-    done: bool,
-    /// Where to report character values with malformed bytes.
-    diagnostics: Option<Arc<crate::Diagnostics>>,
-    /// The columns' indices in the file.
-    col_indices: Vec<usize>,
-}
-
-impl XptBatchIter {
-    fn new(
-        source: &dyn ReadSource,
-        meta: &XptMetadata,
-        col_plan: Vec<(XptColumn, ColKind)>,
-        batch_size: usize,
-        skip: usize,
-        n_rows: Option<usize>,
-        missing_string_as_null: bool,
-        row_index_name: Option<String>,
-        diagnostics: Option<Arc<crate::Diagnostics>>,
-    ) -> PolarsResult<Self> {
-        let col_indices = col_plan
-            .iter()
-            .map(|(col, _)| {
-                meta.columns
-                    .iter()
-                    .position(|c| c.row_offset == col.row_offset)
-                    .unwrap_or_default()
-            })
-            .collect();
-        let file = source
-            .open_reader()
-            .map_err(|e| PolarsError::ComputeError(format!("XPT open: {e}").into()))?;
-        let row_length = meta.row_length;
-        let blank_row = vec![b' '; row_length];
-
-        // Seek straight to row `skip`. All-blank rows are only dropped as padding at the
-        // very end of the file, so physical row `skip` is always logical row `skip`.
-        let mut reader = BufReader::new(file);
-        reader
-            .seek(SeekFrom::Start(
-                meta.data_offset + (skip as u64) * (row_length as u64),
-            ))
-            .map_err(|e| PolarsError::ComputeError(format!("XPT seek: {e}").into()))?;
-
-        let remaining = if let Some(n) = n_rows { n } else { usize::MAX };
-
-        Ok(Self {
-            reader,
-            col_plan,
-            row_length,
-            batch_size,
-            missing_string_as_null,
-            row_index_name,
-            row_cursor: skip,
-            total: remaining,
-            remaining,
-            pending_blanks: 0,
-            blank_row,
-            done: false,
-            diagnostics,
-            col_indices,
-        })
-    }
-
-    fn next_batch(&mut self) -> PolarsResult<Option<DataFrame>> {
-        if self.done || self.remaining == 0 {
-            return Ok(None);
-        }
-
-        let take = self.batch_size.min(self.remaining);
-        let invalid_text = self
-            .col_plan
-            .iter()
-            .zip(&self.col_indices)
-            .map(|((col, kind), &idx)| {
-                let is_text = matches!(kind, ColKind::Character);
-                let diagnostics = self.diagnostics.as_ref().filter(|_| is_text);
-                InvalidTextTally::new(diagnostics, idx, &col.name, encoding_rs::UTF_8)
-            })
-            .collect();
-        let mut builder = XptBatchBuilder::new(
-            &self.col_plan,
-            take,
-            self.missing_string_as_null,
-            invalid_text,
-        );
-        let mut row_buf = vec![0u8; self.row_length];
-        let mut count = 0usize;
-
-        while count < take {
-            match self.reader.read_exact(&mut row_buf) {
-                Ok(()) => {}
-                Err(_) => {
-                    self.done = true;
-                    // Trailing blank rows are XPT padding — discard them.
-                    self.pending_blanks = 0;
-                    break;
-                }
-            }
-
-            if row_buf.iter().all(|&b| b == b' ') {
-                // Accumulate; only emit if a non-blank row follows.
-                self.pending_blanks += 1;
-                continue;
-            }
-
-            // Non-blank row: flush any accumulated blank rows, then push this row.
-            while self.pending_blanks > 0 && count < take {
-                builder.push_row(&self.blank_row.clone());
-                self.pending_blanks -= 1;
-                count += 1;
-            }
-            if count < take {
-                builder.push_row(&row_buf);
-                count += 1;
-            }
-        }
-
-        if count == 0 {
-            self.done = true;
-            return Ok(None);
-        }
-
-        self.remaining = self.remaining.saturating_sub(count);
-        let row_start = self.row_cursor;
-        self.row_cursor += count;
-
-        let df = builder.build()?;
-
-        if let Some(ref name) = self.row_index_name {
-            let df = crate::append_row_index(df, name, row_start)?;
-            Ok(Some(df))
-        } else {
-            Ok(Some(df))
-        }
-    }
-}
-
-impl Iterator for XptBatchIter {
-    type Item = PolarsResult<DataFrame>;
-
-    fn next(&mut self) -> Option<Self::Item> {
-        match self.next_batch() {
-            Ok(Some(df)) => Some(Ok(df)),
-            Ok(None) => None,
-            Err(e) => Some(Err(e)),
-        }
-    }
-}
-
-// ────────────────────────────────────────────────────────────────
-// Column plan helpers
-// ────────────────────────────────────────────────────────────────
-
-fn build_col_plan(meta: &XptMetadata, col_names: Option<&[String]>) -> Vec<(XptColumn, ColKind)> {
-    let cols = match col_names {
-        Some(names) => {
-            let name_set: std::collections::HashSet<&str> =
-                names.iter().map(|s| s.as_str()).collect();
-            meta.columns
-                .iter()
-                .filter(|c| name_set.contains(c.name.as_str()))
-                .cloned()
-                .collect::<Vec<_>>()
-        }
-        None => meta.columns.clone(),
-    };
-    cols.into_iter()
-        .map(|c| {
-            let kind = col_kind(&c);
-            (c, kind)
-        })
-        .collect()
-}
-
-fn build_schema(col_plan: &[(XptColumn, ColKind)]) -> Schema {
-    let mut schema = Schema::with_capacity(col_plan.len());
-    for (col, kind) in col_plan {
-        schema.with_column(col.name.as_str().into(), col_dtype(*kind));
-    }
-    schema
-}
-
-/// Build the output `Schema` for an XPT file directly from its metadata —
-/// no data is read, so this is correct even for a zero-row file. Shared by
-/// [`XptScan::schema`] (lazy, path-based) and callers that only have
-/// already-loaded [`XptMetadata`] (e.g. a bytes-backed read, which has no
-/// lazy-scan equivalent).
-pub fn schema_from_xpt_metadata(
-    meta: &XptMetadata,
-    columns: Option<&[String]>,
-    row_index_name: Option<&str>,
-) -> PolarsResult<Schema> {
-    let col_plan = build_col_plan(meta, columns);
-    let mut schema = build_schema(&col_plan);
-    if let Some(name) = row_index_name {
-        schema = crate::append_row_index_schema(schema, name)?;
-    }
-    Ok(schema)
-}
-
-// ────────────────────────────────────────────────────────────────
-// AnonymousScan implementation
-// ────────────────────────────────────────────────────────────────
-
-// ────────────────────────────────────────────────────────────────
-// Public entry points
-// ────────────────────────────────────────────────────────────────
-
-/// Batch iterator for XPT files (used by readstat_batch_iter).
-pub fn xpt_batch_iter(
-    source: Arc<dyn ReadSource>,
-    threads: Option<usize>,
-    missing_string_as_null: bool,
-    chunk_size: Option<usize>,
-    preserve_order: bool,
-    row_index_name: Option<String>,
-    columns: Option<Vec<String>>,
-    skip: usize,
-    n_rows: Option<usize>,
-    diagnostics: Option<Arc<crate::Diagnostics>>,
-) -> PolarsResult<Box<dyn Iterator<Item = PolarsResult<DataFrame>> + Send>> {
-    let meta = read_xpt_metadata_from_source(source.as_ref())?;
-    let col_plan = build_col_plan(&meta, columns.as_deref());
-
-    let max_rows = meta.row_count.saturating_sub(skip);
-    let total = n_rows.unwrap_or(max_rows).min(max_rows);
-    let batch_size = chunk_size
-        .unwrap_or_else(|| crate::default_batch_rows(meta.row_length))
-        .max(1);
-
-    if total == 0 {
-        return Ok(Box::new(std::iter::empty()));
-    }
-
-    let n_threads = threads.unwrap_or(crate::default_thread_count()).max(1);
-    if n_threads > 1 && total >= 1000 {
-        let total_chunks = total.div_ceil(batch_size);
-        let meta = Arc::new(meta);
-
-        // One job per batch: rows [start_row, start_row + batch_size).
-        let job = move |chunk: usize| -> PolarsResult<Vec<DataFrame>> {
-            let start_row = skip + chunk * batch_size;
-            let rows = batch_size.min(total - chunk * batch_size);
-            XptBatchIter::new(
-                source.as_ref(),
-                &meta,
-                col_plan.clone(),
-                batch_size,
-                start_row,
-                Some(rows),
-                missing_string_as_null,
-                row_index_name.clone(),
-                diagnostics.clone(),
-            )?
-            .collect()
-        };
-
-        return Ok(Box::new(crate::parallel::ParallelBatches::new(
-            total_chunks,
-            n_threads,
-            preserve_order,
-            Arc::new(job),
-        )));
-    }
-
-    // Serial path
-    let iter = XptBatchIter::new(
-        source.as_ref(),
-        &meta,
-        col_plan,
-        batch_size,
-        skip,
-        Some(total),
-        missing_string_as_null,
-        row_index_name,
-        diagnostics,
-    )?;
-    Ok(Box::new(iter))
-}
-
-fn df_col_str<'a>(df: &'a polars::prelude::DataFrame, col: &str, row: usize) -> Option<&'a str> {
-    df.column(col).ok()?.str().ok()?.get(row)
-}
-
-/// Export XPT metadata as JSON (mirrors the SAS7BDAT metadata_json format).
-pub fn xpt_metadata_json(path: &Path) -> PolarsResult<String> {
-    xpt_metadata_json_from_source(&LocalFileSource::new(path))
-}
-
-/// Same as [`xpt_metadata_json`] but backed by any [`ReadSource`].
-pub fn xpt_metadata_json_from_source(source: &dyn ReadSource) -> PolarsResult<String> {
-    let meta = read_xpt_metadata_from_source(source)?;
-    let df = &meta.metadata_df;
-    let columns: Vec<serde_json::Value> = meta
-        .columns
-        .iter()
-        .enumerate()
-        .map(|(i, c)| {
-            serde_json::json!({
-                "name": c.name,
-                "label": df_col_str(df, "label", i),
-                "format": if c.format.is_empty() { serde_json::Value::Null } else { serde_json::Value::String(c.format.clone()) },
-                "type": match c.col_type { XptColumnType::Numeric => "Numeric", XptColumnType::Character => "Character" },
-                "storage_width": c.storage_width,
-            })
-        })
+/// The rows `opts` asks for. Transport files have no value labels, and only
+/// SAS can tell their special missing values apart: all read as null.
+pub(crate) fn batches(source: Arc<dyn ReadSource>, opts: &ScanOptions) -> ReadResult<Batches> {
+    let meta = read_xpt_metadata(source.as_ref())?;
+    let names: Vec<&str> = meta.columns.iter().map(|c| c.name.as_str()).collect();
+    let columns = select_columns(&names, opts)?
+        .into_iter()
+        .map(|i| output_column(i, &meta.columns[i], opts))
         .collect();
+    let rows = opts.row_range(count_rows(source.as_ref(), &meta)?);
+    let fixed = FixedRows {
+        source,
+        data_start: meta.data_offset,
+        decoder: RowDecoder::new(columns, meta.row_length),
+    };
+    Ok(fixed.batches(rows, opts.batch_rows(meta.row_length), opts.thread_count()))
+}
 
-    let v = serde_json::json!({
-        "xpt_version": meta.version,
-        "table_name": if meta.table_name.is_empty() { serde_json::Value::Null } else { serde_json::Value::String(meta.table_name.clone()) },
-        "file_label": if meta.file_label.is_empty() { serde_json::Value::Null } else { serde_json::Value::String(meta.file_label.clone()) },
-        "row_length": meta.row_length,
-        "column_count": meta.columns.len(),
-        "columns": columns,
-    });
-    Ok(v.to_string())
+/// How many rows the file has. It doesn't record it, and is padded with spaces
+/// to whole records: rows of spaces at its end are taken for padding.
+fn count_rows(source: &dyn ReadSource, meta: &XptMetadata) -> ReadResult<usize> {
+    const BLOCK_BYTES: usize = 64 << 10;
+    let row_len = meta.row_length;
+    let data_len = source
+        .byte_len()
+        .map_err(|e| ReadError::Message(format!("XPT stat: {e}")))?
+        .saturating_sub(meta.data_offset);
+    let Some(mut rows) = (data_len as usize).checked_div(row_len) else {
+        return Ok(0);
+    };
+    let mut reader = source.open_reader()?;
+    let mut block = Vec::new();
+    while rows > 0 {
+        let start = rows - (BLOCK_BYTES / row_len).clamp(1, rows);
+        block.resize((rows - start) * row_len, 0);
+        reader.seek(SeekFrom::Start(
+            meta.data_offset + start as u64 * row_len as u64,
+        ))?;
+        reader.read_exact(&mut block)?;
+        if let Some(last) = block.iter().rposition(|&b| b != b' ') {
+            return Ok(start + last / row_len + 1);
+        }
+        rows = start;
+    }
+    Ok(0)
+}
+
+/// Column `i` of the file.
+fn output_column(i: usize, column: &XptColumn, opts: &ScanOptions) -> OutputColumn {
+    let name = column.name.as_str();
+    let field = column.row_offset..column.row_offset + column.storage_width;
+    if column.col_type == XptColumnType::Character {
+        let null_if_empty = opts.missing_string_as_null;
+        let diagnostics = opts.diagnostics.clone();
+        let tally_name = column.name.clone();
+        return OutputColumn::text(name, field, move || {
+            let encoding = encoding_rs::UTF_8;
+            let tally = InvalidTextTally::new(diagnostics.as_ref(), i, &tally_name, encoding);
+            let mut text = TextDecoder::new(encoding, tally);
+            move |cell, out| match text.decode(trim_trailing_pad(cell)) {
+                "" if null_if_empty => out.append_null(),
+                value => out.append_value(value),
+            }
+        });
+    }
+    let read = decode_xpt_numeric;
+    match TimeKind::of_format(&column.format) {
+        Some(TimeKind::Date) => OutputColumn::values::<Date32Type>(name, field, move |b| {
+            read(b).map(|days| days as i32 - SAS_EPOCH_OFFSET_DAYS)
+        }),
+        Some(TimeKind::DateTime) => {
+            OutputColumn::values::<TimestampMicrosecondType>(name, field, move |b| {
+                read(b).map(sas_datetime_to_micros)
+            })
+        }
+        Some(TimeKind::Time) => {
+            OutputColumn::values::<Time64NanosecondType>(name, field, move |b| {
+                read(b).map(sas_time_to_nanos)
+            })
+        }
+        None => OutputColumn::values::<Float64Type>(name, field, read),
+    }
 }
 
 #[cfg(test)]
-mod projection_tests {
+mod tests {
     use super::*;
-
-    fn read(path: &Path, cols: Option<Vec<String>>) -> DataFrame {
-        let src: Arc<dyn ReadSource> = Arc::new(crate::source::LocalFileSource::new(path));
-        let mut it =
-            xpt_batch_iter(src, Some(1), true, None, true, None, cols, 0, None, None).unwrap();
-        it.next().unwrap().unwrap()
-    }
+    use crate::output::test_utils;
+    use crate::source::{InMemorySource, LocalFileSource};
+    use std::path::Path;
 
     #[test]
     fn projected_columns_match_full_read() {
         // Upstream's test data is not vendored; use the R package's fixture (gitignored).
-        let path = &Path::new(env!("CARGO_MANIFEST_DIR"))
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../../../tests/testthat/fixtures/sas/xpt/sample.xpt");
         if !path.exists() {
             return;
         }
-        let full = read(path, None);
-        for name in full.get_column_names() {
-            let one = read(path, Some(vec![name.to_string()]));
-            assert_eq!(
-                one.column(name).unwrap(),
-                full.column(name).unwrap(),
-                "{name}"
-            );
+        let read = |columns: Option<Vec<String>>| {
+            let opts = ScanOptions {
+                columns,
+                ..ScanOptions::default()
+            };
+            batches(Arc::new(LocalFileSource::new(&path)), &opts).unwrap()
+        };
+        let schema = read(None).schema();
+        let full = test_utils::rows(read(None));
+        for (i, field) in schema.fields().iter().enumerate() {
+            let one = test_utils::rows(read(Some(vec![field.name().clone()])));
+            let expected: Vec<_> = full.iter().map(|row| vec![row[i].clone()]).collect();
+            assert_eq!(one, expected, "{}", field.name());
         }
+    }
+
+    /// The rows counted in a file whose data is `data`, in rows of 4 bytes.
+    fn count(data: &[u8]) -> usize {
+        let meta = XptMetadata {
+            version: 5,
+            table_name: String::new(),
+            file_label: String::new(),
+            columns: Vec::new(),
+            table: Vec::new(),
+            row_length: 4,
+            data_offset: 0,
+        };
+        count_rows(&InMemorySource::new(data.to_vec()), &meta).unwrap()
+    }
+
+    #[test]
+    fn rows_of_spaces_at_the_end_are_padding() {
+        assert_eq!(count(b"abcd    efgh          "), 3);
+        assert_eq!(count(&[b"abcd", &[b' '; 200_000][..]].concat()), 1);
+        assert_eq!(count(&[b' '; 80]), 0);
+        assert_eq!(count(b""), 0);
     }
 }

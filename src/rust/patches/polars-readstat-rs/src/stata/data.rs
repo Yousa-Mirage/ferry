@@ -1,707 +1,330 @@
+//! The columns of a Stata file's data, and how their cells are decoded.
+
 use crate::diagnostics::InvalidTextTally;
-use crate::source::{ReadSeek, ReadSource};
+use crate::output::{
+    missing_code_columns, select_columns, Batches, NumberLabels, OutputColumn, ReadResult,
+    RowDecoder, TextDecoder,
+};
+use crate::parallel::FixedRows;
+use crate::source::ReadSource;
+use crate::stata::dates::{
+    stata_date_to_days, stata_datetime_to_millis, stata_time_format_kind, StataTimeFormatKind,
+};
 use crate::stata::error::{Error, Result};
-use crate::stata::types::{Endian, Metadata, NumericType, VarType};
+use crate::stata::reader::StataReader;
+use crate::stata::types::{Endian, Metadata, NumericType, ValueLabelKey, VarType};
 use crate::stata::value::{
     missing_rules, offset_to_stata_label, read_f32, read_f32_tagged, read_f64, read_f64_tagged,
-    read_i16, read_i16_tagged, read_i32, read_i32_tagged, read_i8, read_i8_tagged,
+    read_i16, read_i16_tagged, read_i32, read_i32_tagged, read_i8, read_i8_tagged, MissingRules,
+};
+use crate::ScanOptions;
+use arrow_array::types::{
+    Date32Type, Float32Type, Float64Type, Int16Type, Int32Type, Int64Type, Int8Type,
+    TimestampMillisecondType,
 };
 use byteorder::ReadBytesExt;
-use polars::prelude::*;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::io::{BufReader, Read, Seek, SeekFrom};
+use std::ops::Range;
 use std::sync::Arc;
 
 /// A strL's text, and whether it had malformed bytes.
 type Strl = (String, bool);
 
-pub struct SharedDecode {
-    strls: Option<Arc<HashMap<(u32, u64), Strl>>>,
-    label_maps: Arc<HashMap<String, Arc<LabelMap>>>,
+const DATA_TAG: &[u8] = b"<data>";
+
+/// The rows `opts` asks for of the file `reader` has open.
+pub(crate) fn batches(reader: &StataReader, opts: &ScanOptions) -> ReadResult<Batches> {
+    let metadata = reader.metadata();
+    let version = reader.header().version;
+    let source = reader.source();
+    let row_len = metadata
+        .storage_widths
+        .iter()
+        .map(|w| usize::from(*w))
+        .sum();
+    let decoder = RowDecoder::new(columns(reader, opts)?, row_len);
+    let rows = opts.row_range(usize::try_from(metadata.row_count).unwrap_or(usize::MAX));
+
+    let mut data_start = metadata.data_offset.ok_or(Error::MissingMetadata)?;
+    if version >= 117 {
+        check_data_tags(source.as_ref(), metadata, &rows, row_len)?;
+        data_start += DATA_TAG.len() as u64;
+    }
+    let fixed = FixedRows {
+        source,
+        data_start,
+        decoder,
+    };
+    Ok(fixed.batches(rows, opts.batch_rows(row_len), opts.thread_count()))
 }
 
-pub fn build_shared_decode(
+/// Check that the data starts and ends where the file says, if `rows` reaches
+/// that far: a file that disagrees is damaged, or was cut off.
+fn check_data_tags(
     source: &dyn ReadSource,
     metadata: &Metadata,
+    rows: &Range<usize>,
+    row_len: usize,
+) -> Result<()> {
+    if rows.is_empty() {
+        return Ok(());
+    }
+    let start = metadata.data_offset.ok_or(Error::MissingMetadata)?;
+    let mut reader = source.open_reader()?;
+    if rows.start == 0 {
+        reader.seek(SeekFrom::Start(start))?;
+        read_tag(&mut reader, DATA_TAG)?;
+    }
+    if rows.end as u64 == metadata.row_count {
+        let data_len = metadata.row_count.saturating_mul(row_len as u64);
+        let end = start.saturating_add(DATA_TAG.len() as u64 + data_len);
+        reader.seek(SeekFrom::Start(end))?;
+        read_tag(&mut reader, b"</data>")?;
+    }
+    Ok(())
+}
+
+/// How the numbers of a column are stored.
+#[derive(Clone, Copy)]
+struct NumberCell {
+    stored: NumericType,
     endian: Endian,
-    ds_format: u16,
-    load_value_labels: bool,
-) -> Result<SharedDecode> {
-    let file = source.open_reader()?;
-    let mut reader = BufReader::with_capacity(8 * 1024 * 1024, file);
-    let strls = if metadata
-        .variables
-        .iter()
-        .any(|v| matches!(v.var_type, VarType::StrL))
-    {
-        load_strls(&mut reader, metadata, endian, ds_format, metadata.encoding)?
-    } else {
-        None
-    };
-    let label_maps = if load_value_labels {
-        build_label_maps(metadata)
+    rules: MissingRules,
+}
+
+impl NumberCell {
+    fn read(self, cell: &[u8]) -> Option<f64> {
+        let Self { endian, rules, .. } = self;
+        match self.stored {
+            NumericType::Byte => read_i8(cell, rules).map(f64::from),
+            NumericType::Int => read_i16(cell, endian, rules).map(f64::from),
+            NumericType::Long => read_i32(cell, endian, rules).map(f64::from),
+            NumericType::Float => read_f32(cell, endian, rules).map(f64::from),
+            NumericType::Double => read_f64(cell, endian, rules),
+        }
+    }
+
+    /// Which extended missing value the cell is: 1 for `.a` to 26 for `.z`.
+    fn missing_code(self, cell: &[u8]) -> Option<u8> {
+        let Self { endian, rules, .. } = self;
+        match self.stored {
+            NumericType::Byte => read_i8_tagged(cell, rules).1,
+            NumericType::Int => read_i16_tagged(cell, endian, rules).1,
+            NumericType::Long => read_i32_tagged(cell, endian, rules).1,
+            NumericType::Float => read_f32_tagged(cell, endian, rules).1,
+            NumericType::Double => read_f64_tagged(cell, endian, rules).1,
+        }
+    }
+}
+
+/// The columns `opts` asks for, each followed by its column of missing codes
+/// if it has one.
+fn columns(reader: &StataReader, opts: &ScanOptions) -> ReadResult<Vec<OutputColumn>> {
+    let metadata = reader.metadata();
+    let version = reader.header().version;
+    let endian = reader.header().endian;
+    let variables = &metadata.variables;
+    let names: Vec<&str> = variables.iter().map(|v| v.name.as_str()).collect();
+    let selected = select_columns(&names, opts)?;
+    let codes = missing_code_columns(&names, &selected, opts, |i| {
+        matches!(variables[i].var_type, VarType::Numeric(_))
+    })?;
+
+    let mut fields: Vec<Range<usize>> = Vec::with_capacity(variables.len());
+    for width in &metadata.storage_widths {
+        let start = fields.last().map_or(0, |f| f.end);
+        fields.push(start..start + usize::from(*width));
+    }
+    let labels = if opts.value_labels_as_strings {
+        number_labels(metadata)
     } else {
         HashMap::new()
     };
-    Ok(SharedDecode {
-        strls: strls.map(Arc::new),
-        label_maps: Arc::new(label_maps),
+    let strls = if selected
+        .iter()
+        .any(|&i| variables[i].var_type == VarType::StrL)
+    {
+        let source = reader.source();
+        Arc::new(load_strls(source.as_ref(), metadata, endian, version)?)
+    } else {
+        Arc::default()
+    };
+
+    let mut columns = Vec::with_capacity(selected.len());
+    for (&i, codes_name) in selected.iter().zip(codes) {
+        let variable = &variables[i];
+        let name = variable.name.as_str();
+        let field = fields[i].clone();
+        let null_if_empty = opts.missing_string_as_null;
+        let tally = {
+            let diagnostics = metadata.diagnostics.clone();
+            let name = name.to_string();
+            let encoding = metadata.encoding;
+            move || InvalidTextTally::new(diagnostics.as_ref(), i, &name, encoding)
+        };
+        match variable.var_type {
+            VarType::Str(_) => {
+                let encoding = metadata.encoding;
+                columns.push(OutputColumn::text(name, field, move || {
+                    let mut text = TextDecoder::new(encoding, tally());
+                    move |cell, out| match text.decode(str_bytes(cell)) {
+                        "" if null_if_empty => out.append_null(),
+                        value => out.append_value(value),
+                    }
+                }));
+            }
+            VarType::StrL => {
+                let strls = Arc::clone(&strls);
+                columns.push(OutputColumn::text(name, field, move || {
+                    let strls = Arc::clone(&strls);
+                    let mut invalid = tally();
+                    move |cell, out| {
+                        let strl = <[u8; 8]>::try_from(cell)
+                            .ok()
+                            .and_then(|cell| strls.get(&decode_strl_ref(cell, endian, version)));
+                        let value = strl.map_or("", |(value, malformed)| {
+                            invalid.record(*malformed);
+                            value
+                        });
+                        if value.is_empty() && null_if_empty {
+                            out.append_null();
+                        } else {
+                            out.append_value(value);
+                        }
+                    }
+                }));
+            }
+            VarType::Numeric(stored) => {
+                let cell = NumberCell {
+                    stored,
+                    endian,
+                    rules: missing_rules(version),
+                };
+                let labels = variable
+                    .value_label_name
+                    .as_ref()
+                    .and_then(|name| labels.get(name));
+                let time = stata_time_format_kind(variable.format.as_deref(), &variable.var_type);
+                columns.push(match (labels, time) {
+                    (Some(labels), _) => labelled_column(name, field.clone(), cell, labels),
+                    (None, Some(time)) => time_column(name, field.clone(), cell, time),
+                    (None, None) => number_column(name, field.clone(), cell, version),
+                });
+                if let Some(codes_name) = codes_name {
+                    columns.push(OutputColumn::text(codes_name, field, move || {
+                        move |bytes, out| match cell.missing_code(bytes) {
+                            Some(code) => out.append_value(offset_to_stata_label(code)),
+                            None => out.append_null(),
+                        }
+                    }));
+                }
+            }
+        }
+    }
+    Ok(columns)
+}
+
+/// A column read as its value labels, or its numbers where they have none.
+fn labelled_column(
+    name: &str,
+    field: Range<usize>,
+    cell: NumberCell,
+    labels: &Arc<NumberLabels>,
+) -> OutputColumn {
+    let labels = Arc::clone(labels);
+    OutputColumn::text(name, field, move || {
+        let labels = Arc::clone(&labels);
+        let mut buf = String::new();
+        move |bytes, out| match cell.read(bytes) {
+            Some(value) => labels.append(value, &mut buf, out),
+            None => out.append_null(),
+        }
     })
 }
 
-pub fn read_data_frame_range(
-    source: &dyn ReadSource,
-    metadata: &Metadata,
-    endian: Endian,
-    ds_format: u16,
-    columns: Option<&[usize]>,
-    offset: usize,
-    limit: usize,
-    missing_string_as_null: bool,
-    value_labels_as_strings: bool,
-    shared: &SharedDecode,
-) -> Result<DataFrame> {
-    let file = source.open_reader()?;
-    let data_offset = metadata.data_offset.ok_or(Error::MissingMetadata)?;
-    let mut reader = BufReader::with_capacity(8 * 1024 * 1024, file);
+fn time_column(
+    name: &str,
+    field: Range<usize>,
+    cell: NumberCell,
+    time: StataTimeFormatKind,
+) -> OutputColumn {
+    match time {
+        StataTimeFormatKind::Date(unit) => {
+            OutputColumn::values::<Date32Type>(name, field, move |bytes| {
+                stata_date_to_days(cell.read(bytes)?, unit)
+            })
+        }
+        StataTimeFormatKind::DateTime => {
+            OutputColumn::values::<TimestampMillisecondType>(name, field, move |bytes| {
+                stata_datetime_to_millis(cell.read(bytes)?)
+            })
+        }
+    }
+}
 
-    seek_to_data(&mut reader, data_offset, ds_format, offset == 0)?;
+fn number_column(name: &str, field: Range<usize>, cell: NumberCell, version: u16) -> OutputColumn {
+    let NumberCell {
+        stored,
+        endian,
+        rules,
+    } = cell;
+    match stored {
+        NumericType::Byte => {
+            OutputColumn::values::<Int8Type>(name, field, move |b| read_i8(b, rules))
+        }
+        NumericType::Int => {
+            OutputColumn::values::<Int16Type>(name, field, move |b| read_i16(b, endian, rules))
+        }
+        NumericType::Long if long_needs_int64(version) => {
+            OutputColumn::values::<Int64Type>(name, field, move |b| {
+                read_i32(b, endian, rules).map(i64::from)
+            })
+        }
+        NumericType::Long => {
+            OutputColumn::values::<Int32Type>(name, field, move |b| read_i32(b, endian, rules))
+        }
+        NumericType::Float => {
+            OutputColumn::values::<Float32Type>(name, field, move |b| read_f32(b, endian, rules))
+        }
+        NumericType::Double => {
+            OutputColumn::values::<Float64Type>(name, field, move |b| read_f64(b, endian, rules))
+        }
+    }
+}
 
-    let label_maps = shared.label_maps.as_ref();
+/// Before format 113, only the largest value of each integer type is
+/// missing, so a `long` can hold -2147483648. R uses that number for
+/// `NA_integer_`, so such columns are widened to Int64 to keep the value when
+/// converted to R.
+fn long_needs_int64(ds_format: u16) -> bool {
+    ds_format < 113
+}
 
-    let rules = missing_rules(ds_format);
-    let (col_indices, mut builders, col_offsets, col_widths, col_labels, mut string_scratch) =
-        build_column_builders(
-            metadata,
-            columns,
-            limit,
-            label_maps,
-            value_labels_as_strings,
-        )?;
-    let record_len = metadata
-        .storage_widths
+/// The value labels of numbers, by the name of their set.
+fn number_labels(metadata: &Metadata) -> HashMap<&String, Arc<NumberLabels>> {
+    metadata
+        .value_labels
         .iter()
-        .map(|v| *v as usize)
-        .sum::<usize>();
-    let mut row_buf = vec![0u8; record_len];
-
-    let total_rows = metadata.row_count as usize;
-    let mut rows_read = 0usize;
-
-    let any_labels = col_labels.iter().any(|v| v.is_some());
-    let numeric_only = !any_labels
-        && metadata
-            .variables
-            .iter()
-            .all(|v| matches!(v.var_type, VarType::Numeric(_)))
-        && shared.strls.is_none();
-
-    if numeric_only {
-        let plans =
-            build_numeric_plans(&col_indices, &metadata.variables, &col_offsets, &col_widths);
-        rows_read = read_numeric_only(
-            &mut reader,
-            &mut builders,
-            &plans,
-            &mut row_buf,
-            total_rows,
-            offset,
-            limit,
-            endian,
-            rules,
-        )?;
-    } else {
-        let start_row = offset;
-        let end_row = (offset + limit).min(total_rows);
-        if start_row > 0 {
-            let byte_skip = (start_row as u64) * (record_len as u64);
-            reader.seek(SeekFrom::Current(byte_skip as i64))?;
-        }
-
-        for _row_idx in start_row..end_row {
-            reader.read_exact(&mut row_buf)?;
-
-            for (i, &col_idx) in col_indices.iter().enumerate() {
-                let col_offset = col_offsets[i];
-                let width = col_widths[i];
-                let slice = &row_buf[col_offset..col_offset + width];
-                append_value(
-                    &mut builders[i],
-                    &metadata.variables[col_idx].var_type,
-                    slice,
-                    endian,
-                    rules,
-                    missing_string_as_null,
-                    shared.strls.as_ref().map(|v| v.as_ref()),
-                    ds_format,
-                    col_labels[i].as_deref(),
-                    metadata.encoding,
-                    string_scratch[i].as_mut(),
-                )?;
-            }
-
-            rows_read += 1;
-        }
-    }
-
-    if ds_format >= 117 && offset + rows_read >= total_rows {
-        read_tag(&mut reader, b"</data>")?;
-    }
-
-    let mut cols: Vec<Column> = Vec::with_capacity(builders.len());
-    for builder in builders {
-        cols.push(builder.finish().into());
-    }
-
-    Ok(DataFrame::new_infer_height(cols)?)
+        .map(|set| {
+            let labels = set.mapping.iter().filter_map(|(key, label)| {
+                let value = match key {
+                    ValueLabelKey::Integer(v) => f64::from(*v),
+                    ValueLabelKey::Double(v) => *v,
+                    ValueLabelKey::Str(_) => return None,
+                };
+                Some((value, label.clone()))
+            });
+            (&set.name, Arc::new(labels.collect()))
+        })
+        .collect()
 }
 
-/// Streaming variant: reads `limit` rows starting at `offset`, dispatching
-/// a batch of `batch_size` rows to `on_batch` as soon as each batch is ready.
-/// Returns `false` from the callback to stop early.
-pub fn read_data_frame_streaming(
-    source: &dyn ReadSource,
-    metadata: &Metadata,
-    endian: Endian,
-    ds_format: u16,
-    columns: Option<&[usize]>,
-    offset: usize,
-    limit: usize,
-    missing_string_as_null: bool,
-    value_labels_as_strings: bool,
-    shared: &SharedDecode,
-    batch_size: usize,
-    on_batch: &mut dyn FnMut(DataFrame) -> bool,
-) -> Result<()> {
-    let file = source.open_reader()?;
-    let data_offset = metadata.data_offset.ok_or(Error::MissingMetadata)?;
-    let record_len = metadata
-        .storage_widths
-        .iter()
-        .map(|v| *v as usize)
-        .sum::<usize>();
-    // Parallel readers call this once per chunk; don't read 8MB ahead for a small chunk.
-    // The extra `<data>` tag length covers the first chunk, whose buffer starts at the tag:
-    // without it the last row spills a few bytes past the buffer and costs a second full fill.
-    let capacity = limit
-        .saturating_mul(record_len)
-        .saturating_add(DATA_TAG_LEN)
-        .clamp(64 * 1024, 8 * 1024 * 1024);
-    let mut reader = BufReader::with_capacity(capacity, file);
-
-    seek_to_data(&mut reader, data_offset, ds_format, offset == 0)?;
-
-    let label_maps = shared.label_maps.as_ref();
-    let rules = missing_rules(ds_format);
-    let total_rows = metadata.row_count as usize;
-    let start_row = offset;
-    let end_row = (offset + limit).min(total_rows);
-
-    if start_row > 0 {
-        let byte_skip = (start_row as u64) * (record_len as u64);
-        // seek_relative keeps the bytes already buffered when the skip lands inside them.
-        reader.seek_relative(byte_skip as i64)?;
-    }
-
-    let col_indices: Vec<usize> = match columns {
-        Some(cols) => cols.to_vec(),
-        None => (0..metadata.variables.len()).collect(),
-    };
-    let any_labels = value_labels_as_strings
-        && col_indices
-            .iter()
-            .any(|&i| metadata.variables[i].value_label_name.is_some());
-    let numeric_only = !any_labels
-        && col_indices
-            .iter()
-            .all(|&i| matches!(metadata.variables[i].var_type, VarType::Numeric(_)))
-        && shared.strls.is_none();
-
-    let mut row_buf = vec![0u8; record_len];
-
-    let mut row_idx = start_row;
-    while row_idx < end_row {
-        let batch_rows = batch_size.min(end_row - row_idx).max(1);
-
-        let (col_indices, mut builders, col_offsets, col_widths, col_labels, mut string_scratch) =
-            build_column_builders(
-                metadata,
-                columns,
-                batch_rows,
-                label_maps,
-                value_labels_as_strings,
-            )?;
-
-        if numeric_only {
-            let plans =
-                build_numeric_plans(&col_indices, &metadata.variables, &col_offsets, &col_widths);
-            let mut read = 0usize;
-            while read < batch_rows {
-                reader.read_exact(&mut row_buf)?;
-                for plan in &plans {
-                    let slice = &row_buf[plan.offset..plan.offset + plan.width];
-                    match (&mut builders[plan.builder_idx], plan.kind) {
-                        (ColumnBuilder::Int8(b), NumericKind::Byte) => {
-                            if let Some(v) = read_i8(slice, rules) {
-                                b.append_value(v);
-                            } else {
-                                b.append_null();
-                            }
-                        }
-                        (ColumnBuilder::Int16(b), NumericKind::Int) => {
-                            if let Some(v) = read_i16(slice, endian, rules) {
-                                b.append_value(v);
-                            } else {
-                                b.append_null();
-                            }
-                        }
-                        (ColumnBuilder::Int32(b), NumericKind::Long) => {
-                            if let Some(v) = read_i32(slice, endian, rules) {
-                                b.append_value(v);
-                            } else {
-                                b.append_null();
-                            }
-                        }
-                        (ColumnBuilder::Float32(b), NumericKind::Float) => {
-                            if let Some(v) = read_f32(slice, endian, rules) {
-                                b.append_value(v);
-                            } else {
-                                b.append_null();
-                            }
-                        }
-                        (ColumnBuilder::Float64(b), NumericKind::Double) => {
-                            if let Some(v) = read_f64(slice, endian, rules) {
-                                b.append_value(v);
-                            } else {
-                                b.append_null();
-                            }
-                        }
-                        _ => {}
-                    }
-                }
-                read += 1;
-            }
-            row_idx += read;
-        } else {
-            let mut read = 0usize;
-            while read < batch_rows {
-                reader.read_exact(&mut row_buf)?;
-
-                for (i, &col_idx) in col_indices.iter().enumerate() {
-                    let col_offset = col_offsets[i];
-                    let width = col_widths[i];
-                    let slice = &row_buf[col_offset..col_offset + width];
-                    append_value(
-                        &mut builders[i],
-                        &metadata.variables[col_idx].var_type,
-                        slice,
-                        endian,
-                        rules,
-                        missing_string_as_null,
-                        shared.strls.as_ref().map(|v| v.as_ref()),
-                        ds_format,
-                        col_labels[i].as_deref(),
-                        metadata.encoding,
-                        string_scratch[i].as_mut(),
-                    )?;
-                }
-
-                read += 1;
-            }
-            row_idx += read;
-        }
-
-        let mut cols: Vec<Column> = Vec::with_capacity(builders.len());
-        for builder in builders {
-            cols.push(builder.finish().into());
-        }
-        let df = DataFrame::new_infer_height(cols).map_err(|e| Error::ParseError(e.to_string()))?;
-        if !on_batch(df) {
-            return Ok(());
-        }
-    }
-
-    if ds_format >= 117 && row_idx >= total_rows {
-        read_tag(&mut reader, b"</data>")?;
-    }
-
-    Ok(())
-}
-
-#[derive(Clone, Copy)]
-enum NumericKind {
-    Byte,
-    Int,
-    Long,
-    Float,
-    Double,
-}
-
-struct NumericPlan {
-    builder_idx: usize,
-    offset: usize,
-    width: usize,
-    kind: NumericKind,
-}
-
-fn build_numeric_plans(
-    col_indices: &[usize],
-    variables: &[crate::stata::types::Variable],
-    col_offsets: &[usize],
-    col_widths: &[usize],
-) -> Vec<NumericPlan> {
-    let mut plans = Vec::with_capacity(col_indices.len());
-    for (i, &col_idx) in col_indices.iter().enumerate() {
-        let kind = match variables[col_idx].var_type {
-            VarType::Numeric(NumericType::Byte) => NumericKind::Byte,
-            VarType::Numeric(NumericType::Int) => NumericKind::Int,
-            VarType::Numeric(NumericType::Long) => NumericKind::Long,
-            VarType::Numeric(NumericType::Float) => NumericKind::Float,
-            VarType::Numeric(NumericType::Double) => NumericKind::Double,
-            _ => continue,
-        };
-        plans.push(NumericPlan {
-            builder_idx: i,
-            offset: col_offsets[i],
-            width: col_widths[i],
-            kind,
-        });
-    }
-    plans
-}
-
-fn read_numeric_only(
-    reader: &mut BufReader<Box<dyn ReadSeek>>,
-    builders: &mut [ColumnBuilder],
-    plans: &[NumericPlan],
-    row_buf: &mut [u8],
-    total_rows: usize,
-    offset: usize,
-    limit: usize,
-    endian: Endian,
-    rules: crate::stata::value::MissingRules,
-) -> Result<usize> {
-    let mut rows_read = 0usize;
-    let start_row = offset;
-    let end_row = (offset + limit).min(total_rows);
-    if start_row > 0 {
-        let byte_skip = (start_row as u64) * (row_buf.len() as u64);
-        reader.seek(SeekFrom::Current(byte_skip as i64))?;
-    }
-    for _row_idx in start_row..end_row {
-        reader.read_exact(row_buf)?;
-        for plan in plans {
-            let slice = &row_buf[plan.offset..plan.offset + plan.width];
-            match (&mut builders[plan.builder_idx], plan.kind) {
-                (ColumnBuilder::Int8(b), NumericKind::Byte) => {
-                    if let Some(v) = read_i8(slice, rules) {
-                        b.append_value(v);
-                    } else {
-                        b.append_null();
-                    }
-                }
-                (ColumnBuilder::Int16(b), NumericKind::Int) => {
-                    if let Some(v) = read_i16(slice, endian, rules) {
-                        b.append_value(v);
-                    } else {
-                        b.append_null();
-                    }
-                }
-                (ColumnBuilder::Int32(b), NumericKind::Long) => {
-                    if let Some(v) = read_i32(slice, endian, rules) {
-                        b.append_value(v);
-                    } else {
-                        b.append_null();
-                    }
-                }
-                (ColumnBuilder::Float32(b), NumericKind::Float) => {
-                    if let Some(v) = read_f32(slice, endian, rules) {
-                        b.append_value(v);
-                    } else {
-                        b.append_null();
-                    }
-                }
-                (ColumnBuilder::Float64(b), NumericKind::Double) => {
-                    if let Some(v) = read_f64(slice, endian, rules) {
-                        b.append_value(v);
-                    } else {
-                        b.append_null();
-                    }
-                }
-                _ => {}
-            }
-        }
-        rows_read += 1;
-    }
-    Ok(rows_read)
-}
-
-/// Per selected column, in output order: its index in the file, builder, byte
-/// offset and width in the record, value labels, and string decode scratch.
-type ColumnSetup = (
-    Vec<usize>,
-    Vec<ColumnBuilder>,
-    Vec<usize>,
-    Vec<usize>,
-    Vec<Option<Arc<LabelMap>>>,
-    Vec<Option<StringScratch>>,
-);
-
-fn build_column_builders(
-    metadata: &Metadata,
-    columns: Option<&[usize]>,
-    capacity: usize,
-    label_maps: &HashMap<String, Arc<LabelMap>>,
-    value_labels_as_strings: bool,
-) -> Result<ColumnSetup> {
-    let col_indices: Vec<usize> = match columns {
-        Some(cols) => cols.to_vec(),
-        None => (0..metadata.variables.len()).collect(),
-    };
-
-    let mut builders = Vec::with_capacity(col_indices.len());
-    let mut offsets = Vec::with_capacity(col_indices.len());
-    let mut widths = Vec::with_capacity(col_indices.len());
-    let mut labels = Vec::with_capacity(col_indices.len());
-    let mut scratch = Vec::with_capacity(col_indices.len());
-
-    let mut running = 0usize;
-    let mut all_offsets = Vec::with_capacity(metadata.variables.len());
-    for w in &metadata.storage_widths {
-        all_offsets.push(running);
-        running += *w as usize;
-    }
-
-    for &idx in &col_indices {
-        let var = &metadata.variables[idx];
-        let name = var.name.as_str();
-        let label_map = if value_labels_as_strings {
-            var.value_label_name
-                .as_ref()
-                .and_then(|name| label_maps.get(name))
-                .cloned()
-        } else {
-            None
-        };
-
-        let builder =
-            match var.var_type {
-                VarType::Numeric(NumericType::Byte)
-                | VarType::Numeric(NumericType::Int)
-                | VarType::Numeric(NumericType::Long)
-                | VarType::Numeric(NumericType::Float)
-                | VarType::Numeric(NumericType::Double)
-                    if label_map.is_some() =>
-                {
-                    ColumnBuilder::Utf8(StringChunkedBuilder::new(name.into(), capacity))
-                }
-                VarType::Numeric(NumericType::Byte) => ColumnBuilder::Int8(
-                    PrimitiveChunkedBuilder::<Int8Type>::new(name.into(), capacity),
-                ),
-                VarType::Numeric(NumericType::Int) => ColumnBuilder::Int16(
-                    PrimitiveChunkedBuilder::<Int16Type>::new(name.into(), capacity),
-                ),
-                VarType::Numeric(NumericType::Long) => ColumnBuilder::Int32(
-                    PrimitiveChunkedBuilder::<Int32Type>::new(name.into(), capacity),
-                ),
-                VarType::Numeric(NumericType::Float) => ColumnBuilder::Float32(
-                    PrimitiveChunkedBuilder::<Float32Type>::new(name.into(), capacity),
-                ),
-                VarType::Numeric(NumericType::Double) => ColumnBuilder::Float64(
-                    PrimitiveChunkedBuilder::<Float64Type>::new(name.into(), capacity),
-                ),
-                VarType::Str(_) | VarType::StrL => {
-                    ColumnBuilder::Utf8(StringChunkedBuilder::new(name.into(), capacity))
-                }
-            };
-        builders.push(builder);
-        offsets.push(all_offsets[idx]);
-        widths.push(metadata.storage_widths[idx] as usize);
-        labels.push(label_map);
-        scratch.push(match var.var_type {
-            VarType::Str(_) | VarType::StrL => Some(StringScratch::new(
-                metadata.storage_widths[idx] as usize,
-                InvalidTextTally::new(metadata.diagnostics.as_ref(), idx, name, metadata.encoding),
-            )),
-            _ => None,
-        });
-    }
-
-    Ok((col_indices, builders, offsets, widths, labels, scratch))
-}
-
-fn append_value(
-    builder: &mut ColumnBuilder,
-    var_type: &VarType,
-    buf: &[u8],
-    endian: Endian,
-    rules: crate::stata::value::MissingRules,
-    missing_string_as_null: bool,
-    strls: Option<&HashMap<(u32, u64), Strl>>,
-    ds_format: u16,
-    label_map: Option<&LabelMap>,
-    encoding: &'static encoding_rs::Encoding,
-    scratch: Option<&mut StringScratch>,
-) -> Result<()> {
-    match (builder, var_type) {
-        (ColumnBuilder::Int8(b), VarType::Numeric(NumericType::Byte)) => {
-            if let Some(v) = read_i8(buf, rules) {
-                b.append_value(v);
-            } else {
-                b.append_null();
-            }
-        }
-        (ColumnBuilder::Int16(b), VarType::Numeric(NumericType::Int)) => {
-            if let Some(v) = read_i16(buf, endian, rules) {
-                b.append_value(v);
-            } else {
-                b.append_null();
-            }
-        }
-        (ColumnBuilder::Int32(b), VarType::Numeric(NumericType::Long)) => {
-            if let Some(v) = read_i32(buf, endian, rules) {
-                b.append_value(v);
-            } else {
-                b.append_null();
-            }
-        }
-        (ColumnBuilder::Utf8(b), VarType::Numeric(NumericType::Byte))
-        | (ColumnBuilder::Utf8(b), VarType::Numeric(NumericType::Int))
-        | (ColumnBuilder::Utf8(b), VarType::Numeric(NumericType::Long))
-        | (ColumnBuilder::Utf8(b), VarType::Numeric(NumericType::Float))
-        | (ColumnBuilder::Utf8(b), VarType::Numeric(NumericType::Double)) => match var_type {
-            VarType::Numeric(NumericType::Byte) => {
-                let v = read_i8(buf, rules).map(|v| v as i32);
-                append_labeled_int(b, v, label_map);
-            }
-            VarType::Numeric(NumericType::Int) => {
-                let v = read_i16(buf, endian, rules).map(|v| v as i32);
-                append_labeled_int(b, v, label_map);
-            }
-            VarType::Numeric(NumericType::Long) => {
-                let v = read_i32(buf, endian, rules);
-                append_labeled_int(b, v, label_map);
-            }
-            VarType::Numeric(NumericType::Float) => {
-                let v = read_f32(buf, endian, rules);
-                append_labeled_float(b, v.map(|v| v as f64), label_map);
-            }
-            VarType::Numeric(NumericType::Double) => {
-                let v = read_f64(buf, endian, rules);
-                append_labeled_float(b, v, label_map);
-            }
-            _ => b.append_null(),
-        },
-        (ColumnBuilder::Float32(b), VarType::Numeric(NumericType::Float)) => {
-            if let Some(v) = read_f32(buf, endian, rules) {
-                b.append_value(v);
-            } else {
-                b.append_null();
-            }
-        }
-        (ColumnBuilder::Float64(b), VarType::Numeric(NumericType::Double)) => {
-            if let Some(v) = read_f64(buf, endian, rules) {
-                b.append_value(v);
-            } else {
-                b.append_null();
-            }
-        }
-        (ColumnBuilder::Utf8(b), VarType::Str(_)) => {
-            let s = read_str_into(buf, encoding, scratch)?;
-            if missing_string_as_null && s.is_empty() {
-                b.append_null();
-            } else {
-                b.append_value(s);
-            }
-        }
-        (ColumnBuilder::Utf8(b), VarType::StrL) => {
-            let Some(strls) = strls else {
-                if missing_string_as_null {
-                    b.append_null();
-                } else {
-                    b.append_value("");
-                }
-                return Ok(());
-            };
-
-            let (v, o) = decode_strl_ref(buf, endian, ds_format)?;
-            let s = strls.get(&(v, o));
-            if let Some((s, had_errors)) = s {
-                if let Some(scratch) = scratch {
-                    scratch.invalid.record(*had_errors);
-                }
-                if missing_string_as_null && s.is_empty() {
-                    b.append_null();
-                } else {
-                    b.append_value(s);
-                }
-            } else if missing_string_as_null {
-                b.append_null();
-            } else {
-                b.append_value("");
-            }
-        }
-        _ => return Err(Error::ParseError("column type mismatch".to_string())),
-    }
-    Ok(())
-}
-
-fn read_str_into<'a>(
-    buf: &[u8],
-    encoding: &'static encoding_rs::Encoding,
-    scratch: Option<&'a mut StringScratch>,
-) -> Result<&'a str> {
-    let len = buf.iter().position(|&b| b == 0).unwrap_or(buf.len());
-    let input = &buf[..len];
-    let scratch = scratch.ok_or_else(|| Error::ParseError("missing string scratch".to_string()))?;
-    scratch.buf.clear();
-    let had_errors = crate::text_utils::decode_field_into(input, encoding, &mut scratch.buf);
-    scratch.invalid.record(had_errors);
-    // Trailing spaces are kept: Stata pads with NULs, so they are data.
-    Ok(scratch.buf.as_str())
-}
-
-/// A string column's reusable decoding buffer, and the tally of its values
-/// with malformed bytes.
-struct StringScratch {
-    buf: String,
-    invalid: InvalidTextTally,
-}
-
-impl StringScratch {
-    fn new(capacity: usize, invalid: InvalidTextTally) -> Self {
-        Self {
-            buf: String::with_capacity(capacity),
-            invalid,
-        }
-    }
-}
-
-const DATA_TAG_LEN: usize = b"<data>".len();
-
-/// Positions `reader` at the start of the row data (just past the `<data>`
-/// tag in 117+ files).
-///
-/// The tag is only read when `check_tag` is set (the chunk starting at row 0).
-/// Reading it fills the `BufReader`'s whole buffer from the *start* of the data
-/// section; a later chunk would then seek past that buffer and throw it away,
-/// costing a wasted read of up to the buffer size per chunk — free from a local
-/// page cache, but a full extra ranged GET per chunk against object storage.
-fn seek_to_data<R: Read + Seek>(
-    reader: &mut R,
-    data_offset: u64,
-    ds_format: u16,
-    check_tag: bool,
-) -> Result<()> {
-    if ds_format < 117 {
-        reader.seek(SeekFrom::Start(data_offset))?;
-    } else if check_tag {
-        reader.seek(SeekFrom::Start(data_offset))?;
-        read_tag(reader, b"<data>")?;
-    } else {
-        reader.seek(SeekFrom::Start(data_offset + DATA_TAG_LEN as u64))?;
-    }
-    Ok(())
+/// The text of a `str#` cell: up to its first NUL. Stata pads with NULs, so
+/// trailing spaces are data.
+fn str_bytes(cell: &[u8]) -> &[u8] {
+    let len = cell.iter().position(|&b| b == 0).unwrap_or(cell.len());
+    &cell[..len]
 }
 
 fn read_tag<R: Read>(reader: &mut R, tag: &[u8]) -> Result<()> {
@@ -717,20 +340,16 @@ fn read_tag<R: Read>(reader: &mut R, tag: &[u8]) -> Result<()> {
     Ok(())
 }
 
+/// The text of every strL of the file, by its reference.
 fn load_strls(
-    reader: &mut BufReader<Box<dyn ReadSeek>>,
+    source: &dyn ReadSource,
     metadata: &Metadata,
     endian: Endian,
     ds_format: u16,
-    encoding: &'static encoding_rs::Encoding,
-) -> Result<Option<HashMap<(u32, u64), Strl>>> {
-    let Some(strls_offset) = metadata.strls_offset else {
-        return Ok(None);
-    };
-    if ds_format < 117 {
-        return Ok(None);
-    }
-
+) -> Result<HashMap<(u32, u64), Strl>> {
+    // Only the formats with strLs have a map with their offset.
+    let strls_offset = metadata.strls_offset.ok_or(Error::MissingMetadata)?;
+    let reader = &mut BufReader::with_capacity(1 << 20, source.open_reader()?);
     reader.seek(SeekFrom::Start(strls_offset))?;
     read_tag(reader, b"<strls>")?;
 
@@ -748,7 +367,8 @@ fn load_strls(
                 let mut buf = vec![0u8; len];
                 reader.read_exact(&mut buf)?;
                 let mut s = String::new();
-                let had_errors = crate::text_utils::decode_field_into(&buf, encoding, &mut s);
+                let had_errors =
+                    crate::text_utils::decode_field_into(&buf, metadata.encoding, &mut s);
                 while s.ends_with('\0') {
                     s.pop();
                 }
@@ -764,7 +384,7 @@ fn load_strls(
         }
     }
 
-    Ok(Some(map))
+    Ok(map)
 }
 
 fn read_strl_header<R: Read>(
@@ -790,10 +410,7 @@ fn read_strl_header<R: Read>(
 /// 3 bytes, `o` 5. In 118+ the 8 bytes are one integer in the file's byte
 /// order with `v` in the first bytes, so `v` is the low part of a
 /// little-endian integer and the high part of a big-endian one.
-fn decode_strl_ref(buf: &[u8], endian: Endian, ds_format: u16) -> Result<(u32, u64)> {
-    let Some(bytes) = buf.get(..8).and_then(|b| <[u8; 8]>::try_from(b).ok()) else {
-        return Err(Error::ParseError("strl ref too short".to_string()));
-    };
+fn decode_strl_ref(bytes: [u8; 8], endian: Endian, ds_format: u16) -> (u32, u64) {
     if ds_format < 118 {
         let (v, o) = match endian {
             Endian::Little => (
@@ -805,7 +422,7 @@ fn decode_strl_ref(buf: &[u8], endian: Endian, ds_format: u16) -> Result<(u32, u
                 u32::from_be_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]),
             ),
         };
-        return Ok((v, o as u64));
+        return (v, o as u64);
     }
     let v_bits = if ds_format >= 119 { 24 } else { 16 };
     let o_bits = 64 - v_bits;
@@ -819,7 +436,7 @@ fn decode_strl_ref(buf: &[u8], endian: Endian, ds_format: u16) -> Result<(u32, u
             (z >> o_bits, z & ((1 << o_bits) - 1))
         }
     };
-    Ok((v as u32, o))
+    (v as u32, o)
 }
 
 fn read_u32_endian<R: Read>(reader: &mut R, endian: Endian) -> Result<u32> {
@@ -843,510 +460,34 @@ fn read_i32_endian<R: Read>(reader: &mut R, endian: Endian) -> Result<i32> {
     })
 }
 
-enum ColumnBuilder {
-    Int8(PrimitiveChunkedBuilder<Int8Type>),
-    Int16(PrimitiveChunkedBuilder<Int16Type>),
-    Int32(PrimitiveChunkedBuilder<Int32Type>),
-    Float32(PrimitiveChunkedBuilder<Float32Type>),
-    Float64(PrimitiveChunkedBuilder<Float64Type>),
-    Utf8(StringChunkedBuilder),
-}
-
-fn build_label_maps(metadata: &Metadata) -> HashMap<String, Arc<LabelMap>> {
-    let mut out = HashMap::new();
-    for vl in &metadata.value_labels {
-        let mut map = LabelMap::default();
-        for (key, value) in vl.mapping.iter() {
-            if let crate::stata::types::ValueLabelKey::Integer(v) = key {
-                map.insert_int(*v, value.clone());
-                map.insert_float(*v as f64, value.clone());
-            } else if let crate::stata::types::ValueLabelKey::Double(v) = key {
-                map.insert_float(*v, value.clone());
-            }
-        }
-        out.insert(vl.name.clone(), Arc::new(map));
-    }
-    out
-}
-
-#[derive(Default)]
-struct LabelMap {
-    int_map: HashMap<i32, String>,
-    float_map: HashMap<u64, String>,
-}
-
-impl LabelMap {
-    fn insert_int(&mut self, v: i32, label: String) {
-        self.int_map.insert(v, label);
-    }
-
-    fn insert_float(&mut self, v: f64, label: String) {
-        self.float_map.insert(v.to_bits(), label);
-    }
-
-    fn get_int(&self, v: i32) -> Option<&String> {
-        self.int_map.get(&v)
-    }
-
-    fn get_float(&self, v: f64) -> Option<&String> {
-        self.float_map.get(&v.to_bits())
-    }
-}
-
-fn append_labeled_int(
-    builder: &mut StringChunkedBuilder,
-    v: Option<i32>,
-    labels: Option<&LabelMap>,
-) {
-    if let Some(v) = v {
-        if let Some(labels) = labels {
-            if let Some(label) = labels.get_int(v) {
-                builder.append_value(label);
-                return;
-            }
-        }
-        builder.append_value(v.to_string());
-    } else {
-        builder.append_null();
-    }
-}
-
-fn append_labeled_float(
-    builder: &mut StringChunkedBuilder,
-    v: Option<f64>,
-    labels: Option<&LabelMap>,
-) {
-    if let Some(v) = v {
-        if let Some(labels) = labels {
-            if let Some(label) = labels.get_float(v) {
-                builder.append_value(label);
-                return;
-            }
-        }
-        builder.append_value(v.to_string());
-    } else {
-        builder.append_null();
-    }
-}
-
-impl ColumnBuilder {
-    fn finish(self) -> Series {
-        match self {
-            ColumnBuilder::Int8(b) => b.finish().into_series(),
-            ColumnBuilder::Int16(b) => b.finish().into_series(),
-            ColumnBuilder::Int32(b) => b.finish().into_series(),
-            ColumnBuilder::Float32(b) => b.finish().into_series(),
-            ColumnBuilder::Float64(b) => b.finish().into_series(),
-            ColumnBuilder::Utf8(b) => b.finish().into_series(),
-        }
-    }
-}
-
-// ─── Informative null code paths ──────────────────────────────────────────────
-// These functions are only called when InformativeNullOpts is Some.
-// The existing fast path above is completely unchanged.
-
-/// Returns the indicator string for a user-missing value, given the missing offset (1-26).
-/// Checks the label map first if `use_value_labels` is true.
-fn indicator_from_offset(
-    offset: u8,
-    raw_value: i32,
-    label_map: Option<&LabelMap>,
-    use_value_labels: bool,
-) -> String {
-    if use_value_labels {
-        if let Some(label_map) = label_map {
-            if let Some(label) = label_map.get_int(raw_value) {
-                return label.clone();
-            }
-        }
-    }
-    offset_to_stata_label(offset)
-}
-
-/// Informative-null read of a full batch. Returns a DataFrame where indicator columns
-/// are appended after all data columns (caller must apply mode transformation).
-pub fn read_data_frame_range_with_indicators(
-    source: &dyn ReadSource,
-    metadata: &Metadata,
-    endian: Endian,
-    ds_format: u16,
-    columns: Option<&[usize]>,
-    offset: usize,
-    limit: usize,
-    missing_string_as_null: bool,
-    value_labels_as_strings: bool,
-    shared: &SharedDecode,
-    indicator_cols: &HashSet<String>,
-    use_value_labels: bool,
-    indicator_suffix: &str,
-) -> Result<DataFrame> {
-    let file = source.open_reader()?;
-    let data_offset = metadata.data_offset.ok_or(Error::MissingMetadata)?;
-    let mut reader = BufReader::with_capacity(8 * 1024 * 1024, file);
-
-    seek_to_data(&mut reader, data_offset, ds_format, offset == 0)?;
-
-    let label_maps = shared.label_maps.as_ref();
-    let rules = missing_rules(ds_format);
-
-    let (col_indices, mut builders, col_offsets, col_widths, mut col_labels, mut string_scratch) =
-        build_column_builders(
-            metadata,
-            columns,
-            limit,
-            label_maps,
-            value_labels_as_strings,
-        )?;
-
-    if use_value_labels {
-        for (i, &col_idx) in col_indices.iter().enumerate() {
-            col_labels[i] = metadata.variables[col_idx]
-                .value_label_name
-                .as_ref()
-                .and_then(|name| label_maps.get(name))
-                .cloned();
-        }
-    }
-
-    // Build parallel indicator builders for columns in indicator_cols
-    let mut null_builders: Vec<Option<StringChunkedBuilder>> = col_indices
-        .iter()
-        .map(|&idx| {
-            let var = &metadata.variables[idx];
-            let is_numeric = matches!(var.var_type, VarType::Numeric(_));
-            if is_numeric && indicator_cols.contains(&var.name) {
-                let ind_name = format!("{}{}", var.name, indicator_suffix);
-                Some(StringChunkedBuilder::new(ind_name.as_str().into(), limit))
-            } else {
-                None
-            }
-        })
-        .collect();
-
-    let record_len = metadata
-        .storage_widths
-        .iter()
-        .map(|v| *v as usize)
-        .sum::<usize>();
-    let mut row_buf = vec![0u8; record_len];
-
-    let total_rows = metadata.row_count as usize;
-    let start_row = offset;
-    let end_row = (offset + limit).min(total_rows);
-
-    if start_row > 0 {
-        let byte_skip = (start_row as u64) * (record_len as u64);
-        reader.seek(SeekFrom::Current(byte_skip as i64))?;
-    }
-
-    for _row_idx in start_row..end_row {
-        reader.read_exact(&mut row_buf)?;
-
-        for (i, &col_idx) in col_indices.iter().enumerate() {
-            let col_offset = col_offsets[i];
-            let width = col_widths[i];
-            let slice = &row_buf[col_offset..col_offset + width];
-
-            if let Some(ref mut null_builder) = null_builders[i] {
-                // This column needs indicator tracking — use tagged path
-                append_value_tagged(
-                    &mut builders[i],
-                    null_builder,
-                    &metadata.variables[col_idx].var_type,
-                    slice,
-                    endian,
-                    rules,
-                    missing_string_as_null,
-                    shared.strls.as_ref().map(|v| v.as_ref()),
-                    ds_format,
-                    col_labels[i].as_deref(),
-                    metadata.encoding,
-                    string_scratch[i].as_mut(),
-                    use_value_labels,
-                )?;
-            } else {
-                // No indicator — use the regular (fast) path
-                append_value(
-                    &mut builders[i],
-                    &metadata.variables[col_idx].var_type,
-                    slice,
-                    endian,
-                    rules,
-                    missing_string_as_null,
-                    shared.strls.as_ref().map(|v| v.as_ref()),
-                    ds_format,
-                    col_labels[i].as_deref(),
-                    metadata.encoding,
-                    string_scratch[i].as_mut(),
-                )?;
-            }
-        }
-    }
-
-    if ds_format >= 117 && offset + (end_row - start_row) >= total_rows {
-        read_tag(&mut reader, b"</data>")?;
-    }
-
-    // Build the DataFrame: data columns first, then indicator columns appended
-    let mut cols: Vec<Column> =
-        Vec::with_capacity(builders.len() + null_builders.iter().filter(|b| b.is_some()).count());
-    for builder in builders {
-        cols.push(builder.finish().into());
-    }
-    for b in null_builders.into_iter().flatten() {
-        cols.push(b.finish().into_series().into());
-    }
-
-    Ok(DataFrame::new_infer_height(cols)?)
-}
-
-fn append_value_tagged(
-    builder: &mut ColumnBuilder,
-    null_builder: &mut StringChunkedBuilder,
-    var_type: &VarType,
-    buf: &[u8],
-    endian: Endian,
-    rules: crate::stata::value::MissingRules,
-    missing_string_as_null: bool,
-    strls: Option<&HashMap<(u32, u64), Strl>>,
-    ds_format: u16,
-    label_map: Option<&LabelMap>,
-    encoding: &'static encoding_rs::Encoding,
-    scratch: Option<&mut StringScratch>,
-    use_value_labels: bool,
-) -> Result<()> {
-    match (builder, var_type) {
-        (ColumnBuilder::Int8(b), VarType::Numeric(NumericType::Byte)) => {
-            let (val, offset) = read_i8_tagged(buf, rules);
-            match (val, offset) {
-                (Some(v), _) => {
-                    b.append_value(v);
-                    null_builder.append_null();
-                }
-                (None, Some(k)) => {
-                    b.append_null();
-                    let raw = rules.system_missing_int32 + k as i32;
-                    null_builder.append_value(indicator_from_offset(
-                        k,
-                        raw,
-                        label_map,
-                        use_value_labels,
-                    ));
-                }
-                (None, None) => {
-                    b.append_null();
-                    null_builder.append_null();
-                }
-            }
-        }
-        (ColumnBuilder::Int16(b), VarType::Numeric(NumericType::Int)) => {
-            let (val, offset) = read_i16_tagged(buf, endian, rules);
-            match (val, offset) {
-                (Some(v), _) => {
-                    b.append_value(v);
-                    null_builder.append_null();
-                }
-                (None, Some(k)) => {
-                    b.append_null();
-                    let raw = rules.system_missing_int32 + k as i32;
-                    null_builder.append_value(indicator_from_offset(
-                        k,
-                        raw,
-                        label_map,
-                        use_value_labels,
-                    ));
-                }
-                (None, None) => {
-                    b.append_null();
-                    null_builder.append_null();
-                }
-            }
-        }
-        (ColumnBuilder::Int32(b), VarType::Numeric(NumericType::Long)) => {
-            let (val, offset) = read_i32_tagged(buf, endian, rules);
-            match (val, offset) {
-                (Some(v), _) => {
-                    b.append_value(v);
-                    null_builder.append_null();
-                }
-                (None, Some(k)) => {
-                    b.append_null();
-                    let raw = rules.system_missing_int32 + k as i32;
-                    null_builder.append_value(indicator_from_offset(
-                        k,
-                        raw,
-                        label_map,
-                        use_value_labels,
-                    ));
-                }
-                (None, None) => {
-                    b.append_null();
-                    null_builder.append_null();
-                }
-            }
-        }
-        (ColumnBuilder::Float32(b), VarType::Numeric(NumericType::Float)) => {
-            let (val, offset) = read_f32_tagged(buf, endian, rules);
-            match (val, offset) {
-                (Some(v), _) => {
-                    b.append_value(v);
-                    null_builder.append_null();
-                }
-                (None, Some(k)) => {
-                    b.append_null();
-                    let raw = rules.system_missing_int32 + k as i32;
-                    null_builder.append_value(indicator_from_offset(
-                        k,
-                        raw,
-                        label_map,
-                        use_value_labels,
-                    ));
-                }
-                (None, None) => {
-                    b.append_null();
-                    null_builder.append_null();
-                }
-            }
-        }
-        (ColumnBuilder::Float64(b), VarType::Numeric(NumericType::Double)) => {
-            let (val, offset) = read_f64_tagged(buf, endian, rules);
-            match (val, offset) {
-                (Some(v), _) => {
-                    b.append_value(v);
-                    null_builder.append_null();
-                }
-                (None, Some(k)) => {
-                    b.append_null();
-                    let raw = rules.system_missing_int32 + k as i32;
-                    null_builder.append_value(indicator_from_offset(
-                        k,
-                        raw,
-                        label_map,
-                        use_value_labels,
-                    ));
-                }
-                (None, None) => {
-                    b.append_null();
-                    null_builder.append_null();
-                }
-            }
-        }
-        (b @ ColumnBuilder::Utf8(_), vt @ VarType::Numeric(_)) => {
-            let offset = match vt {
-                VarType::Numeric(NumericType::Byte) => read_i8_tagged(buf, rules).1,
-                VarType::Numeric(NumericType::Int) => read_i16_tagged(buf, endian, rules).1,
-                VarType::Numeric(NumericType::Long) => read_i32_tagged(buf, endian, rules).1,
-                VarType::Numeric(NumericType::Float) => read_f32_tagged(buf, endian, rules).1,
-                VarType::Numeric(NumericType::Double) => read_f64_tagged(buf, endian, rules).1,
-                _ => None,
-            };
-            if let Some(k) = offset {
-                if let ColumnBuilder::Utf8(builder) = b {
-                    builder.append_null();
-                }
-                let raw = rules.system_missing_int32 + k as i32;
-                null_builder.append_value(indicator_from_offset(
-                    k,
-                    raw,
-                    label_map,
-                    use_value_labels,
-                ));
-            } else {
-                null_builder.append_null();
-                append_value(
-                    b,
-                    vt,
-                    buf,
-                    endian,
-                    rules,
-                    missing_string_as_null,
-                    strls,
-                    ds_format,
-                    label_map,
-                    encoding,
-                    scratch,
-                )?;
-            }
-        }
-        // Strings have no extended missing in Stata — fall through to regular path
-        (b, vt) => {
-            null_builder.append_null();
-            append_value(
-                b,
-                vt,
-                buf,
-                endian,
-                rules,
-                missing_string_as_null,
-                strls,
-                ds_format,
-                label_map,
-                encoding,
-                scratch,
-            )?;
-        }
-    }
-    Ok(())
-}
-
 #[cfg(test)]
-mod strl_ref_tests {
-    use super::*;
+mod tests {
+    use super::{decode_strl_ref, str_bytes};
+    use crate::stata::types::Endian;
 
     #[test]
     fn strl_refs_split_v_and_o_by_format_in_file_byte_order() {
-        let cases: [(&[u8; 8], Endian, u16); 6] = [
-            (&[4, 0, 0, 0, 1, 0, 0, 0], Endian::Little, 117),
-            (&[0, 0, 0, 4, 0, 0, 0, 1], Endian::Big, 117),
-            (&[4, 0, 1, 0, 0, 0, 0, 0], Endian::Little, 118),
-            (&[0, 4, 0, 0, 0, 0, 0, 1], Endian::Big, 118),
-            (&[4, 0, 0, 1, 0, 0, 0, 0], Endian::Little, 119),
-            (&[0, 0, 4, 0, 0, 0, 0, 1], Endian::Big, 119),
+        let cases = [
+            ([4, 0, 0, 0, 1, 0, 0, 0], Endian::Little, 117),
+            ([0, 0, 0, 4, 0, 0, 0, 1], Endian::Big, 117),
+            ([4, 0, 1, 0, 0, 0, 0, 0], Endian::Little, 118),
+            ([0, 4, 0, 0, 0, 0, 0, 1], Endian::Big, 118),
+            ([4, 0, 0, 1, 0, 0, 0, 0], Endian::Little, 119),
+            ([0, 0, 4, 0, 0, 0, 0, 1], Endian::Big, 119),
         ];
-        for (buf, endian, format) in cases {
-            let got = decode_strl_ref(buf, endian, format).expect("8 bytes");
+        for (cell, endian, format) in cases {
+            let got = decode_strl_ref(cell, endian, format);
             assert_eq!(got, (4, 1), "{endian:?} {format}");
         }
         // 119 allows v above 16 bits.
-        let got = decode_strl_ref(&[0x01, 0x00, 0x01, 0, 0, 0, 0, 0x02], Endian::Big, 119);
-        assert_eq!(got.expect("8 bytes"), (0x01_0001, 2));
-    }
-}
-
-#[cfg(test)]
-mod read_str_tests {
-    use super::{read_str_into, InvalidTextTally, StringScratch};
-
-    /// A tally for a read that collects no warnings.
-    fn no_tally() -> InvalidTextTally {
-        InvalidTextTally::new(None, 0, "", encoding_rs::UTF_8)
+        let got = decode_strl_ref([0x01, 0x00, 0x01, 0, 0, 0, 0, 0x02], Endian::Big, 119);
+        assert_eq!(got, (0x01_0001, 2));
     }
 
     #[test]
-    fn strings_longer_in_utf8_are_decoded_whole() {
-        // A str10 holding "Düsseldorf" in Windows-1252: 11 bytes in UTF-8.
-        let field = b"D\xfcsseldorf";
-        let encoding = encoding_rs::WINDOWS_1252;
-        let mut scratch = StringScratch::new(field.len(), no_tally());
-        let s = read_str_into(field, encoding, Some(&mut scratch)).unwrap();
-        assert_eq!(s, "Düsseldorf");
-    }
-
-    #[test]
-    fn strings_stop_at_nul() {
-        let encoding = encoding_rs::WINDOWS_1252;
-        let mut scratch = StringScratch::new(8, no_tally());
-        let s = read_str_into(b"K\xf6ln\0x  ", encoding, Some(&mut scratch)).unwrap();
-        assert_eq!(s, "Köln");
-    }
-
-    #[test]
-    fn strings_keep_trailing_spaces() {
-        // Stata pads with NULs, so spaces are part of the value.
-        let encoding = encoding_rs::WINDOWS_1252;
-        let mut scratch = StringScratch::new(8, no_tally());
-        let s = read_str_into(b"K\xf6ln  \0x", encoding, Some(&mut scratch)).unwrap();
-        assert_eq!(s, "Köln  ");
+    fn strings_stop_at_nul_and_keep_trailing_spaces() {
+        assert_eq!(str_bytes(b"ab\0x  "), b"ab");
+        assert_eq!(str_bytes(b"ab  \0x"), b"ab  ");
+        assert_eq!(str_bytes(b"ab"), b"ab");
     }
 }

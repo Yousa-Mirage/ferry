@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use encoding_rs::Encoding;
 use polars_readstat_rs::{
-    CatalogMap, Diagnostics, InformativeNullColumns, InformativeNullMode, InformativeNullOpts,
-    ReadStatFormat, ScanOptions, read_sas7bcat, read_sas7bcat_with_diagnostics,
+    CatalogMap, Diagnostics, MissingCodeOptions, ReadStatFormat, ScanOptions, read_sas7bcat,
+    read_sas7bcat_with_diagnostics,
 };
 use savvy::{ListSexp, NumericScalar, Sexp, StringSexp};
 
@@ -96,30 +96,22 @@ impl ReadOptions {
     pub fn scan_options(&self, diagnostics: Arc<Diagnostics>) -> savvy::Result<ScanOptions> {
         let catalog = read_catalog(self.catalog_file.as_deref(), Some(&diagnostics))?;
         Ok(ScanOptions {
+            columns: self.columns.clone(),
+            offset: self.skip,
+            n_rows: self.n_max,
             threads: self.threads,
-            value_labels_as_strings: Some(self.value_labels),
-            missing_string_as_null: Some(self.empty_string_as_null),
-            // Rows come out in file order whatever the number of threads.
-            preserve_order: Some(true),
+            value_labels_as_strings: self.value_labels,
+            missing_string_as_null: self.empty_string_as_null,
             keep_user_missing: self.user_na,
             sas_catalog: catalog.map(Arc::new),
             stata_encoding: encoding(self.encoding.as_deref())?,
-            informative_nulls: self
-                .missing_codes
-                .as_ref()
-                .map(|codes| InformativeNullOpts {
-                    columns: match codes {
-                        MissingCodes::All => InformativeNullColumns::All,
-                        MissingCodes::Columns(names) => {
-                            InformativeNullColumns::Selected(names.clone())
-                        }
-                    },
-                    mode: InformativeNullMode::SeparateColumn {
-                        suffix: MISSING_CODES_SUFFIX.to_string(),
-                    },
-                    // The codes only: their labels are in the metadata.
-                    use_value_labels: false,
-                }),
+            missing_codes: self.missing_codes.as_ref().map(|codes| MissingCodeOptions {
+                columns: match codes {
+                    MissingCodes::All => None,
+                    MissingCodes::Columns(names) => Some(names.clone()),
+                },
+                suffix: MISSING_CODES_SUFFIX.to_string(),
+            }),
             diagnostics: Some(diagnostics),
             ..ScanOptions::default()
         })

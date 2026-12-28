@@ -207,28 +207,6 @@ pub fn decode_string(bytes: &[u8], encoding_byte: u8, encoding: &'static Encodin
     crate::text_utils::decode_field(bytes, encoding)
 }
 
-/// Decode bytes into `out` without allocating a String per call.
-///
-/// For valid UTF-8 this is a plain memcpy. For Latin-1 (encoding_byte 29) each
-/// byte is converted in place. Other text is decoded as `decode_field_into`
-/// does (a cut-off last character dropped, other malformed bytes U+FFFD),
-/// returning whether there were malformed bytes.
-pub(crate) fn decode_string_into(
-    bytes: &[u8],
-    encoding_byte: u8,
-    encoding: &'static Encoding,
-    out: &mut String,
-) -> bool {
-    if encoding_byte == 29 {
-        // Latin-1: each byte is the code point U+0000..U+00FF.
-        out.extend(bytes.iter().map(|&b| char::from(b)));
-        return false;
-    }
-
-    // Valid UTF-8 is a plain memcpy, with no allocation.
-    crate::text_utils::decode_field_into(bytes, encoding, out)
-}
-
 #[cfg(test)]
 mod tests {
     use super::{

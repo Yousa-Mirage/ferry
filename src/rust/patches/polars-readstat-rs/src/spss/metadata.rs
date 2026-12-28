@@ -1,7 +1,9 @@
-use crate::metadata_df::MetadataAccumulator;
 use crate::spss::error::{Error, Result};
-use crate::spss::types::{ColumnPlan, Endian, FormatClass, Header, Metadata, VarType};
+use crate::spss::types::{
+    ColumnPlan, Endian, FormatClass, Header, Metadata, ValueLabel, ValueLabelKey, VarType,
+};
 use crate::text_utils::decode_field;
+use crate::variables::VariableMetadata;
 use std::io::{Read, Seek, SeekFrom};
 
 /// Discard `n` bytes by reading them into a stack buffer.
@@ -134,11 +136,12 @@ pub fn read_metadata<R: Read + Seek>(reader: &mut R, header: &Header) -> Result<
     let encoding = prescan_char_encoding(reader, header).unwrap_or(encoding_rs::WINDOWS_1252);
 
     let mut variables: Vec<ColumnPlan> = Vec::with_capacity(capacity);
-    let mut acc = MetadataAccumulator::with_capacity(capacity);
+    // What the file says about each variable, in step with `variables`.
+    let mut table: Vec<VariableMetadata> = Vec::with_capacity(capacity);
 
     let row_count = header.row_count.max(0) as u64;
     let data_offset: Option<u64>;
-    let mut value_labels_out: Vec<crate::spss::types::ValueLabel> = Vec::new();
+    let mut value_labels_out: Vec<ValueLabel> = Vec::new();
 
     let mut last_var_index: Option<usize> = None;
     let mut label_set_index = 0usize;
@@ -161,7 +164,7 @@ pub fn read_metadata<R: Read + Seek>(reader: &mut R, header: &Header) -> Result<
                     encoding,
                     last_var_index,
                     &mut variables,
-                    &mut acc,
+                    &mut table,
                     &mut current_offset,
                 )? {
                     offset_to_idx.insert(plan.offset, variables.len());
@@ -175,7 +178,7 @@ pub fn read_metadata<R: Read + Seek>(reader: &mut R, header: &Header) -> Result<
                     header,
                     encoding,
                     &mut variables,
-                    &mut acc,
+                    &mut table,
                     &mut value_labels_out,
                     &mut label_set_index,
                     &offset_to_idx,
@@ -194,21 +197,7 @@ pub fn read_metadata<R: Read + Seek>(reader: &mut R, header: &Header) -> Result<
                 let size = read_u32(reader, header.endian)? as usize;
                 let count = read_u32(reader, header.endian)? as usize;
                 let data_len = size * count;
-                if subtype == SUBTYPE_INTEGER_INFO && data_len >= 8 * 4 {
-                    let mut buf = vec![0u8; data_len];
-                    reader.read_exact(&mut buf)?;
-                    if let Some(new_enc) = parse_integer_info_encoding(&buf, header)? {
-                        if new_enc != encoding {
-                            redecode_all(
-                                &mut variables,
-                                &mut acc,
-                                &mut value_labels_out,
-                                encoding,
-                                new_enc,
-                            );
-                        }
-                    }
-                } else if subtype == SUBTYPE_VAR_DISPLAY && data_len > 0 {
+                if subtype == SUBTYPE_VAR_DISPLAY && data_len > 0 {
                     let mut buf = vec![0u8; data_len];
                     reader.read_exact(&mut buf)?;
                     parse_variable_display_parameters(
@@ -216,37 +205,19 @@ pub fn read_metadata<R: Read + Seek>(reader: &mut R, header: &Header) -> Result<
                         header,
                         count,
                         &mut variables,
-                        &mut acc,
+                        &mut table,
                     )?;
-                } else if subtype == SUBTYPE_CHAR_ENCODING && data_len > 0 {
-                    let mut buf = vec![0u8; data_len];
-                    reader.read_exact(&mut buf)?;
-                    if let Ok(codepage) = std::str::from_utf8(&buf) {
-                        if let Some(new_enc) =
-                            encoding_rs::Encoding::for_label(codepage.trim().as_bytes())
-                        {
-                            if new_enc != encoding {
-                                redecode_all(
-                                    &mut variables,
-                                    &mut acc,
-                                    &mut value_labels_out,
-                                    encoding,
-                                    new_enc,
-                                );
-                            }
-                        }
-                    }
                 } else if subtype == SUBTYPE_VERY_LONG_STR && data_len > 0 {
                     let mut buf = vec![0u8; data_len];
                     reader.read_exact(&mut buf)?;
                     parse_very_long_string_record(&buf, &mut variables, &mut ghosts)?;
-                    flush_long_names(&mut pending_long_names, &mut variables, &mut acc, &ghosts)?;
+                    flush_long_names(&mut pending_long_names, &mut variables, &mut table, &ghosts)?;
                 } else if subtype == SUBTYPE_LONG_VAR_NAME && data_len > 0 {
                     let mut buf = vec![0u8; data_len];
                     reader.read_exact(&mut buf)?;
                     pending_long_names = Some(buf);
                 } else if subtype == SUBTYPE_LONG_STRING_VALUE_LABELS && data_len > 0 {
-                    flush_long_names(&mut pending_long_names, &mut variables, &mut acc, &ghosts)?;
+                    flush_long_names(&mut pending_long_names, &mut variables, &mut table, &ghosts)?;
                     let mut buf = vec![0u8; data_len];
                     reader.read_exact(&mut buf)?;
                     parse_long_string_value_labels(
@@ -254,12 +225,12 @@ pub fn read_metadata<R: Read + Seek>(reader: &mut R, header: &Header) -> Result<
                         header,
                         encoding,
                         &mut variables,
-                        &mut acc,
+                        &mut table,
                         &mut value_labels_out,
                         &mut label_set_index,
                     )?;
                 } else if subtype == SUBTYPE_LONG_STRING_MISSING_VALUES && data_len > 0 {
-                    flush_long_names(&mut pending_long_names, &mut variables, &mut acc, &ghosts)?;
+                    flush_long_names(&mut pending_long_names, &mut variables, &mut table, &ghosts)?;
                     let mut buf = vec![0u8; data_len];
                     reader.read_exact(&mut buf)?;
                     parse_long_string_missing_values(&buf, header, encoding, &mut variables)?;
@@ -268,7 +239,7 @@ pub fn read_metadata<R: Read + Seek>(reader: &mut R, header: &Header) -> Result<
                 }
             }
             REC_TYPE_DICT_TERMINATION => {
-                flush_long_names(&mut pending_long_names, &mut variables, &mut acc, &ghosts)?;
+                flush_long_names(&mut pending_long_names, &mut variables, &mut table, &ghosts)?;
                 let _filler = read_u32(reader, header.endian)?;
                 data_offset = Some(reader.stream_position()?);
                 break;
@@ -283,19 +254,11 @@ pub fn read_metadata<R: Read + Seek>(reader: &mut R, header: &Header) -> Result<
     }
 
     // Coalesce very-long-string continuation segments.
-    coalesce_very_long_strings(&mut variables, &mut acc)?;
-
-    // Row count from the number-of-cases extension record overrides the header value.
-    // (We don't parse subtype 16 above, but keep the header-derived count as a fallback.)
-    let _ = row_count; // already set from header
-
-    let metadata_df = acc
-        .into_dataframe()
-        .map_err(|e| Error::ParseError(e.to_string()))?;
+    coalesce_very_long_strings(&mut variables, &mut table)?;
 
     Ok(Metadata {
         variables,
-        metadata_df,
+        table,
         row_count,
         data_offset,
         encoding,
@@ -306,7 +269,7 @@ pub fn read_metadata<R: Read + Seek>(reader: &mut R, header: &Header) -> Result<
 
 fn coalesce_very_long_strings(
     variables: &mut Vec<ColumnPlan>,
-    acc: &mut MetadataAccumulator,
+    table: &mut Vec<VariableMetadata>,
 ) -> Result<()> {
     let mut i = 0usize;
     while i < variables.len() {
@@ -334,23 +297,23 @@ fn coalesce_very_long_strings(
         let total_width: usize = variables[i..end].iter().map(|v| v.width).sum();
         variables[i].width = total_width;
         variables.drain(i + 1..end);
-        acc.drain(i + 1..end);
-        acc.set_string_width_bytes(i, Some(string_len as i32));
+        table.drain(i + 1..end);
         // The segments' formats say 255; the string is longer.
-        acc.set_format(i, Some(format!("A{string_len}")));
+        table[i].format = Some(format!("A{string_len}"));
         i += 1;
     }
     Ok(())
 }
 
-/// Returns `(plan, pushed_to_acc)` — `None` if this is a string-continuation record.
+/// Reads a variable, adding what the file says about it to `table`. `None` if
+/// the record is a string continuation.
 fn read_variable_record<R: Read + Seek>(
     reader: &mut R,
     header: &Header,
     encoding: &'static encoding_rs::Encoding,
     last_var_index: Option<usize>,
     variables: &mut [ColumnPlan],
-    acc: &mut MetadataAccumulator,
+    table: &mut Vec<VariableMetadata>,
     current_offset: &mut usize,
 ) -> Result<Option<ColumnPlan>> {
     let mut buf = [0u8; 28];
@@ -360,7 +323,6 @@ fn read_variable_record<R: Read + Seek>(
     let has_label = read_i32(&buf[4..8], header.endian);
     let n_missing = read_i32(&buf[8..12], header.endian);
     let print_format = read_i32(&buf[12..16], header.endian);
-    let write_format = read_i32(&buf[16..20], header.endian);
     let name = read_name(&buf[20..28]);
 
     if typ < 0 {
@@ -383,8 +345,6 @@ fn read_variable_record<R: Read + Seek>(
     *current_offset += width;
 
     let (format_type, format_width, format_decimals) = decode_format(print_format);
-    let (write_format_type, write_format_width, write_format_decimals) =
-        decode_format(write_format);
     let format_class = format_class_from_type(format_type);
 
     let mut label: Option<String> = None;
@@ -400,7 +360,6 @@ fn read_variable_record<R: Read + Seek>(
 
     let mut missing_range = false;
     let mut missing_doubles = Vec::new();
-    let mut missing_double_bits = Vec::new();
     let mut missing_strings = Vec::new();
     if n_missing != 0 {
         let mut n = n_missing;
@@ -413,9 +372,7 @@ fn read_variable_record<R: Read + Seek>(
             let mut raw = [0u8; 8];
             reader.read_exact(&mut raw)?;
             if var_type == VarType::Numeric {
-                let v = read_f64(&raw, header.endian);
-                missing_doubles.push(v);
-                missing_double_bits.push(v.to_bits());
+                missing_doubles.push(read_f64(&raw, header.endian));
             } else {
                 let s = decode_string(&raw, header.endian, encoding);
                 missing_strings.push(s);
@@ -423,44 +380,28 @@ fn read_variable_record<R: Read + Seek>(
         }
     }
 
-    acc.push(
-        name.clone(),
+    // A range is the first two values, with maybe a single value after it.
+    let range = missing_doubles.get(..2).filter(|_| missing_range);
+    let single = if missing_range {
+        missing_doubles.get(2..).unwrap_or_default()
+    } else {
+        &missing_doubles[..]
+    };
+    let mut missing_values: Vec<String> = single.iter().map(f64::to_string).collect();
+    missing_values.extend_from_slice(&missing_strings);
+    table.push(VariableMetadata {
+        name: name.clone(),
         label,
-        super::format_string(
+        format: super::format_string(
             format_type.into(),
             format_width.into(),
             format_decimals.into(),
         ),
-        Some(format_type as i32),
-        Some(format_width as i32),
-        Some(format_decimals as i32),
-    );
-    let acc_idx = acc.len() - 1;
-    acc.set_string_width_bytes(
-        acc_idx,
-        if string_len > 0 {
-            Some(string_len as i32)
-        } else {
-            None
-        },
-    );
-    if missing_range {
-        if missing_doubles.len() >= 2 {
-            let lo = missing_doubles[0].min(missing_doubles[1]);
-            let hi = missing_doubles[0].max(missing_doubles[1]);
-            acc.set_missing_range(acc_idx, Some(open_end(lo)), Some(open_end(hi)));
-        }
-        if let Some(discrete) = missing_doubles.get(2) {
-            acc.set_missing_discrete(acc_idx, Some(vec![discrete.to_string()]));
-        }
-    } else if !missing_doubles.is_empty() {
-        acc.set_missing_discrete(
-            acc_idx,
-            Some(missing_doubles.iter().map(|v| v.to_string()).collect()),
-        );
-    } else if !missing_strings.is_empty() {
-        acc.set_missing_discrete(acc_idx, Some(missing_strings.clone()));
-    }
+        is_string: string_len > 0,
+        missing_values,
+        missing_range: range.map(|v| (open_end(v[0].min(v[1])), open_end(v[0].max(v[1])))),
+        ..Default::default()
+    });
 
     Ok(Some(ColumnPlan {
         name: name.clone(),
@@ -469,14 +410,10 @@ fn read_variable_record<R: Read + Seek>(
         width,
         string_len,
         format_class,
-        write_format_type,
-        write_format_width,
-        write_format_decimals,
         value_label: None,
         offset,
         missing_range,
         missing_doubles,
-        missing_double_bits,
         missing_strings,
     }))
 }
@@ -495,7 +432,7 @@ fn parse_variable_display_parameters(
     header: &Header,
     count: usize,
     variables: &mut [ColumnPlan],
-    acc: &mut MetadataAccumulator,
+    table: &mut [VariableMetadata],
 ) -> Result<()> {
     if count == 0 || data.len() < count * 4 {
         return Ok(());
@@ -525,16 +462,16 @@ fn parse_variable_display_parameters(
     }
 
     let mut pos = 0usize;
-    for (i, var) in variables.iter().enumerate() {
+    for (var, about) in variables.iter().zip(table) {
         if pos + params_per_var > values.len() {
             break;
         }
-        acc.set_measure(i, measure_str_from_i32(values[pos]));
+        about.measure = measure_str_from_i32(values[pos]);
         if params_per_var == 3 {
-            acc.set_display_width(i, Some(values[pos + 1]));
-            acc.set_alignment(i, alignment_str_from_i32(values[pos + 2]));
+            about.display_width = Some(values[pos + 1]);
+            about.alignment = alignment_str_from_i32(values[pos + 2]);
         } else {
-            acc.set_alignment(i, alignment_str_from_i32(values[pos + 1]));
+            about.alignment = alignment_str_from_i32(values[pos + 1]);
         }
         pos += params_per_var * if segment_based { var.width.max(1) } else { 1 };
     }
@@ -576,8 +513,8 @@ fn read_value_label_record<R: Read + Seek>(
     header: &Header,
     encoding: &'static encoding_rs::Encoding,
     variables: &mut [ColumnPlan],
-    acc: &mut MetadataAccumulator,
-    value_labels_out: &mut Vec<crate::spss::types::ValueLabel>,
+    table: &mut [VariableMetadata],
+    value_labels_out: &mut Vec<ValueLabel>,
     label_set_index: &mut usize,
     offset_to_idx: &std::collections::HashMap<usize, usize>,
 ) -> Result<()> {
@@ -627,25 +564,20 @@ fn read_value_label_record<R: Read + Seek>(
     }
 
     let mut mapping = Vec::with_capacity(entry_count);
-    let mut codes = Vec::with_capacity(entry_count);
-    let mut code_labels = Vec::with_capacity(entry_count);
-
+    let mut pairs = Vec::with_capacity(entry_count);
     for (raw, label) in raw_values.into_iter().zip(labels) {
         if is_string {
             let s = decode_string(&raw, header.endian, encoding);
-            codes.push(s.clone());
-            code_labels.push(label.clone());
-            mapping.push((crate::spss::types::ValueLabelKey::Str(s), label));
+            pairs.push((s.clone(), label.clone()));
+            mapping.push((ValueLabelKey::Str(s), label));
         } else {
             let v = read_f64(&raw, header.endian);
-            codes.push(v.to_string());
-            code_labels.push(label.clone());
-            mapping.push((crate::spss::types::ValueLabelKey::Double(v), label));
+            pairs.push((v.to_string(), label.clone()));
+            mapping.push((ValueLabelKey::Double(v), label));
         }
     }
 
-    acc.add_value_label_group(name.clone(), codes, code_labels);
-    value_labels_out.push(crate::spss::types::ValueLabel {
+    value_labels_out.push(ValueLabel {
         name: name.clone(),
         mapping,
     });
@@ -654,55 +586,10 @@ fn read_value_label_record<R: Read + Seek>(
         let target = off.saturating_sub(1) as usize;
         if let Some(&idx) = offset_to_idx.get(&target) {
             variables[idx].value_label = Some(name.clone());
-            acc.set_value_label_name(idx, name.clone());
+            table[idx].value_labels = pairs.clone();
         }
     }
     Ok(())
-}
-
-fn parse_integer_info_encoding(
-    data: &[u8],
-    header: &Header,
-) -> Result<Option<&'static encoding_rs::Encoding>> {
-    if data.len() < 32 {
-        return Ok(None);
-    }
-    let character_code = read_i32_from(data, 28, header.endian)?;
-    if character_code > 0 {
-        return Ok(encoding_for_code(character_code));
-    }
-    Ok(None)
-}
-
-fn redecode_all(
-    variables: &mut [ColumnPlan],
-    acc: &mut MetadataAccumulator,
-    value_labels: &mut [crate::spss::types::ValueLabel],
-    from: &'static encoding_rs::Encoding,
-    to: &'static encoding_rs::Encoding,
-) {
-    for var in variables.iter_mut() {
-        var.name = redecode_string(&var.name, from, to);
-        var.short_name = redecode_string(&var.short_name, from, to);
-        if let Some(vl) = var.value_label.as_mut() {
-            *vl = redecode_string(vl, from, to);
-        }
-        var.missing_strings = var
-            .missing_strings
-            .iter()
-            .map(|s| redecode_string(s, from, to))
-            .collect();
-    }
-    acc.redecode_strings(from, to);
-    for vl in value_labels.iter_mut() {
-        vl.name = redecode_string(&vl.name, from, to);
-        for (key, label) in vl.mapping.iter_mut() {
-            if let crate::spss::types::ValueLabelKey::Str(s) = key {
-                *s = redecode_string(s, from, to);
-            }
-            *label = redecode_string(label, from, to);
-        }
-    }
 }
 
 fn parse_very_long_string_record(
@@ -763,11 +650,11 @@ fn parse_very_long_string_record(
 fn flush_long_names(
     pending: &mut Option<Vec<u8>>,
     variables: &mut [ColumnPlan],
-    acc: &mut MetadataAccumulator,
+    table: &mut [VariableMetadata],
     ghosts: &[bool],
 ) -> Result<()> {
     if let Some(buf) = pending.take() {
-        parse_long_variable_names_record(&buf, variables, acc, ghosts)?;
+        parse_long_variable_names_record(&buf, variables, table, ghosts)?;
     }
     Ok(())
 }
@@ -775,7 +662,7 @@ fn flush_long_names(
 fn parse_long_variable_names_record(
     data: &[u8],
     variables: &mut [ColumnPlan],
-    acc: &mut MetadataAccumulator,
+    table: &mut [VariableMetadata],
     ghosts: &[bool],
 ) -> Result<()> {
     let mut name_to_idx: std::collections::HashMap<String, usize> =
@@ -807,7 +694,7 @@ fn parse_long_variable_names_record(
             }
             if let Some(&idx) = name_to_idx.get(&key) {
                 variables[idx].name = val.clone();
-                acc.rename(idx, val);
+                table[idx].name = val;
             }
         }
     }
@@ -819,8 +706,8 @@ fn parse_long_string_value_labels(
     header: &Header,
     encoding: &'static encoding_rs::Encoding,
     variables: &mut [ColumnPlan],
-    acc: &mut MetadataAccumulator,
-    value_labels_out: &mut Vec<crate::spss::types::ValueLabel>,
+    table: &mut [VariableMetadata],
+    value_labels_out: &mut Vec<ValueLabel>,
     label_set_index: &mut usize,
 ) -> Result<()> {
     let mut key_to_idx: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
@@ -847,8 +734,7 @@ fn parse_long_string_value_labels(
         let label_count = read_u32_from(data, pos, header.endian)? as usize;
         pos += 4;
         let mut mapping = Vec::with_capacity(label_count);
-        let mut codes = Vec::with_capacity(label_count);
-        let mut code_labels = Vec::with_capacity(label_count);
+        let mut pairs = Vec::with_capacity(label_count);
         for _ in 0..label_count {
             let value_len = read_u32_from(data, pos, header.endian)? as usize;
             pos += 4;
@@ -868,14 +754,12 @@ fn parse_long_string_value_labels(
             }
             let label = decode_string(&data[pos..pos + label_len], header.endian, encoding);
             pos += label_len;
-            codes.push(value.clone());
-            code_labels.push(label.clone());
-            mapping.push((crate::spss::types::ValueLabelKey::Str(value), label));
+            pairs.push((value.clone(), label.clone()));
+            mapping.push((ValueLabelKey::Str(value), label));
         }
         let name = format!("labels{}", *label_set_index);
         *label_set_index += 1;
-        acc.add_value_label_group(name.clone(), codes, code_labels);
-        value_labels_out.push(crate::spss::types::ValueLabel {
+        value_labels_out.push(ValueLabel {
             name: name.clone(),
             mapping,
         });
@@ -883,8 +767,8 @@ fn parse_long_string_value_labels(
             if string_len > 0 && variables[idx].string_len < string_len {
                 variables[idx].string_len = string_len;
             }
-            variables[idx].value_label = Some(name.clone());
-            acc.set_value_label_name(idx, name);
+            variables[idx].value_label = Some(name);
+            table[idx].value_labels = pairs;
         }
     }
     Ok(())
@@ -999,15 +883,6 @@ fn decode_string(buf: &[u8], _endian: Endian, encoding: &'static encoding_rs::En
         end -= 1;
     }
     decode_field(&buf[..end], encoding).trim().to_string()
-}
-
-fn redecode_string(
-    value: &str,
-    from: &'static encoding_rs::Encoding,
-    to: &'static encoding_rs::Encoding,
-) -> String {
-    let (bytes, _, _) = from.encode(value);
-    decode_field(&bytes, to).trim().to_string()
 }
 
 fn encoding_for_code(code: i32) -> Option<&'static encoding_rs::Encoding> {

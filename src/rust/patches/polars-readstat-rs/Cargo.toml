@@ -14,7 +14,7 @@ name = "polars-readstat-rs"
 version = "0.27.1"
 edition = "2021"
 rust-version = "1.95"
-description = "Pure Rust readers for SAS, Stata, and SPSS with Polars and Arrow outputs"
+description = "Pure Rust readers for SAS, Stata, and SPSS with Arrow output"
 readme = "README.md"
 repository = "https://github.com/jrothbaum/polars_readstat"
 license = "MIT"
@@ -43,6 +43,14 @@ autobenches = false
 name = "polars_readstat_rs"
 path = "src/lib.rs"
 
+[dependencies.arrow-array]
+version = "60.3"
+default-features = false
+
+[dependencies.arrow-schema]
+version = "60.3"
+default-features = false
+
 [dependencies.byteorder]
 version = "1.5"
 
@@ -58,42 +66,16 @@ version = "1.0"
 [dependencies.num_cpus]
 version = "1"
 
-[dependencies.polars]
-package = "polars-core"
-version = "0.55"
-default-features = false
-features = [
-  "zip_with",
-  "dtype-date",
-  "dtype-datetime",
-  "dtype-duration",
-  "dtype-time",
-  "dtype-i8",
-  "dtype-i16",
-  "dtype-struct",
-  "dtype-u8",
-  "dtype-u16",
-]
-
-[dependencies.polars-arrow]
-version = "0.55"
-
 [dependencies.rayon]
 version = "1.8"
-
-[dependencies.serde_json]
-version = "1.0"
 
 [dependencies.thiserror]
 version = "1.0"
 
-[target.'cfg(all(target_os = "linux", target_env = "gnu"))'.dependencies.libc]
-version = "0.2"
-
 [lints.clippy]
 expect_used = "deny"
 unwrap_used = "deny"
-# The readers thread many independent read options through each layer.
+# The metadata parsers fill several tables at once.
 too_many_arguments = "allow"
 
 [lints.rust]

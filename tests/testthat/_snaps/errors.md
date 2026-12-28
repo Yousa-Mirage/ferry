@@ -115,6 +115,16 @@
       Caused by error:
       ! Invalid magic number in file header
 
+# an SPSS file cut off inside a row is an error, like haven
+
+    Code
+      read_sav("cut.sav")
+    Condition
+      Error in `read_sav()`:
+      ! Can't read 'cut.sav'.
+      Caused by error:
+      ! IO error: failed to fill whole buffer
+
 # metadata reader failures name the file and keep the cause
 
     Code

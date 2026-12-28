@@ -5,10 +5,11 @@
 //! and SAS's special missing values, which haven puts on tagged NAs, are kept
 //! apart, keyed by their codes (`.a`, `.A`, `._`).
 
-use polars::prelude::{DataFrame, PolarsResult};
 use std::sync::Arc;
 
-use polars_readstat_rs::{ReadStatFormat, ReadStatMetadata, ScanOptions, readstat_metadata};
+use polars_readstat_rs::{
+    ReadStatFormat, ReadStatMetadata, ScanOptions, VariableMetadata, readstat_metadata,
+};
 use savvy::{
     NotAvailableValue, OwnedIntegerSexp, OwnedListSexp, OwnedRealSexp, OwnedStringSexp, Sexp,
 };
@@ -28,7 +29,7 @@ pub fn read_metadata(
         stata_encoding: options::encoding(encoding)?,
         ..ScanOptions::default()
     };
-    readstat_metadata(path, Some(format), &opts).r_err()
+    readstat_metadata(path, format, &opts).r_err()
 }
 
 /// The metadata as a named R list: `n_rows`, `label`, `encoding`,
@@ -36,67 +37,59 @@ pub fn read_metadata(
 /// `missing_labels`, `na_values` and `na_range` (named lists with an element
 /// per variable that has them). Unknown values are NA.
 pub fn metadata_list(meta: &ReadStatMetadata) -> savvy::Result<Sexp> {
-    let df = &meta.variables;
-    let names: Vec<&str> = strings(df, "name")
-        .r_err()?
-        .into_iter()
-        .map(Option::unwrap_or_default)
-        .collect();
-    let is_string: Vec<bool> = df
-        .column("is_string")
-        .r_err()?
-        .bool()
-        .r_err()?
-        .iter()
-        .map(Option::unwrap_or_default)
-        .collect();
-
+    let vars = &meta.variables[..];
     // R has no 64-bit integer, so a count is a double, exact up to 2^53.
     let n_rows = meta.row_count.map_or_else(r_na, |n| n as f64);
 
-    let (value_labels, missing_labels) = value_labels(df, &names, &is_string)?;
+    let (value_labels, missing_labels) = value_labels(vars)?;
 
     let mut out = OwnedListSexp::new(8, true)?;
     out.set_name_and_value(0, "n_rows", OwnedRealSexp::try_from_scalar(n_rows)?)?;
     out.set_name_and_value(1, "label", optional_string(meta.file_label.as_deref())?)?;
     out.set_name_and_value(2, "encoding", optional_string(meta.encoding.as_deref())?)?;
-    out.set_name_and_value(3, "variables", variables(df, &is_string)?)?;
+    out.set_name_and_value(3, "variables", variables(vars)?)?;
     out.set_name_and_value(4, "value_labels", value_labels)?;
     out.set_name_and_value(5, "missing_labels", missing_labels)?;
-    out.set_name_and_value(6, "na_values", na_values(df, &names, &is_string)?)?;
-    out.set_name_and_value(7, "na_range", na_range(df, &names)?)?;
+    out.set_name_and_value(6, "na_values", na_values(vars)?)?;
+    out.set_name_and_value(7, "na_range", na_range(vars)?)?;
     Ok(out.into())
 }
 
 /// The variables table as a named list of columns.
-fn variables(df: &DataFrame, is_string: &[bool]) -> savvy::Result<Sexp> {
-    let types = is_string
-        .iter()
-        .map(|&s| if s { "character" } else { "numeric" });
-    let display_widths = df
-        .column("display_width")
-        .r_err()?
-        .i32()
-        .r_err()?
-        .iter()
-        .map(|width| width.unwrap_or(i32::na()));
+fn variables(vars: &[VariableMetadata]) -> savvy::Result<Sexp> {
+    let strings = |get: fn(&VariableMetadata) -> Option<&str>| {
+        string_vector(&vars.iter().map(get).collect::<Vec<_>>())
+    };
+    let types = vars.iter().map(|v| match v.is_string {
+        true => "character",
+        false => "numeric",
+    });
+    let display_widths = vars.iter().map(|v| v.display_width.unwrap_or(i32::na()));
 
     let mut out = OwnedListSexp::new(7, true)?;
-    for (i, column) in ["name", "label", "format"].into_iter().enumerate() {
-        out.set_name_and_value(i, column, string_vector(&strings(df, column).r_err()?)?)?;
-    }
+    out.set_name_and_value(0, "name", strings(|v| Some(&v.name))?)?;
+    out.set_name_and_value(1, "label", strings(|v| v.label.as_deref())?)?;
+    out.set_name_and_value(2, "format", strings(|v| v.format.as_deref())?)?;
     out.set_name_and_value(
         3,
         "type",
         OwnedStringSexp::try_from_slice(types.collect::<Vec<_>>())?,
     )?;
-    out.set_name_and_value(4, "measure", lower_case_strings(df, "measure")?)?;
+    out.set_name_and_value(
+        4,
+        "measure",
+        lower_case_strings(vars.iter().map(|v| v.measure))?,
+    )?;
     out.set_name_and_value(
         5,
         "display_width",
         OwnedIntegerSexp::try_from_slice(display_widths.collect::<Vec<_>>())?,
     )?;
-    out.set_name_and_value(6, "alignment", lower_case_strings(df, "alignment")?)?;
+    out.set_name_and_value(
+        6,
+        "alignment",
+        lower_case_strings(vars.iter().map(|v| v.alignment))?,
+    )?;
     Ok(out.into())
 }
 
@@ -104,109 +97,83 @@ fn variables(df: &DataFrame, is_string: &[bool]) -> savvy::Result<Sexp> {
 /// named by their labels, and the codes of its labelled special missing values
 /// (numeric variables only) named by their labels. A variable is in a list only
 /// if it has labels of that kind.
-fn value_labels(df: &DataFrame, names: &[&str], is_string: &[bool]) -> savvy::Result<(Sexp, Sexp)> {
-    let codes = df.column("value_label_codes").r_err()?.list().r_err()?;
-    let labels = df.column("value_label_labels").r_err()?.list().r_err()?;
-
+fn value_labels(vars: &[VariableMetadata]) -> savvy::Result<(Sexp, Sexp)> {
     let mut values = Vec::new();
     let mut missing = Vec::new();
-    for (i, name) in names.iter().enumerate() {
-        let (Some(codes), Some(labels)) = (codes.get_as_series(i), labels.get_as_series(i)) else {
-            continue;
-        };
-        let codes: Vec<Option<&str>> = codes.str().r_err()?.iter().collect();
-        let labels: Vec<&str> = labels
-            .str()
-            .r_err()?
-            .iter()
-            .map(Option::unwrap_or_default)
-            .collect();
+    for var in vars {
         // Strings have no special missing values: `.a` is just text there.
-        let (missing_codes, value_codes): (Vec<_>, Vec<_>) = codes
-            .into_iter()
-            .zip(labels)
-            .partition(|(code, _)| !is_string[i] && code.is_some_and(is_missing_code));
+        let (missing_codes, value_codes): (Vec<_>, Vec<_>) = var
+            .value_labels
+            .iter()
+            .map(|(code, label)| (code.as_str(), label.as_str()))
+            .partition(|(code, _)| !var.is_string && is_missing_code(code));
         if !value_codes.is_empty() {
             let (codes, labels): (Vec<_>, Vec<_>) = value_codes.into_iter().unzip();
-            values.push((*name, typed_values(&codes, is_string[i], Some(&labels))?));
+            values.push((
+                var.name.as_str(),
+                typed_values(&codes, var.is_string, Some(&labels))?,
+            ));
         }
         if !missing_codes.is_empty() {
             let (codes, labels): (Vec<_>, Vec<_>) = missing_codes.into_iter().unzip();
-            let mut out = string_vector(&codes)?;
+            let mut out = OwnedStringSexp::try_from_slice(codes)?;
             out.set_names(&labels)?;
-            missing.push((*name, out.into()));
+            missing.push((var.name.as_str(), out.into()));
         }
     }
     Ok((named_list(values)?, named_list(missing)?))
 }
 
 /// Each variable's discrete SPSS user-defined missing values.
-fn na_values(df: &DataFrame, names: &[&str], is_string: &[bool]) -> savvy::Result<Sexp> {
-    let values = df.column("missing_discrete").r_err()?.list().r_err()?;
-
+fn na_values(vars: &[VariableMetadata]) -> savvy::Result<Sexp> {
     let mut entries = Vec::new();
-    for (i, name) in names.iter().enumerate() {
-        let Some(values) = values.get_as_series(i) else {
-            continue;
-        };
-        let values: Vec<Option<&str>> = values.str().r_err()?.iter().collect();
-        entries.push((*name, typed_values(&values, is_string[i], None)?));
+    for var in vars.iter().filter(|v| !v.missing_values.is_empty()) {
+        let values: Vec<&str> = var.missing_values.iter().map(String::as_str).collect();
+        entries.push((
+            var.name.as_str(),
+            typed_values(&values, var.is_string, None)?,
+        ));
     }
     named_list(entries)
 }
 
 /// Each variable's SPSS user-defined missing range, as `c(low, high)`; open
 /// ends are infinite.
-fn na_range(df: &DataFrame, names: &[&str]) -> savvy::Result<Sexp> {
-    let lows = df.column("missing_range_lo").r_err()?.f64().r_err()?;
-    let highs = df.column("missing_range_hi").r_err()?.f64().r_err()?;
-
+fn na_range(vars: &[VariableMetadata]) -> savvy::Result<Sexp> {
     let mut entries = Vec::new();
-    for ((name, low), high) in names.iter().zip(lows.iter()).zip(highs.iter()) {
-        if low.is_none() && high.is_none() {
-            continue;
+    for var in vars {
+        if let Some((low, high)) = var.missing_range {
+            let range = OwnedRealSexp::try_from_slice([low, high])?;
+            entries.push((var.name.as_str(), range.into()));
         }
-        let range = [low.unwrap_or_else(r_na), high.unwrap_or_else(r_na)];
-        entries.push((*name, OwnedRealSexp::try_from_slice(range)?.into()));
     }
     named_list(entries)
 }
 
-/// Column `name` in lower case, as haven reports SPSS measures and
-/// alignments; an unknown measure (SPSS's 0) is NA, as in haven.
-fn lower_case_strings(df: &DataFrame, name: &str) -> savvy::Result<OwnedStringSexp> {
-    let values: Vec<Option<String>> = strings(df, name)
-        .r_err()?
-        .into_iter()
+/// `values` in lower case, as haven reports SPSS measures and alignments; an
+/// unknown measure (SPSS's 0) is NA, as in haven.
+fn lower_case_strings(
+    values: impl Iterator<Item = Option<&'static str>>,
+) -> savvy::Result<OwnedStringSexp> {
+    let values: Vec<Option<String>> = values
         .map(|value| value.map(str::to_lowercase).filter(|v| v != "unknown"))
         .collect();
     let values: Vec<Option<&str>> = values.iter().map(Option::as_deref).collect();
     string_vector(&values)
 }
 
-/// The non-null text of column `name`.
-fn strings<'a>(df: &'a DataFrame, name: &str) -> PolarsResult<Vec<Option<&'a str>>> {
-    Ok(df.column(name)?.str()?.iter().collect())
-}
-
 /// `values` (codes as text) as an R vector typed like their variable:
 /// character for a string variable, else double (see `numeric_code`); named
 /// by `labels` if given.
-fn typed_values(
-    values: &[Option<&str>],
-    is_string: bool,
-    labels: Option<&[&str]>,
-) -> savvy::Result<Sexp> {
+fn typed_values(values: &[&str], is_string: bool, labels: Option<&[&str]>) -> savvy::Result<Sexp> {
     if is_string {
-        let mut out = string_vector(values)?;
+        let mut out = OwnedStringSexp::try_from_slice(values)?;
         if let Some(labels) = labels {
             out.set_names(labels)?;
         }
         Ok(out.into())
     } else {
-        let numbers = values
-            .iter()
-            .map(|value| value.map_or(r_na(), numeric_code));
+        let numbers = values.iter().map(|value| numeric_code(value));
         let mut out = OwnedRealSexp::try_from_slice(numbers.collect::<Vec<_>>())?;
         if let Some(labels) = labels {
             out.set_names(labels)?;

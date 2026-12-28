@@ -54,6 +54,16 @@ test_that("a corrupt file is an R error, not a crash", {
   )
 })
 
+test_that("an SPSS file cut off inside a row is an error, like haven", {
+  withr::local_dir(withr::local_tempdir())
+  haven::write_sav(data.frame(x = c(1, 2, 3)), "whole.sav", compress = "none")
+  bytes <- readBin("whole.sav", "raw", file.size("whole.sav"))
+  writeBin(head(bytes, -4), "cut.sav")
+
+  expect_error(haven::read_sav("cut.sav"))
+  expect_snapshot(read_sav("cut.sav"), error = TRUE)
+})
+
 test_that("metadata reader failures name the file and keep the cause", {
   withr::local_dir(withr::local_tempdir())
   file.create("empty.dta")

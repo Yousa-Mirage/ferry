@@ -1,3 +1,4 @@
+use crate::variables::VariableMetadata;
 use chrono::{DateTime, Utc};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -133,7 +134,8 @@ pub struct Metadata {
     pub mix_page_row_count: usize,
     pub column_count: usize,
     pub columns: Vec<Column>,
-    pub metadata_df: polars::prelude::DataFrame,
+    /// What the file says about each of `columns`.
+    pub table: Vec<VariableMetadata>,
     pub creator: String,
     pub creator_proc: String,
     /// The dataset label; empty if none.

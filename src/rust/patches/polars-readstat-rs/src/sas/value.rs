@@ -1,19 +1,5 @@
 use crate::types::Endian;
 
-/// Represents a parsed column value from a SAS file.
-///
-/// Consumed by the public `add_row_ref`/`push_value_ref` API in
-/// `polars_output.rs`. The internal hot path (`add_row_raw`) bypasses this
-/// type entirely and decodes straight from row bytes using
-/// `decode_numeric_bytes_mask` and `text_utils::trim_padded_c_string` +
-/// `encoding::decode_string` — the same primitives a caller building `Value`s
-/// by hand should use for equivalent behavior.
-#[derive(Debug, Clone)]
-pub enum Value {
-    Numeric(Option<f64>),
-    Character(Option<String>),
-}
-
 const SAS_MISSING_MIN: u64 = 0x7ff0_0000_0000_0000;
 
 fn decode_numeric_bits(endian: Endian, bytes: &[u8]) -> u64 {
@@ -47,49 +33,37 @@ fn sas_tag_to_offset(tag: u8) -> Option<u8> {
     None
 }
 
-/// Decode numeric bytes into (value, is_missing) without allocating Value.
-pub fn decode_numeric_bytes_mask(endian: Endian, bytes: &[u8]) -> (f64, bool) {
-    if bytes.is_empty() {
-        return (0.0, true);
-    }
-    let bits = decode_numeric_bits(endian, bytes);
-    let abs_bits = bits & 0x7fff_ffff_ffff_ffff;
-    // Treat any NaN/Inf as missing (matches prior behavior and polars_readstat).
-    let is_missing = abs_bits >= SAS_MISSING_MIN;
-    (f64::from_bits(bits), is_missing)
+/// The bits of a numeric cell, unless it is empty.
+fn number_bits(endian: Endian, bytes: &[u8]) -> Option<u64> {
+    (!bytes.is_empty()).then(|| decode_numeric_bits(endian, bytes))
 }
 
-/// Decode numeric bytes into (value, missing_offset) for informative-null tracking.
+/// SAS's missing values are NaNs; infinities are read as missing too.
+fn is_missing(bits: u64) -> bool {
+    bits & 0x7fff_ffff_ffff_ffff >= SAS_MISSING_MIN
+}
+
+/// The number of a cell: its first bytes, as SAS cuts numbers to the column's
+/// length. `None` if it is missing.
+#[inline]
+pub(crate) fn decode_number(endian: Endian, bytes: &[u8]) -> Option<f64> {
+    number_bits(endian, bytes)
+        .filter(|&bits| !is_missing(bits))
+        .map(f64::from_bits)
+}
+
+/// Which special missing value a cell is: 1 for `.A` to 26 for `.Z`, 27 for
+/// `._`. `None` for numbers and for `.`, the plain missing value.
 ///
-/// Returns:
-///   `(value, None)`       — valid value
-///   `(NAN,  None)`        — system missing (`.`) or unknown NaN → plain null, no indicator
-///   `(NAN,  Some(1..=26))` — user missing `.A`..`.Z` (1=.A, 26=.Z)
-///   `(NAN,  Some(27))`    — underscore missing `._`
-///
-/// SAS7BDAT NaN encoding (bits [47:40] of the logical u64 after endian reconstruction):
-///   `0xA5`..=`0xBE` → `.Z`..`.A`  (reverse: offset = `(0xFF ^ type_byte) - 0x40`)
-///   `0xD1`           → `.`  (system missing, no indicator)
-///   `0xD2`           → `._` (underscore, offset 27)
-///   everything else  → system missing (no indicator)
-pub fn decode_numeric_bytes_mask_tagged(endian: Endian, bytes: &[u8]) -> (f64, Option<u8>) {
-    if bytes.is_empty() {
-        return (f64::NAN, None);
-    }
-    let bits = decode_numeric_bits(endian, bytes);
-    let abs_bits = bits & 0x7fff_ffff_ffff_ffff;
-    if abs_bits < SAS_MISSING_MIN {
-        return (f64::from_bits(bits), None); // valid value
-    }
-    let type_byte = ((bits >> 40) & 0xFF) as u8;
-    let decoded_tag = !type_byte;
-    let offset = sas_tag_to_offset(decoded_tag);
-    (f64::NAN, offset)
+/// The bitwise NOT of bits 40 to 47 is the value's tag.
+pub(crate) fn decode_missing_tag(endian: Endian, bytes: &[u8]) -> Option<u8> {
+    let bits = number_bits(endian, bytes).filter(|&bits| is_missing(bits))?;
+    sas_tag_to_offset(!((bits >> 40) as u8))
 }
 
 /// Convert a SAS missing offset to the label string.
 /// `offset` 1–26 → `.A`–`.Z`, 27 → `._`, anything else → `.`
-pub fn sas_offset_to_label(offset: u8) -> String {
+pub(crate) fn sas_offset_to_label(offset: u8) -> String {
     match offset {
         1..=26 => format!(".{}", (b'A' + offset - 1) as char),
         27 => "._".to_string(),
@@ -102,51 +76,27 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_decode_numeric_bytes_mask_normal() {
-        // Test normal value
-        let bytes = 42.5f64.to_le_bytes();
-        let (v, is_missing) = decode_numeric_bytes_mask(Endian::Little, &bytes);
-        assert!(!is_missing);
-        assert!((v - 42.5).abs() < 0.001);
-
-        // Test missing value (NaN)
-        let bytes = f64::NAN.to_le_bytes();
-        let (_, is_missing) = decode_numeric_bytes_mask(Endian::Little, &bytes);
-        assert!(is_missing, "Expected NaN to decode as missing");
+    fn numbers_are_decoded_and_nans_are_missing() {
+        assert_eq!(
+            decode_number(Endian::Little, &42.5f64.to_le_bytes()),
+            Some(42.5)
+        );
+        assert_eq!(
+            decode_number(Endian::Big, &42.5f64.to_be_bytes()),
+            Some(42.5)
+        );
+        assert_eq!(decode_number(Endian::Little, &f64::NAN.to_le_bytes()), None);
+        assert_eq!(decode_number(Endian::Little, &[]), None);
     }
 
     #[test]
-    fn test_decode_numeric_bytes_mask_short_little_endian() {
-        // Value 1.0 as f64 LE bytes: [0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xF0, 0x3F]
-        // SAS stores the 3 most significant bytes: for 3 bytes that's
-        // [0x00, 0xF0, 0x3F] (bytes[5..8] of the full LE representation).
-        let full_bytes = 1.0f64.to_le_bytes();
-        let short = &full_bytes[5..8]; // [0x00, 0xF0, 0x3F]
-        let (v, is_missing) = decode_numeric_bytes_mask(Endian::Little, short);
-        assert!(!is_missing);
-        assert!((v - 1.0).abs() < 0.001, "Expected ~1.0, got {}", v);
-
-        // Value 2.0 as f64 LE bytes: [0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x40]
-        let full_bytes = 2.0f64.to_le_bytes();
-        let short = &full_bytes[5..8];
-        let (v, is_missing) = decode_numeric_bytes_mask(Endian::Little, short);
-        assert!(!is_missing);
-        assert!((v - 2.0).abs() < 0.001, "Expected ~2.0, got {}", v);
-
-        // Empty bytes → missing
-        let (_, is_missing) = decode_numeric_bytes_mask(Endian::Little, &[]);
-        assert!(is_missing, "Expected empty bytes to decode as missing");
-    }
-
-    #[test]
-    fn test_decode_numeric_bytes_mask_short_big_endian() {
-        // Value 1.0 as f64 BE bytes: [0x3F, 0xF0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
-        // 3-byte truncated: first 3 bytes [0x3F, 0xF0, 0x00]
-        let full_bytes = 1.0f64.to_be_bytes();
-        let short = &full_bytes[0..3];
-        let (v, is_missing) = decode_numeric_bytes_mask(Endian::Big, short);
-        assert!(!is_missing);
-        assert!((v - 1.0).abs() < 0.001, "Expected ~1.0, got {}", v);
+    fn short_numbers_are_their_most_significant_bytes() {
+        for number in [1.0f64, 2.0] {
+            let little = &number.to_le_bytes()[5..];
+            assert_eq!(decode_number(Endian::Little, little), Some(number));
+            let big = &number.to_be_bytes()[..3];
+            assert_eq!(decode_number(Endian::Big, big), Some(number));
+        }
     }
 
     fn make_tagged_missing_bits(tag: u8) -> u64 {
@@ -154,69 +104,41 @@ mod tests {
         0x7ff0_0000_0000_0000u64 | ((!(tag) as u64) << 40)
     }
 
-    #[test]
-    fn test_decode_numeric_bytes_mask_tagged_ascii_scheme() {
-        // ASCII-tag scheme: 'X' => .X, '_' => ._, '.' => system missing.
-        let x_bits = make_tagged_missing_bits(b'X');
-        let underscore_bits = make_tagged_missing_bits(b'_');
-        let dot_bits = make_tagged_missing_bits(b'.');
-
-        let (_, x_off) = decode_numeric_bytes_mask_tagged(Endian::Little, &x_bits.to_le_bytes());
-        let (_, us_off) =
-            decode_numeric_bytes_mask_tagged(Endian::Little, &underscore_bits.to_le_bytes());
-        let (_, dot_off) =
-            decode_numeric_bytes_mask_tagged(Endian::Little, &dot_bits.to_le_bytes());
-
-        assert_eq!(x_off, Some(24)); // .X
-        assert_eq!(us_off, Some(27)); // ._
-        assert_eq!(dot_off, None); // system missing
+    fn tag(tag: u8) -> Option<u8> {
+        decode_missing_tag(Endian::Little, &make_tagged_missing_bits(tag).to_le_bytes())
     }
 
     #[test]
-    fn test_decode_numeric_bytes_mask_tagged_offset_scheme() {
-        // Offset-tag scheme: 0 => ._, 1 => ., 2..27 => .A.. .Z
-        let a_bits = make_tagged_missing_bits(2);
-        let x_bits = make_tagged_missing_bits(25); // .X
-        let z_bits = make_tagged_missing_bits(27); // .Z
-        let us_bits = make_tagged_missing_bits(0);
-        let sys_bits = make_tagged_missing_bits(1);
-
-        let (_, a_off) = decode_numeric_bytes_mask_tagged(Endian::Little, &a_bits.to_le_bytes());
-        let (_, x_off) = decode_numeric_bytes_mask_tagged(Endian::Little, &x_bits.to_le_bytes());
-        let (_, z_off) = decode_numeric_bytes_mask_tagged(Endian::Little, &z_bits.to_le_bytes());
-        let (_, us_off) = decode_numeric_bytes_mask_tagged(Endian::Little, &us_bits.to_le_bytes());
-        let (_, sys_off) =
-            decode_numeric_bytes_mask_tagged(Endian::Little, &sys_bits.to_le_bytes());
-
-        assert_eq!(a_off, Some(1)); // .A
-        assert_eq!(x_off, Some(24)); // .X
-        assert_eq!(z_off, Some(26)); // .Z
-        assert_eq!(us_off, Some(27)); // ._
-        assert_eq!(sys_off, None); // .
+    fn missing_tags_in_ascii() {
+        assert_eq!(tag(b'X'), Some(24));
+        assert_eq!(tag(b'_'), Some(27));
+        assert_eq!(tag(b'.'), None);
     }
 
     #[test]
-    fn test_trim_padded_c_string_and_decode() {
-        // Use UTF-8 encoding (byte 20) — same primitives `add_row_raw` and
-        // `decode_str_row_into` use to turn raw row bytes into a string.
-        let encoding = crate::encoding::get_encoding(20);
+    fn missing_tags_as_offsets() {
+        // 0 is `._`, 1 is `.` and 2 to 27 are `.A` to `.Z`.
+        assert_eq!(tag(0), Some(27));
+        assert_eq!(tag(1), None);
+        assert_eq!(tag(2), Some(1));
+        assert_eq!(tag(25), Some(24));
+        assert_eq!(tag(27), Some(26));
+    }
 
-        // Test normal string
-        let trimmed = crate::text_utils::trim_padded_c_string(b"hello   ");
+    #[test]
+    fn numbers_have_no_missing_tag() {
         assert_eq!(
-            crate::encoding::decode_string(trimmed, 20, encoding),
-            "hello"
+            decode_missing_tag(Endian::Little, &1.0f64.to_le_bytes()),
+            None
         );
+    }
 
-        // Test empty string (all spaces) → trims to empty
-        let trimmed = crate::text_utils::trim_padded_c_string(b"        ");
-        assert!(trimmed.is_empty());
-
-        // Leading NUL should truncate to empty (ReadStat C-string behavior)
-        let trimmed = crate::text_utils::trim_padded_c_string(b"\0@f");
-        assert!(
-            trimmed.is_empty(),
-            "Expected leading NUL to truncate to empty"
-        );
+    #[test]
+    fn text_ends_at_its_padding_or_first_nul() {
+        use crate::text_utils::trim_padded_c_string;
+        assert_eq!(trim_padded_c_string(b"hello   "), b"hello");
+        assert_eq!(trim_padded_c_string(b"        "), b"");
+        // As ReadStat, which reads C strings.
+        assert_eq!(trim_padded_c_string(b"\0@f"), b"");
     }
 }

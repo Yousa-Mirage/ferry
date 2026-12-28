@@ -1,23 +1,26 @@
 //! Shared scheduler for the parallel readers.
 //!
 //! A read is split into numbered jobs (a row range or page range each). Jobs
-//! run on Polars' global rayon pool instead of a private pool per scan, so the
-//! number of decode threads stays bounded no matter how many scans run at once.
+//! run on rayon's global pool instead of a private pool per read, so the number
+//! of decode threads stays bounded no matter how many reads run at once. Their
+//! batches come out in job order.
 //!
 //! Rules that keep this safe on a shared pool:
 //! - A job never blocks: it decodes its range and pushes the result into an
 //!   unbounded channel. Backpressure comes from the consumer, which only
 //!   submits a new job when fewer than `window` jobs are outstanding
-//!   (submitted but not yet handed out). That also caps the reorder buffer in
-//!   ordered mode at `window` jobs.
+//!   (submitted but not yet handed out). That also caps the reorder buffer.
 //! - When the consumer itself runs on a pool thread, it helps run queued pool
 //!   work while it waits instead of parking that thread.
 //! - Dropping the iterator just flags the remaining jobs to skip; nothing is
 //!   joined, so an early drop can never wait on a worker.
 
-use polars::prelude::{DataFrame, PolarsError, PolarsResult};
-use polars::runtime::THREAD_POOL as POOL;
+use crate::output::{BatchBuilder, Batches, ReadError, ReadResult, RowDecoder};
+use crate::source::ReadSource;
+use arrow_array::RecordBatch;
 use std::collections::{BTreeMap, VecDeque};
+use std::io::SeekFrom;
+use std::ops::Range;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender, TryRecvError};
@@ -25,27 +28,24 @@ use std::sync::Arc;
 use std::time::Duration;
 
 /// Decodes job `i` into zero or more batches, in file order.
-pub(crate) type BatchJob = dyn Fn(usize) -> PolarsResult<Vec<DataFrame>> + Send + Sync;
+pub(crate) type BatchJob = dyn Fn(usize) -> ReadResult<Vec<RecordBatch>> + Send + Sync;
 
-type JobResult = (usize, PolarsResult<Vec<DataFrame>>);
+type JobResult = (usize, ReadResult<Vec<RecordBatch>>);
 
 pub(crate) struct ParallelBatches {
     job: Arc<BatchJob>,
     n_jobs: usize,
-    ordered: bool,
     max_running: usize,
     window: usize,
     next_submit: usize,
-    /// Ordered mode: index of the next job to hand out.
+    /// Index of the next job to hand out.
     next_yield: usize,
     running: usize,
     /// Submitted but not yet handed out (running + finished and buffered).
     outstanding: usize,
-    /// Ordered mode: finished jobs keyed by index.
-    done: BTreeMap<usize, PolarsResult<Vec<DataFrame>>>,
-    /// Unordered mode: finished jobs in completion order.
-    ready: VecDeque<PolarsResult<Vec<DataFrame>>>,
-    current: VecDeque<DataFrame>,
+    /// Finished jobs keyed by index.
+    done: BTreeMap<usize, ReadResult<Vec<RecordBatch>>>,
+    current: VecDeque<RecordBatch>,
     tx: Sender<JobResult>,
     rx: Receiver<JobResult>,
     cancelled: Arc<AtomicBool>,
@@ -54,19 +54,12 @@ pub(crate) struct ParallelBatches {
 
 impl ParallelBatches {
     /// Run `n_jobs` jobs with at most `max_running` executing at once.
-    /// `ordered` yields batches in job order; otherwise in completion order.
-    pub(crate) fn new(
-        n_jobs: usize,
-        max_running: usize,
-        ordered: bool,
-        job: Arc<BatchJob>,
-    ) -> Self {
+    pub(crate) fn new(n_jobs: usize, max_running: usize, job: Arc<BatchJob>) -> Self {
         let max_running = max_running.max(1);
         let (tx, rx) = channel();
         Self {
             job,
             n_jobs,
-            ordered,
             max_running,
             window: max_running * 2,
             next_submit: 0,
@@ -74,7 +67,6 @@ impl ParallelBatches {
             running: 0,
             outstanding: 0,
             done: BTreeMap::new(),
-            ready: VecDeque::new(),
             current: VecDeque::new(),
             tx,
             rx,
@@ -95,7 +87,7 @@ impl ParallelBatches {
             let job = Arc::clone(&self.job);
             let tx = self.tx.clone();
             let cancelled = Arc::clone(&self.cancelled);
-            POOL.spawn(move || {
+            rayon::spawn(move || {
                 if cancelled.load(Ordering::Relaxed) {
                     return;
                 }
@@ -107,9 +99,9 @@ impl ParallelBatches {
                         .map(|s| s.to_string())
                         .or_else(|| p.downcast_ref::<String>().cloned())
                         .unwrap_or_else(|| "unknown panic".to_string());
-                    Err(PolarsError::ComputeError(
-                        format!("parallel read worker panicked: {msg}").into(),
-                    ))
+                    Err(ReadError::Message(format!(
+                        "parallel read worker panicked: {msg}"
+                    )))
                 });
                 let _ = tx.send((idx, result));
             });
@@ -118,27 +110,18 @@ impl ParallelBatches {
 
     fn accept(&mut self, (idx, result): JobResult) {
         self.running -= 1;
-        if self.ordered {
-            self.done.insert(idx, result);
-        } else {
-            self.ready.push_back(result);
-        }
+        self.done.insert(idx, result);
     }
 
-    fn take_ready(&mut self) -> Option<PolarsResult<Vec<DataFrame>>> {
-        let result = if self.ordered {
-            let r = self.done.remove(&self.next_yield)?;
-            self.next_yield += 1;
-            r
-        } else {
-            self.ready.pop_front()?
-        };
+    fn take_ready(&mut self) -> Option<ReadResult<Vec<RecordBatch>>> {
+        let result = self.done.remove(&self.next_yield)?;
+        self.next_yield += 1;
         self.outstanding -= 1;
         Some(result)
     }
 
     fn wait(&mut self) -> JobResult {
-        if POOL.current_thread_index().is_none() {
+        if rayon::current_thread_index().is_none() {
             return match self.rx.recv() {
                 Ok(msg) => msg,
                 Err(_) => unreachable!("scheduler keeps a sender alive"),
@@ -165,12 +148,12 @@ impl ParallelBatches {
 }
 
 impl Iterator for ParallelBatches {
-    type Item = PolarsResult<DataFrame>;
+    type Item = ReadResult<RecordBatch>;
 
     fn next(&mut self) -> Option<Self::Item> {
         loop {
-            if let Some(df) = self.current.pop_front() {
-                return Some(Ok(df));
+            if let Some(batch) = self.current.pop_front() {
+                return Some(Ok(batch));
             }
             if self.finished {
                 return None;
@@ -210,26 +193,105 @@ impl Drop for ParallelBatches {
     }
 }
 
+/// Reads with fewer rows than this aren't worth splitting between threads.
+pub(crate) const MIN_PARALLEL_ROWS: usize = 1000;
+
+/// The threads a read uses: what it asks for, else one per physical core, at
+/// most rayon's.
+pub(crate) fn thread_count(threads: Option<usize>) -> usize {
+    threads
+        .unwrap_or_else(|| rayon::current_num_threads().min(num_cpus::get_physical()))
+        .max(1)
+}
+
+/// The batches of `n_jobs` jobs, run by `threads` threads: with one, each job
+/// runs in the caller's when its batches are asked for.
+pub(crate) fn job_batches(
+    n_jobs: usize,
+    threads: usize,
+    job: Arc<BatchJob>,
+) -> Box<dyn Iterator<Item = ReadResult<RecordBatch>> + Send> {
+    if threads > 1 && n_jobs > 1 {
+        return Box::new(ParallelBatches::new(n_jobs, threads, job));
+    }
+    Box::new((0..n_jobs).flat_map(move |i| match job(i) {
+        Ok(batches) => batches.into_iter().map(Ok).collect(),
+        Err(e) => vec![Err(e)],
+    }))
+}
+
+/// The rows of a file whose rows are all stored one after another, in
+/// `decoder.row_len()` bytes each, from `data_start`.
+pub(crate) struct FixedRows {
+    pub(crate) source: Arc<dyn ReadSource>,
+    pub(crate) data_start: u64,
+    pub(crate) decoder: RowDecoder,
+}
+
+impl FixedRows {
+    /// Decode the rows `rows` in batches of `batch_rows`.
+    pub(crate) fn batches(self, rows: Range<usize>, batch_rows: usize, threads: usize) -> Batches {
+        let schema = self.decoder.schema();
+        if rows.is_empty() || self.decoder.row_len() == 0 {
+            return Batches::new(schema, std::iter::empty());
+        }
+        let threads = if rows.len() < MIN_PARALLEL_ROWS {
+            1
+        } else {
+            threads
+        };
+        let batch_rows = batch_rows.max(1);
+        let n_jobs = rows.len().div_ceil(batch_rows);
+        let job: Arc<BatchJob> = Arc::new(move |i| {
+            let start = rows.start + i * batch_rows;
+            let end = (start + batch_rows).min(rows.end);
+            Ok(vec![self.read(start..end)?])
+        });
+        Batches::new(schema, job_batches(n_jobs, threads, job))
+    }
+
+    fn read(&self, rows: Range<usize>) -> ReadResult<RecordBatch> {
+        let row_len = self.decoder.row_len();
+        let mut reader = self.source.open_reader()?;
+        reader.seek(SeekFrom::Start(
+            self.data_start + rows.start as u64 * row_len as u64,
+        ))?;
+        let block_rows = (BatchBuilder::BLOCK_BYTES / row_len).clamp(1, rows.len());
+        let mut block = vec![0u8; block_rows * row_len];
+        let mut batch = self.decoder.batch(rows.len());
+        while batch.rows() < rows.len() {
+            let n = block_rows.min(rows.len() - batch.rows());
+            let block = &mut block[..n * row_len];
+            reader.read_exact(block)?;
+            batch.push(block)?;
+        }
+        batch.finish()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use polars::prelude::*;
+    use crate::output::{test_utils, OutputColumn};
+    use crate::source::InMemorySource;
+    use arrow_array::cast::AsArray;
+    use arrow_array::types::{UInt32Type, UInt8Type};
+    use arrow_array::UInt32Array;
     use std::sync::atomic::AtomicUsize;
     use std::time::Duration;
 
-    fn job_df(i: usize) -> DataFrame {
-        df!("i" => [i as u32]).unwrap()
+    fn batch(i: usize) -> RecordBatch {
+        let values: arrow_array::ArrayRef = Arc::new(UInt32Array::from(vec![i as u32]));
+        RecordBatch::try_from_iter([("i", values)]).unwrap()
     }
 
     fn values(iter: ParallelBatches) -> Vec<u32> {
-        iter.map(|df| {
-            df.unwrap()
-                .column("i")
+        iter.map(|batch| {
+            batch
                 .unwrap()
-                .u32()
-                .unwrap()
-                .get(0)
-                .unwrap()
+                .column(0)
+                .as_primitive::<UInt32Type>()
+                .value(0)
         })
         .collect()
     }
@@ -239,24 +301,16 @@ mod tests {
         // Later jobs finish first.
         let job: Arc<BatchJob> = Arc::new(|i| {
             std::thread::sleep(Duration::from_micros(((50 - i) * 100) as u64));
-            Ok(vec![job_df(i)])
+            Ok(vec![batch(i)])
         });
-        let got = values(ParallelBatches::new(50, 4, true, job));
+        let got = values(ParallelBatches::new(50, 4, job));
         assert_eq!(got, (0..50).collect::<Vec<u32>>());
     }
 
     #[test]
-    fn unordered_yields_every_job_once() {
-        let job: Arc<BatchJob> = Arc::new(|i| Ok(vec![job_df(i)]));
-        let mut got = values(ParallelBatches::new(200, 8, false, job));
-        got.sort();
-        assert_eq!(got, (0..200).collect::<Vec<u32>>());
-    }
-
-    #[test]
     fn empty_jobs_and_multi_batch_jobs() {
-        let job: Arc<BatchJob> = Arc::new(|i| Ok((0..i % 3).map(|_| job_df(i)).collect()));
-        let got = values(ParallelBatches::new(9, 3, true, job));
+        let job: Arc<BatchJob> = Arc::new(|i| Ok((0..i % 3).map(|_| batch(i)).collect()));
+        let got = values(ParallelBatches::new(9, 3, job));
         assert_eq!(got, vec![1, 2, 2, 4, 5, 5, 7, 8, 8]);
     }
 
@@ -266,9 +320,9 @@ mod tests {
         let s = Arc::clone(&started);
         let job: Arc<BatchJob> = Arc::new(move |i| {
             s.fetch_add(1, Ordering::SeqCst);
-            Ok(vec![job_df(i)])
+            Ok(vec![batch(i)])
         });
-        let mut iter = ParallelBatches::new(1000, 4, true, job);
+        let mut iter = ParallelBatches::new(1000, 4, job);
         iter.next().unwrap().unwrap();
         std::thread::sleep(Duration::from_millis(50));
         // At most `window` (2 × max_running) jobs submitted ahead of the consumer.
@@ -279,12 +333,12 @@ mod tests {
     fn error_stops_iteration() {
         let job: Arc<BatchJob> = Arc::new(|i| {
             if i == 3 {
-                Err(PolarsError::ComputeError("boom".into()))
+                Err(ReadError::Message("boom".to_string()))
             } else {
-                Ok(vec![job_df(i)])
+                Ok(vec![batch(i)])
             }
         });
-        let results: Vec<_> = ParallelBatches::new(10, 2, true, job).collect();
+        let results: Vec<_> = ParallelBatches::new(10, 2, job).collect();
         assert_eq!(results.len(), 4);
         assert!(results[3].is_err());
     }
@@ -295,9 +349,9 @@ mod tests {
             if i == 1 {
                 panic!("bad page");
             }
-            Ok(vec![job_df(i)])
+            Ok(vec![batch(i)])
         });
-        let results: Vec<_> = ParallelBatches::new(4, 2, true, job).collect();
+        let results: Vec<_> = ParallelBatches::new(4, 2, job).collect();
         let err = results.into_iter().find_map(|r| r.err()).expect("an error");
         assert!(err.to_string().contains("bad page"));
     }
@@ -305,17 +359,46 @@ mod tests {
     #[test]
     fn consumer_on_pool_thread_does_not_deadlock() {
         // Every pool thread is a consumer; their jobs need those same threads.
-        let n = POOL.current_num_threads() + 2;
-        let totals: Vec<usize> = POOL.install(|| {
+        let n = rayon::current_num_threads() + 2;
+        let totals: Vec<usize> = rayon::scope(|_| {
             use rayon::prelude::*;
             (0..n)
                 .into_par_iter()
                 .map(|_| {
-                    let job: Arc<BatchJob> = Arc::new(|i| Ok(vec![job_df(i)]));
-                    ParallelBatches::new(20, 4, true, job).count()
+                    let job: Arc<BatchJob> = Arc::new(|i| Ok(vec![batch(i)]));
+                    ParallelBatches::new(20, 4, job).count()
                 })
                 .collect()
         });
         assert!(totals.iter().all(|&t| t == 20));
+    }
+
+    /// Rows of 2 bytes, after 3 bytes of header: the row's number, and 7.
+    fn fixed_rows(n: u8) -> FixedRows {
+        let mut bytes = vec![0xff; 3];
+        bytes.extend((0..n).flat_map(|i| [i, 7]));
+        let column = |name, i| OutputColumn::values::<UInt8Type>(name, i..i + 1, |b| Some(b[0]));
+        FixedRows {
+            source: Arc::new(InMemorySource::new(bytes)),
+            data_start: 3,
+            decoder: RowDecoder::new(vec![column("i", 0), column("seven", 1)], 2),
+        }
+    }
+
+    #[test]
+    fn fixed_rows_are_the_rows_asked_for() {
+        let whole = test_utils::rows(fixed_rows(100).batches(0..100, 100, 1));
+        assert_eq!(whole.len(), 100);
+        for batch_rows in [1, 7, 60] {
+            let rows = test_utils::rows(fixed_rows(100).batches(20..90, batch_rows, 1));
+            assert_eq!(rows, whole[20..90], "batches of {batch_rows}");
+        }
+    }
+
+    #[test]
+    fn fixed_rows_past_the_end_of_the_file_are_an_error() {
+        let mut batches = fixed_rows(10).batches(0..11, 5, 1);
+        assert_eq!(batches.by_ref().take(2).filter(Result::is_ok).count(), 2);
+        assert!(matches!(batches.next(), Some(Err(ReadError::Io(_)))));
     }
 }
