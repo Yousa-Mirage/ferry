@@ -323,29 +323,35 @@ impl BatchBuilder<'_> {
 }
 
 /// The positions in `names` of the columns a read asks for, in its order:
-/// all of them if it names none.
+/// all of them if it names none. Errors if another column has the name of one
+/// of them: which one is meant isn't known, and a data frame can't hold both.
 pub(crate) fn select_columns(names: &[&str], opts: &ScanOptions) -> ReadResult<Vec<usize>> {
-    let Some(selected) = opts.columns.as_deref().filter(|c| !c.is_empty()) else {
-        return Ok((0..names.len()).collect());
-    };
     let mut positions = HashMap::with_capacity(names.len());
-    for (i, name) in names.iter().enumerate() {
-        positions.entry(*name).or_insert(i);
+    let mut repeated = HashSet::new();
+    for (i, &name) in names.iter().enumerate() {
+        if positions.insert(name, i).is_some() {
+            repeated.insert(name);
+        }
     }
-    selected
-        .iter()
-        .map(|name| {
-            positions
-                .get(name.as_str())
-                .copied()
-                .ok_or_else(|| ReadError::ColumnNotFound(name.clone()))
-        })
-        .collect()
+    let position = |name: &str| {
+        if repeated.contains(name) {
+            return Err(ReadError::Message(format!(
+                "the file has more than one column named {name:?}"
+            )));
+        }
+        let position = positions.get(name).copied();
+        position.ok_or_else(|| ReadError::ColumnNotFound(name.to_string()))
+    };
+    match opts.columns.as_deref() {
+        None | Some([]) => names.iter().map(|name| position(name)).collect(),
+        Some(selected) => selected.iter().map(|name| position(name)).collect(),
+    }
 }
 
 /// For each of the `selected` columns, the name of the column of missing codes
 /// that follows it, if the read asks for one and `can_have_codes`. Errors if
-/// the file has a column of that name.
+/// the file has a column of that name, or if the read asks for the codes of a
+/// column that isn't selected or can't have any.
 pub(crate) fn missing_code_columns(
     names: &[&str],
     selected: &[usize],
@@ -355,18 +361,36 @@ pub(crate) fn missing_code_columns(
     let Some(codes) = &opts.missing_codes else {
         return Ok(vec![None; selected.len()]);
     };
+    let with_codes: HashSet<usize> = match &codes.columns {
+        None => selected
+            .iter()
+            .copied()
+            .filter(|&i| can_have_codes(i))
+            .collect(),
+        Some(wanted) => {
+            let positions: HashMap<&str, usize> = selected.iter().map(|&i| (names[i], i)).collect();
+            let position = |name: &String| match positions.get(name.as_str()) {
+                None => Err(ReadError::Message(format!(
+                    "`missing_codes` names column {name:?}, which doesn't exist"
+                ))),
+                Some(&i) if !can_have_codes(i) => Err(ReadError::Message(format!(
+                    "`missing_codes` names column {name:?}, which can't have special or \
+                     user-defined missing values: only numeric Stata and SAS columns and SPSS \
+                     columns with user-defined missing values can"
+                ))),
+                Some(&i) => Ok(i),
+            };
+            wanted.iter().map(position).collect::<ReadResult<_>>()?
+        }
+    };
     let file_names: HashSet<&str> = names.iter().copied().collect();
-    let wanted: Option<HashSet<&str>> = codes
-        .columns
-        .as_ref()
-        .map(|c| c.iter().map(String::as_str).collect());
     selected
         .iter()
-        .map(|&i| {
-            let name = names[i];
-            if wanted.as_ref().is_some_and(|w| !w.contains(name)) || !can_have_codes(i) {
+        .map(|i| {
+            if !with_codes.contains(i) {
                 return Ok(None);
             }
+            let name = names[*i];
             let codes_name = format!("{name}{}", codes.suffix);
             if file_names.contains(codes_name.as_str()) {
                 return Err(ReadError::Message(format!(
@@ -457,6 +481,77 @@ impl TextDecoder {
         let malformed = decode_field_into(bytes, self.encoding, &mut self.buf);
         self.tally.record_invalid(malformed);
         &self.buf
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::MissingCodeOptions;
+
+    fn error<T: std::fmt::Debug>(result: ReadResult<T>) -> String {
+        result.unwrap_err().to_string()
+    }
+
+    fn select(names: &[&str], columns: &[&str]) -> ReadResult<Vec<usize>> {
+        let opts = ScanOptions {
+            columns: Some(columns.iter().map(|name| name.to_string()).collect()),
+            ..ScanOptions::default()
+        };
+        select_columns(names, &opts)
+    }
+
+    #[test]
+    fn columns_are_selected_in_the_order_asked_for() {
+        assert_eq!(select(&["a", "b", "c"], &["c", "a"]).unwrap(), [2, 0]);
+        assert_eq!(select(&["a", "b", "c"], &[]).unwrap(), [0, 1, 2]);
+        let error = error(select(&["a", "b"], &["a", "z"]));
+        assert_eq!(error, "not found: z");
+    }
+
+    #[test]
+    fn a_repeated_name_is_an_error_if_it_is_selected() {
+        let names = ["a", "b", "a"];
+        let repeated = "the file has more than one column named \"a\"";
+        assert_eq!(error(select(&names, &["b", "a"])), repeated);
+        assert_eq!(error(select(&names, &[])), repeated);
+        assert_eq!(select(&names, &["b"]).unwrap(), [1]);
+    }
+
+    /// The columns of missing codes for the `wanted` columns (all if `None`)
+    /// of `names`, of which only `x` and `y` can have codes.
+    fn codes(names: &[&str], wanted: Option<&[&str]>) -> ReadResult<Vec<Option<String>>> {
+        let opts = ScanOptions {
+            missing_codes: Some(MissingCodeOptions {
+                columns: wanted.map(|w| w.iter().map(|name| name.to_string()).collect()),
+                suffix: "_missing".to_string(),
+            }),
+            ..ScanOptions::default()
+        };
+        let selected = select_columns(names, &opts)?;
+        missing_code_columns(names, &selected, &opts, |i| ["x", "y"].contains(&names[i]))
+    }
+
+    #[test]
+    fn missing_codes_are_added_for_the_columns_that_can_have_them() {
+        let names = ["x", "text", "y"];
+        let (x, y) = (Some("x_missing".to_string()), Some("y_missing".to_string()));
+        assert_eq!(codes(&names, None).unwrap(), [x, None, y.clone()]);
+        assert_eq!(codes(&names, Some(&["y"])).unwrap(), [None, None, y]);
+    }
+
+    #[test]
+    fn missing_codes_of_a_column_that_cannot_have_them_are_an_error() {
+        let names = ["x", "text", "text_missing"];
+        assert!(error(codes(&names, Some(&["text"]))).contains("\"text\", which can't have"));
+        assert!(error(codes(&names, Some(&["z"]))).contains("\"z\", which doesn't exist"));
+    }
+
+    #[test]
+    fn a_column_named_like_the_missing_codes_of_another_is_an_error() {
+        let names = ["x", "y", "x_missing"];
+        assert!(error(codes(&names, None)).contains("can't add column 'x_missing'"));
+        assert_eq!(codes(&names, Some(&["y"])).unwrap().len(), 3);
     }
 }
 

@@ -8,7 +8,7 @@ use ferry_core::{Diagnostics, MissingCodeOptions, ReadStatFormat, ScanOptions};
 use savvy::{ListSexp, NumericScalar, Sexp, StringSexp};
 
 /// The suffix of the column that holds a column's missing codes.
-pub const MISSING_CODES_SUFFIX: &str = "_missing";
+const MISSING_CODES_SUFFIX: &str = "_missing";
 
 pub fn parse_format(format: &str) -> savvy::Result<ReadStatFormat> {
     match format {

@@ -105,6 +105,23 @@
       Caused by error:
       ! not found: no_such_column
 
+# a column name the file has twice is an R error
+
+    Code
+      read_dta("repeated.dta")
+    Condition
+      Error in `read_dta()`:
+      ! Can't read 'repeated.dta'.
+      Caused by error:
+      ! the file has more than one column named "var1"
+    Code
+      read_dta("repeated.dta", col_select = c("other", "var1"))
+    Condition
+      Error in `read_dta()`:
+      ! Can't read 'repeated.dta'.
+      Caused by error:
+      ! the file has more than one column named "var1"
+
 # a corrupt file is an R error, not a crash
 
     Code
@@ -325,6 +342,16 @@
       ! Can't read 'stata/sample.dta'.
       Caused by error:
       ! `missing_codes` names column "col_21", which can't have special or user-defined missing values: only numeric Stata and SAS columns and SPSS columns with user-defined missing values can
+
+# a column of the file isn't taken for the codes that missing_codes asks for
+
+    Code
+      read_readstat("data.dta", missing_codes = "x")
+    Condition
+      Error in `read_readstat()`:
+      ! Can't read 'data.dta'.
+      Caused by error:
+      ! `missing_codes` names column "x", which can't have special or user-defined missing values: only numeric Stata and SAS columns and SPSS columns with user-defined missing values can
 
 # missing_codes is an R error when the file has a column named like a codes column
 

@@ -45,6 +45,39 @@ test_that("an unknown column in col_select is an R error naming it", {
   )
 })
 
+# Write a file with two columns named `var1`, 1 and 2, and one named `other`, 3,
+# in the current directory.
+write_repeated_name <- function(file) {
+  haven::write_dta(data.frame(var1 = 1, var2 = 2, other = 3), file)
+  bytes <- readBin(file, "raw", file.size(file))
+  name <- grepRaw("var2", bytes, fixed = TRUE)
+  bytes[name + 3L] <- charToRaw("1")
+  writeBin(bytes, file)
+}
+
+test_that("a column name the file has twice is an R error", {
+  withr::local_dir(withr::local_tempdir())
+  write_repeated_name("repeated.dta")
+
+  expect_snapshot(
+    {
+      read_dta("repeated.dta")
+      read_dta("repeated.dta", col_select = c("other", "var1"))
+    },
+    error = TRUE
+  )
+})
+
+test_that("the other columns of a file that has a column name twice can be read", {
+  withr::local_dir(withr::local_tempdir())
+  write_repeated_name("repeated.dta")
+
+  expect_equal(
+    read_ours("repeated.dta", col_select = "other"),
+    data.frame(other = 3)
+  )
+})
+
 test_that("a corrupt file is an R error, not a crash", {
   local_fixtures_dir()
 
@@ -183,6 +216,16 @@ test_that("missing_codes naming a column that can't have missing values is an R 
 
   expect_snapshot(
     read_readstat("stata/sample.dta", missing_codes = "col_21"),
+    error = TRUE
+  )
+})
+
+test_that("a column of the file isn't taken for the codes that missing_codes asks for", {
+  withr::local_dir(withr::local_tempdir())
+  haven::write_dta(data.frame(x = "a", x_missing = "b"), "data.dta")
+
+  expect_snapshot(
+    read_readstat("data.dta", missing_codes = "x"),
     error = TRUE
   )
 })
