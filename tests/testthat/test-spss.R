@@ -71,6 +71,19 @@ test_that("a compressed SPSS file without a row count that is cut off inside a r
   expect_error(read_ours(path))
 })
 
+test_that("a compressed SPSS file with fewer rows than it records is an error, like haven", {
+  withr::local_dir(withr::local_tempdir())
+  df <- data.frame(x = 1:10 + 0, y = "a")
+  for (path in c("few.sav", "few.zsav")) {
+    haven::write_sav(df, path)
+    set_sav_row_count(path, 11)
+
+    expect_error(haven::read_sav(path), "expected number of rows")
+    expect_snapshot(read_sav(path), error = TRUE)
+    expect_equal(read_ours(path, skip = 2, n_max = 8), slice_rows(df, 3:10))
+  }
+})
+
 test_that("SPSS row counts the header doesn't record are counted for the metadata", {
   for (compress in c("none", "byte", "zsav")) {
     ext <- if (compress == "zsav") ".zsav" else ".sav"

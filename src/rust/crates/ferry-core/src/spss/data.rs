@@ -69,6 +69,8 @@ pub(crate) fn batches(reader: &SpssReader, opts: &ScanOptions) -> ReadResult<Bat
             rows: compressed,
             to_skip: rows.start,
             remaining: rows.len(),
+            found: 0,
+            recorded: metadata.row_count,
             batch_rows,
             batches: threads,
         },
@@ -465,6 +467,9 @@ struct RowGroups {
     rows: CompressedRows,
     to_skip: usize,
     remaining: usize,
+    /// Rows read so far, skipped ones too, and the file's by its header.
+    found: usize,
+    recorded: u64,
     batch_rows: usize,
     /// Batches in a group.
     batches: usize,
@@ -477,37 +482,36 @@ impl RowGroups {
         while self.to_skip > 0 {
             skipped.clear();
             let want = self.batch_rows.min(self.to_skip);
-            let n = self.read_rows(&mut skipped, want)?;
-            if n < want {
-                self.remaining = 0;
-                break;
-            }
-            self.to_skip -= n;
+            self.read_rows(&mut skipped, want)?;
+            self.to_skip -= want;
         }
         let mut group = Vec::with_capacity(self.batches);
         while group.len() < self.batches && self.remaining > 0 {
             let want = self.batch_rows.min(self.remaining);
             let mut rows = Vec::with_capacity(want * self.rows.record_len);
-            let n = self.read_rows(&mut rows, want)?;
-            self.remaining -= n;
-            if n < want {
-                self.remaining = 0;
-            }
-            if n > 0 {
-                group.push(rows);
-            }
+            self.read_rows(&mut rows, want)?;
+            self.remaining -= want;
+            group.push(rows);
         }
         Ok(group)
     }
 
     /// Read `want` rows, fewer only if the data ends before them. An error if
     /// the file was cut off before them.
-    fn read_rows(&mut self, out: &mut Vec<u8>, want: usize) -> Result<usize> {
+    fn read_rows(&mut self, out: &mut Vec<u8>, want: usize) -> Result<()> {
         let n = self.rows.read_rows(out, want)?;
-        if n < want && self.rows.cut_off {
+        self.found += n;
+        if n == want {
+            return Ok(());
+        }
+        if self.rows.cut_off {
             return Err(unexpected_end());
         }
-        Ok(n)
+        Err(Error::ParseError(format!(
+            "expected {} rows (as the header records), found {}; the file may be truncated or \
+             damaged",
+            self.recorded, self.found
+        )))
     }
 }
 
