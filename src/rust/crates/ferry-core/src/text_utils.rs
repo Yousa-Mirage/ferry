@@ -15,10 +15,14 @@ pub(crate) fn trim_trailing_pad(bytes: &[u8]) -> &[u8] {
 /// pad, then also stop at the first embedded NUL (a mid-string NUL
 /// terminates the value, matching ReadStat's behavior).
 pub(crate) fn trim_padded_c_string(bytes: &[u8]) -> &[u8] {
-    let trimmed = trim_trailing_pad(bytes);
-    match trimmed.iter().position(|&b| b == 0) {
-        Some(nul) => &trimmed[..nul],
-        None => trimmed,
+    up_to_nul(trim_trailing_pad(bytes))
+}
+
+/// `bytes` before their first NUL, all of them if they have none.
+pub(crate) fn up_to_nul(bytes: &[u8]) -> &[u8] {
+    match bytes.iter().position(|&b| b == 0) {
+        Some(nul) => &bytes[..nul],
+        None => bytes,
     }
 }
 
@@ -54,19 +58,27 @@ pub(crate) fn decode_field_into(
     had_errors
 }
 
-/// [`decode_field_into`] into a new string.
+/// The text of a file's metadata, e.g. a label: [`decode_field_into`] of
+/// `bytes` before their first NUL, which ends a text as in C.
 pub(crate) fn decode_field(bytes: &[u8], encoding: &'static Encoding) -> String {
     let mut out = String::new();
-    decode_field_into(bytes, encoding, &mut out);
+    decode_field_into(up_to_nul(bytes), encoding, &mut out);
     out
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{decode_field, decode_field_into};
+    use super::{decode_field, decode_field_into, up_to_nul};
     use encoding_rs::{
         Encoding, BIG5, EUC_JP, EUC_KR, GB18030, GBK, SHIFT_JIS, UTF_8, WINDOWS_1252,
     };
+
+    #[test]
+    fn a_nul_ends_a_text() {
+        assert_eq!(up_to_nul(b"ab\0cd\0"), b"ab");
+        assert_eq!(up_to_nul(b"ab"), b"ab");
+        assert_eq!(decode_field(b"ab\0cd", UTF_8), "ab");
+    }
 
     /// `text` encoded in `encoding`.
     fn encoded(text: &str, encoding: &'static Encoding) -> Vec<u8> {

@@ -169,3 +169,69 @@ test_that("invalid text in an xpt file is read as U+FFFD, with a warning", {
   )
   expect_equal(df, data.frame(x = c("D\ufffdsseldorf", "ok")))
 })
+
+# Write `df` with haven to an SPSS file, and make its encoding GBK (code page
+# 936), which its text is in if it is ASCII.
+write_gbk_sav <- function(df, path) {
+  haven::write_sav(df, path, compress = "none")
+  patch_file(path, "UTF-8", charToRaw("CP936"))
+  patch_file(path, writeBin(65001L, raw()), writeBin(936L, raw()))
+}
+
+test_that("text of an xpt file is read up to a NUL, like haven, with a warning", {
+  path <- withr::local_tempfile(fileext = ".xpt")
+  haven::write_xpt(data.frame(x = c("abQcd", "ok", "Qab", "abQce")), path)
+  patch_file(path, "Q", as.raw(0))
+
+  expect_warning(
+    df <- read_ours(path),
+    class = "ferry_warning_text_after_nul"
+  )
+  expect_equal(df, read_haven(path))
+})
+
+test_that("text of an SPSS file is read up to a NUL, like haven, with a warning", {
+  path <- withr::local_tempfile(fileext = ".sav")
+  long <- strrep("k", 300)
+  df <- data.frame(
+    x = c("abQcd", "ok", "Qab"),
+    y = paste0(long, c("Qa", "", "b"))
+  )
+  write_gbk_sav(df, path)
+  patch_file(path, "Q", as.raw(0))
+
+  expect_warning(
+    df <- read_ours(path),
+    class = "ferry_warning_text_after_nul"
+  )
+  expect_equal(df, read_haven(path))
+})
+
+test_that("NULs are left out of the text of UTF-8 SPSS files, like haven", {
+  path <- withr::local_tempfile(fileext = ".sav")
+  haven::write_sav(data.frame(x = c("abQcd", "ok")), path, compress = "none")
+  patch_file(path, "Q", as.raw(0))
+
+  expect_no_warning(df <- read_ours(path))
+  expect_equal(df, read_haven(path))
+})
+
+test_that("value labels are read up to a NUL, like haven", {
+  path <- withr::local_tempfile(fileext = ".sav")
+  df <- data.frame(x = haven::labelled(c(1, 2), c(lowQer = 1, high = 2)))
+  write_gbk_sav(df, path)
+  patch_file(path, "Q", as.raw(0))
+
+  df <- read_ours(path, value_labels = TRUE)
+  expect_equal(df, data.frame(x = c("low", "high")))
+  expect_equal(df, read_haven(path, value_labels = TRUE))
+})
+
+test_that("the warning about NULs names the columns", {
+  withr::local_dir(withr::local_tempdir())
+  df <- data.frame(a = c("abQcd", "abQce"), b = "ok", c = c("Qx", "y"))
+  haven::write_xpt(df, "nul.xpt")
+  patch_file("nul.xpt", "Q", as.raw(0))
+
+  expect_snapshot(df <- read_xpt("nul.xpt"))
+})

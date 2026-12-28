@@ -1,7 +1,7 @@
 //! The rows of an SPSS .sav or .zsav file's data, and how their cells are
 //! decoded.
 
-use crate::diagnostics::InvalidTextTally;
+use crate::diagnostics::TextTally;
 use crate::output::{
     append_number, missing_code_columns, select_columns, Batches, NumberLabels, OutputColumn,
     ReadError, ReadResult, RowDecoder, TextDecoder,
@@ -144,7 +144,7 @@ fn columns(
                     let diagnostics = metadata.diagnostics.clone();
                     let name = variable.name.clone();
                     let encoding = metadata.encoding;
-                    move || InvalidTextTally::new(diagnostics.as_ref(), i, &name, encoding)
+                    move || TextTally::new(diagnostics.as_ref(), i, &name, encoding)
                 };
                 let null_if_empty = opts.missing_string_as_null;
                 columns.push(text_column(
@@ -310,12 +310,12 @@ impl TextCell {
         }
     }
 
-    fn reader(&self, invalid: InvalidTextTally) -> TextReader {
+    fn reader(&self, tally: TextTally) -> TextReader {
         TextReader {
             len: self.len,
             drop_nuls: self.encoding == encoding_rs::UTF_8,
             bytes: Vec::new(),
-            text: TextDecoder::new(self.encoding, invalid),
+            text: TextDecoder::new(self.encoding, tally),
         }
     }
 }
@@ -323,7 +323,8 @@ impl TextCell {
 /// Reads the text of a variable's cells in one batch.
 struct TextReader {
     len: usize,
-    /// Whether NUL bytes inside the text are dropped.
+    /// Whether NUL bytes inside the text are dropped, as ReadStat does if it
+    /// doesn't have to convert the text; otherwise they end it.
     drop_nuls: bool,
     /// The bytes of a text that isn't stored in one piece.
     bytes: Vec<u8>,
@@ -348,9 +349,11 @@ impl TextReader {
             bytes.clear();
             bytes.extend(stored.iter().filter(|&&b| b != 0));
         } else {
-            return text.decode(trim_trailing_pad(stored));
+            let stored = text.up_to_nul(trim_trailing_pad(stored));
+            return text.decode(stored);
         }
-        text.decode(trim_trailing_pad(bytes))
+        let bytes = text.up_to_nul(trim_trailing_pad(bytes));
+        text.decode(bytes)
     }
 }
 
@@ -359,7 +362,7 @@ fn text_column(
     cell: TextCell,
     labels: Option<Arc<HashMap<String, String>>>,
     null_if_empty: bool,
-    tally: impl Fn() -> InvalidTextTally + Send + Sync + 'static,
+    tally: impl Fn() -> TextTally + Send + Sync + 'static,
 ) -> OutputColumn {
     OutputColumn::text(variable.name.as_str(), field(variable), move || {
         let mut reader = cell.reader(tally());
@@ -386,7 +389,7 @@ fn text_codes_column(
     let variable_name = variable.name.clone();
     OutputColumn::text(name, field(variable), move || {
         // The variable's own column reports its malformed text.
-        let unreported = InvalidTextTally::new(None, 0, &variable_name, cell.encoding);
+        let unreported = TextTally::new(None, 0, &variable_name, cell.encoding);
         let mut reader = cell.reader(unreported);
         let missing = Arc::clone(&cell.missing);
         let labels = labels.clone();

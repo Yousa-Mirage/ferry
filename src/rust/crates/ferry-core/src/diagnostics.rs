@@ -44,6 +44,11 @@ pub enum WarningKind {
         name: String,
         encoding: &'static str,
     },
+    /// Values of the column at `column` (0-based, in the file) named `name`
+    /// had a NUL and more text after it, which was left out, as in ReadStat.
+    /// Counted by value. Not for Stata and SAS7BDAT files, whose text ends at
+    /// a NUL.
+    TextAfterNul { column: usize, name: String },
 }
 
 impl WarningKind {
@@ -52,6 +57,7 @@ impl WarningKind {
         match self {
             Self::CorruptRowLength => "corrupt_row_length",
             Self::InvalidText { .. } => "invalid_text",
+            Self::TextAfterNul { .. } => "text_after_nul",
             Self::SasEncoding { .. } => "sas_encoding",
             Self::ColumnTextOutOfRange => "column_text_out_of_range",
             Self::UnreadableCatalogBlocks => "unreadable_catalog_blocks",
@@ -71,6 +77,9 @@ impl WarningKind {
                 ("name", name.clone()),
                 ("encoding", (*encoding).to_string()),
             ],
+            Self::TextAfterNul { column, name } => {
+                vec![("column", (column + 1).to_string()), ("name", name.clone())]
+            }
             Self::SasEncoding {
                 code,
                 name,
@@ -172,16 +181,18 @@ impl Diagnostics {
 }
 
 /// Counts the values of one string column of a batch whose text had
-/// malformed bytes, and reports them as [`WarningKind::InvalidText`] when
-/// dropped, so a decoder reports however its batch ends.
+/// malformed bytes ([`WarningKind::InvalidText`]) or a NUL
+/// ([`WarningKind::TextAfterNul`]), and reports them when dropped, so a
+/// decoder reports however its batch ends.
 #[derive(Debug)]
-pub(crate) struct InvalidTextTally {
+pub(crate) struct TextTally {
     /// `None` when the read collects no warnings: nothing to report.
     target: Option<(Arc<Diagnostics>, usize, String, &'static str)>,
-    count: usize,
+    invalid: usize,
+    after_nul: usize,
 }
 
-impl InvalidTextTally {
+impl TextTally {
     /// A tally for the column at `column` (0-based, in the file) named
     /// `name`, decoded as `encoding`, reporting into `diagnostics`.
     pub(crate) fn new(
@@ -192,36 +203,48 @@ impl InvalidTextTally {
     ) -> Self {
         Self {
             target: diagnostics.map(|d| (Arc::clone(d), column, name.to_string(), encoding.name())),
-            count: 0,
+            invalid: 0,
+            after_nul: 0,
         }
     }
 
     /// Count a value if its text `had_errors`.
     #[inline]
-    pub(crate) fn record(&mut self, had_errors: bool) {
-        self.count += usize::from(had_errors);
+    pub(crate) fn record_invalid(&mut self, had_errors: bool) {
+        self.invalid += usize::from(had_errors);
+    }
+
+    /// Count a value if it `had_nul` with more text after it.
+    #[inline]
+    pub(crate) fn record_after_nul(&mut self, had_nul: bool) {
+        self.after_nul += usize::from(had_nul);
     }
 }
 
-impl Drop for InvalidTextTally {
+impl Drop for TextTally {
     fn drop(&mut self) {
-        if self.count == 0 {
+        if self.invalid == 0 && self.after_nul == 0 {
             return;
         }
         if let Some((diagnostics, column, name, encoding)) = self.target.take() {
+            let kind = WarningKind::TextAfterNul {
+                column,
+                name: name.clone(),
+            };
+            diagnostics.add(kind, self.after_nul);
             let kind = WarningKind::InvalidText {
                 column,
                 name,
                 encoding,
             };
-            diagnostics.add(kind, self.count);
+            diagnostics.add(kind, self.invalid);
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Diagnostics, InvalidTextTally, WarningKind, WarningReport};
+    use super::{Diagnostics, TextTally, WarningKind, WarningReport};
     use std::sync::Arc;
 
     #[test]
@@ -320,14 +343,13 @@ mod tests {
             (3, "b", [true, false, true]),
             (1, "a", [false, true, false]),
         ] {
-            let mut tally =
-                InvalidTextTally::new(Some(&diagnostics), column, name, encoding_rs::GBK);
+            let mut tally = TextTally::new(Some(&diagnostics), column, name, encoding_rs::GBK);
             for had_errors in errors {
-                tally.record(had_errors);
+                tally.record_invalid(had_errors);
             }
         }
-        let mut clean = InvalidTextTally::new(Some(&diagnostics), 0, "z", encoding_rs::GBK);
-        clean.record(false);
+        let mut clean = TextTally::new(Some(&diagnostics), 0, "z", encoding_rs::GBK);
+        clean.record_invalid(false);
         drop(clean);
         let report = |column: usize, name: &str, count| WarningReport {
             kind: WarningKind::InvalidText {

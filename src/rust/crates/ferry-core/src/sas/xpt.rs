@@ -1,4 +1,4 @@
-use crate::diagnostics::InvalidTextTally;
+use crate::diagnostics::TextTally;
 use crate::output::{
     select_columns, Batches, OutputColumn, ReadError, ReadResult, RowDecoder, TextDecoder,
 };
@@ -544,11 +544,14 @@ fn output_column(i: usize, column: &XptColumn, opts: &ScanOptions) -> OutputColu
         let tally_name = column.name.clone();
         return OutputColumn::text(name, field, move || {
             let encoding = encoding_rs::UTF_8;
-            let tally = InvalidTextTally::new(diagnostics.as_ref(), i, &tally_name, encoding);
+            let tally = TextTally::new(diagnostics.as_ref(), i, &tally_name, encoding);
             let mut text = TextDecoder::new(encoding, tally);
-            move |cell, out| match text.decode(trim_trailing_pad(cell)) {
-                "" if null_if_empty => out.append_null(),
-                value => out.append_value(value),
+            move |cell, out| {
+                let cell = text.up_to_nul(trim_trailing_pad(cell));
+                match text.decode(cell) {
+                    "" if null_if_empty => out.append_null(),
+                    value => out.append_value(value),
+                }
             }
         });
     }

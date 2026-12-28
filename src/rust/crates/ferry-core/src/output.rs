@@ -5,8 +5,8 @@
 //! bytes. A [`RowDecoder`] holds them, and both the schema of the read and
 //! its batches come from it, so the two can't disagree.
 
-use crate::diagnostics::InvalidTextTally;
-use crate::text_utils::decode_field_into;
+use crate::diagnostics::TextTally;
+use crate::text_utils::{decode_field_into, up_to_nul};
 use crate::times::TimeKind;
 use crate::ScanOptions;
 use arrow_array::builder::{PrimitiveBuilder, StringViewBuilder};
@@ -387,16 +387,24 @@ pub(crate) fn append_number(value: f64, buf: &mut String, out: &mut StringViewBu
 pub(crate) struct TextDecoder {
     encoding: &'static Encoding,
     buf: String,
-    invalid: InvalidTextTally,
+    tally: TextTally,
 }
 
 impl TextDecoder {
-    pub(crate) fn new(encoding: &'static Encoding, invalid: InvalidTextTally) -> Self {
+    pub(crate) fn new(encoding: &'static Encoding, tally: TextTally) -> Self {
         Self {
             encoding,
             buf: String::new(),
-            invalid,
+            tally,
         }
+    }
+
+    /// `bytes` before their first NUL. For formats where that isn't how a text
+    /// ends, but which ReadStat reads so all the same: it is counted.
+    pub(crate) fn up_to_nul<'a>(&mut self, bytes: &'a [u8]) -> &'a [u8] {
+        let text = up_to_nul(bytes);
+        self.tally.record_after_nul(text.len() < bytes.len());
+        text
     }
 
     /// The text of `bytes` (see [`decode_field_into`]).
@@ -410,7 +418,7 @@ impl TextDecoder {
         }
         self.buf.clear();
         let malformed = decode_field_into(bytes, self.encoding, &mut self.buf);
-        self.invalid.record(malformed);
+        self.tally.record_invalid(malformed);
         &self.buf
     }
 }

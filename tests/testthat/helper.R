@@ -401,7 +401,9 @@ stata_period_start <- function(x, unit) {
 # (e.g. Windows-1252 in a Stata 13 file, as Stata 13 itself did).
 patch_file <- function(path, from, to) {
   bytes <- readBin(path, "raw", file.size(path))
-  from <- charToRaw(from)
+  if (is.character(from)) {
+    from <- charToRaw(from)
+  }
   stopifnot(length(to) == length(from))
   at <- seq_along(from) - 1L
   starts <- Filter(

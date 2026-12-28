@@ -29,6 +29,7 @@ warn_read <- function(
       unreadable_catalog_blocks = warn_unreadable_catalog_blocks,
       corrupt_row_length = warn_corrupt_row_length,
       invalid_text = warn_invalid_text,
+      text_after_nul = warn_text_after_nul,
       cli::cli_abort("Unknown read warning {.val {id}}.", .internal = TRUE)
     )
     warn(reports[ids == id], read)
@@ -123,11 +124,51 @@ warn_corrupt_row_length <- function(reports, read) {
 # Text values with bytes that aren't valid in the file's encoding: a report
 # per column, in file order.
 warn_invalid_text <- function(reports, read) {
+  columns <- report_columns(reports)
+  encoding <- reports[[1]]$details[["encoding"]]
+  count <- columns$count
+  cli::cli_warn(
+    c(
+      "{count_text(count)}{cli::qty(count)} text value{?s} of
+       {.file {read$path}} {cli::qty(count)}{?has/have} bytes that aren't
+       valid {encoding}.",
+      "i" = "Each invalid sequence was read as the replacement character
+             U+FFFD.",
+      "i" = "{columns$where}",
+      "i" = if (read$format == "stata") {
+        "If the file isn't in {encoding}, set {.arg encoding} to the encoding
+         it's in."
+      }
+    ),
+    class = read_warning_class("invalid_text"),
+    call = read$call
+  )
+}
+
+# Text values with a NUL that isn't at their end, which an R string can't hold:
+# a report per column, in file order.
+warn_text_after_nul <- function(reports, read) {
+  columns <- report_columns(reports)
+  count <- columns$count
+  cli::cli_warn(
+    c(
+      "{count_text(count)}{cli::qty(count)} text value{?s} of
+       {.file {read$path}} {cli::qty(count)}{?has/have} a NUL byte, which text
+       in R can't hold.",
+      "i" = "{cli::qty(count)}{?It was/They were} read up to that byte, as
+             {.pkg haven} does.",
+      "i" = "{columns$where}"
+    ),
+    class = read_warning_class("text_after_nul"),
+    call = read$call
+  )
+}
+
+# The `count` of values in all of `reports`, one per column, and `where` they
+# are: a sentence with the first columns.
+report_columns <- function(reports) {
   counts <- vapply(reports, \(report) report$count, numeric(1))
-  details <- lapply(reports, \(report) report$details)
-  names <- vapply(details, \(d) d[["name"]], character(1))
-  encoding <- unique(vapply(details, \(d) d[["encoding"]], character(1)))
-  count <- sum(counts)
+  names <- vapply(reports, \(report) report$details[["name"]], character(1))
 
   shown <- utils::head(seq_along(names), max_shown)
   columns <- vapply(
@@ -144,24 +185,10 @@ warn_invalid_text <- function(reports, read) {
   if (more > 0) {
     columns <- c(columns, paste(count_text(more), "more"))
   }
-
-  cli::cli_warn(
-    c(
-      "{count_text(count)}{cli::qty(count)} text value{?s} of
-       {.file {read$path}} {cli::qty(count)}{?has/have} bytes that aren't
-       valid {encoding}.",
-      "i" = "Each invalid sequence was read as the replacement character
-             U+FFFD.",
-      "i" = "In {cli::qty(length(names))}column{?s}
-             {cli::ansi_collapse(columns)}.",
-      "i" = if (read$format == "stata") {
-        "If the file isn't in {encoding}, set {.arg encoding} to the encoding
-         it's in."
-      }
-    ),
-    class = read_warning_class("invalid_text"),
-    call = read$call
+  where <- cli::format_inline(
+    "In {cli::qty(length(names))}column{?s} {cli::ansi_collapse(columns)}."
   )
+  list(count = sum(counts), where = where)
 }
 
 read_warning_class <- function(id) {

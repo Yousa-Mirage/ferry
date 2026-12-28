@@ -1,6 +1,6 @@
 //! The columns of a Stata file's data, and how their cells are decoded.
 
-use crate::diagnostics::InvalidTextTally;
+use crate::diagnostics::TextTally;
 use crate::output::{
     missing_code_columns, select_columns, Batches, NumberLabels, OutputColumn, ReadResult,
     RowDecoder, TextDecoder,
@@ -161,7 +161,7 @@ fn columns(reader: &StataReader, opts: &ScanOptions) -> ReadResult<Vec<OutputCol
             let diagnostics = metadata.diagnostics.clone();
             let name = name.to_string();
             let encoding = metadata.encoding;
-            move || InvalidTextTally::new(diagnostics.as_ref(), i, &name, encoding)
+            move || TextTally::new(diagnostics.as_ref(), i, &name, encoding)
         };
         match variable.var_type {
             VarType::Str(_) => {
@@ -184,7 +184,7 @@ fn columns(reader: &StataReader, opts: &ScanOptions) -> ReadResult<Vec<OutputCol
                             .ok()
                             .and_then(|cell| strls.get(&decode_strl_ref(cell, endian, version)));
                         let value = strl.map_or("", |(value, malformed)| {
-                            invalid.record(*malformed);
+                            invalid.record_invalid(*malformed);
                             value
                         });
                         if value.is_empty() && null_if_empty {

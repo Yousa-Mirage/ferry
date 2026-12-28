@@ -201,6 +201,7 @@ fn encoding_for_name(name: &str) -> Option<&'static Encoding> {
 pub fn decode_string(bytes: &[u8], encoding_byte: u8, encoding: &'static Encoding) -> String {
     if encoding_byte == 29 {
         // ISO-8859-1 is a 1:1 mapping of bytes to Unicode code points U+0000..U+00FF.
+        let bytes = crate::text_utils::up_to_nul(bytes);
         return bytes.iter().map(|&b| b as char).collect();
     }
 

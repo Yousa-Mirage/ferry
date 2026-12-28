@@ -1,6 +1,6 @@
 //! The columns of a SAS7BDAT file's data, and how their cells are decoded.
 
-use crate::diagnostics::InvalidTextTally;
+use crate::diagnostics::TextTally;
 use crate::output::{
     missing_code_columns, select_columns, NumberLabels, OutputColumn, ReadResult, TextDecoder,
 };
@@ -88,7 +88,7 @@ pub(crate) fn columns(
                     let diagnostics = metadata.diagnostics.clone();
                     let name = column.name.clone();
                     let encoding = get_encoding(metadata.encoding_byte);
-                    move || InvalidTextTally::new(diagnostics.as_ref(), i, &name, encoding)
+                    move || TextTally::new(diagnostics.as_ref(), i, &name, encoding)
                 };
                 text_column(
                     column,
@@ -154,7 +154,7 @@ fn text_column(
     encoding_byte: u8,
     null_if_empty: bool,
     labels: Option<&[(CatalogKey, String)]>,
-    tally: impl Fn() -> InvalidTextTally + Send + Sync + 'static,
+    tally: impl Fn() -> TextTally + Send + Sync + 'static,
 ) -> OutputColumn {
     let labels: Option<Arc<HashMap<String, String>>> = labels.map(|labels| {
         let labels = labels.iter().filter_map(|(key, label)| match key {

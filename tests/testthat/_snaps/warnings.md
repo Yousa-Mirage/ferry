@@ -90,3 +90,13 @@
       i Each invalid sequence was read as the replacement character U+FFFD.
       i In columns `v1` (2 values), `v2` (2 values), `v3` (2 values), `v4` (2 values), `v5` (2 values), and 2 more.
 
+# the warning about NULs names the columns
+
+    Code
+      df <- read_xpt("nul.xpt")
+    Condition
+      Warning in `read_xpt()`:
+      3 text values of 'nul.xpt' have a NUL byte, which text in R can't hold.
+      i They were read up to that byte, as haven does.
+      i In columns `a` (2 values) and `c` (1 value).
+
