@@ -312,7 +312,7 @@ pub(crate) fn batches(source: &dyn ReadSource, opts: &ScanOptions) -> ReadResult
     } else {
         None
     };
-    Ok(Batches::new(schema, batch.into_iter().map(Ok)))
+    Ok(Batches::new(schema, Some(rows), batch.into_iter().map(Ok)))
 }
 
 /// What a file says about its data, without reading it.

@@ -37,6 +37,18 @@ NULL
   stop(class, " cannot be modified", call. = FALSE)
 }
 
+#' Read the data of a SAS/Stata/SPSS file.
+#'
+#' `options` is the named list of read options built by `read_impl()`. Returns
+#' a list: `columns`, a named list with a vector each, and `n_rows`. The read
+#' records its warnings in `warnings`, which R creates first so that it has
+#' them even when this call fails.
+#' @noRd
+`readstat_columns` <- function(`path`, `format`, `options`, `warnings`) {
+  `warnings` <- .savvy_extract_ptr(`warnings`, "ferry::ReadWarnings")
+  .Call(savvy_readstat_columns__impl, `path`, `format`, `options`, `warnings`)
+}
+
 #' The canonical name of the encoding `label` names (e.g. `"windows-1252"`
 #' for `"latin1"`), or `NA` if it names none text can be read in.
 #' @noRd
@@ -53,20 +65,6 @@ NULL
 #' @noRd
 `readstat_metadata` <- function(`path`, `format`, `catalog_file` = NULL, `encoding` = NULL) {
   .Call(savvy_readstat_metadata__impl, `path`, `format`, `catalog_file`, `encoding`)
-}
-
-#' Read a SAS/Stata/SPSS file into an Arrow C stream allocated on the R side.
-#'
-#' `stream_addr` is the address of an empty `ArrowArrayStream` (as returned by
-#' `nanoarrow::nanoarrow_pointer_addr_chr()`); it is filled in place.
-#' `options` is the named list of read options built by `read_impl()`.
-#' Batches are decoded lazily as the consumer pulls them. The read records
-#' its warnings in `warnings`, which R creates first so that it has them even
-#' when this call fails.
-#' @noRd
-`readstat_to_arrow_stream` <- function(`stream_addr`, `path`, `format`, `options`, `warnings`) {
-  `warnings` <- .savvy_extract_ptr(`warnings`, "ferry::ReadWarnings")
-  invisible(.Call(savvy_readstat_to_arrow_stream__impl, `stream_addr`, `path`, `format`, `options`, `warnings`))
 }
 
 ### wrapper functions for ReadWarnings
@@ -87,7 +85,7 @@ NULL
 }
 
 
-#' The warnings of a read, recorded while its stream is decoded.
+#' The warnings of a read, recorded while its data is decoded.
 #' @noRd
 `ReadWarnings` <- new.env(parent = emptyenv())
 

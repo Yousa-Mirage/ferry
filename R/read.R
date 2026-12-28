@@ -266,14 +266,11 @@ read_impl <- function(
     call = call
   )
 
-  stream <- nanoarrow::nanoarrow_allocate_array_stream()
-
   # The read's warnings, raised once its data is read (or failed to be).
   read_warnings <- ReadWarnings$new()
   df <- rlang::try_fetch(
     {
-      readstat_to_arrow_stream(
-        nanoarrow::nanoarrow_pointer_addr_chr(stream),
+      data <- readstat_columns(
         file,
         format,
         list(
@@ -290,7 +287,7 @@ read_impl <- function(
         ),
         read_warnings
       )
-      collect_stream(stream)
+      tibble::new_tibble(data$columns, nrow = data$n_rows)
     },
     error = function(cnd) {
       warn_read(read_warnings$take(), path, format, catalog_path, call = call)
@@ -301,10 +298,6 @@ read_impl <- function(
   df
 }
 
-# The batches of `stream` (an Arrow stream of structs, a field per column) as
-# one tibble. Arrow times become hms, so hms must be installed.
+# Times of day are hms, which needs hms to be printed.
 #' @importFrom hms hms
-collect_stream <- function(stream) {
-  df <- nanoarrow::convert_array_stream(stream)
-  tibble::new_tibble(df, nrow = nrow(df))
-}
+NULL

@@ -16,7 +16,7 @@
 //!   joined, so an early drop can never wait on a worker.
 
 use crate::output::{BatchBuilder, Batches, ReadError, ReadResult, RowDecoder};
-use crate::source::ReadSource;
+use crate::source::{plausible_rows, ReadSource};
 use arrow_array::RecordBatch;
 use std::collections::{BTreeMap, VecDeque};
 use std::io::SeekFrom;
@@ -232,9 +232,13 @@ impl FixedRows {
     /// Decode the rows `rows` in batches of `batch_rows`.
     pub(crate) fn batches(self, rows: Range<usize>, batch_rows: usize, threads: usize) -> Batches {
         let schema = self.decoder.schema();
-        if rows.is_empty() || self.decoder.row_len() == 0 {
-            return Batches::new(schema, std::iter::empty());
+        let row_len = self.decoder.row_len();
+        if rows.is_empty() || row_len == 0 {
+            return Batches::empty(schema);
         }
+        // If the length of the file isn't known, reading it says why.
+        let file_len = self.source.byte_len().unwrap_or(0);
+        let row_count = plausible_rows(rows.len(), row_len, file_len, 1);
         let threads = if rows.len() < MIN_PARALLEL_ROWS {
             1
         } else {
@@ -247,7 +251,7 @@ impl FixedRows {
             let end = (start + batch_rows).min(rows.end);
             Ok(vec![self.read(start..end)?])
         });
-        Batches::new(schema, job_batches(n_jobs, threads, job))
+        Batches::new(schema, row_count, job_batches(n_jobs, threads, job))
     }
 
     fn read(&self, rows: Range<usize>) -> ReadResult<RecordBatch> {
@@ -393,6 +397,12 @@ mod tests {
             let rows = test_utils::rows(fixed_rows(100).batches(20..90, batch_rows, 1));
             assert_eq!(rows, whole[20..90], "batches of {batch_rows}");
         }
+    }
+
+    #[test]
+    fn fixed_rows_the_file_has_no_bytes_for_are_not_counted() {
+        assert_eq!(fixed_rows(10).batches(2..10, 5, 1).row_count(), Some(8));
+        assert_eq!(fixed_rows(10).batches(0..1000, 5, 1).row_count(), None);
     }
 
     #[test]

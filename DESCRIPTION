@@ -25,7 +25,6 @@ SystemRequirements: Cargo (Rust's package manager), rustc (>= 1.95)
 Imports:
     cli,
     hms,
-    nanoarrow,
     rlang,
     tibble
 Suggests:

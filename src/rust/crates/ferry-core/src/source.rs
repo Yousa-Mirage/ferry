@@ -61,6 +61,22 @@ pub(crate) fn capacity(n: usize) -> usize {
     n.min(1 << 16)
 }
 
+/// `rows`, if a file of `file_len` bytes can hold that many rows of `row_len`
+/// bytes, compressed at most `ratio` to 1: see [`crate::Batches::row_count`].
+pub(crate) fn plausible_rows(
+    rows: usize,
+    row_len: usize,
+    file_len: u64,
+    ratio: u64,
+) -> Option<usize> {
+    let data_len = (rows as u64).saturating_mul(row_len as u64);
+    (data_len <= file_len.saturating_mul(ratio)).then_some(rows)
+}
+
+/// The most that the data of a file is taken to be compressed, on average.
+/// zlib and SAS's methods can do more, for data that is all the same.
+pub(crate) const MAX_COMPRESSION: u64 = 64;
+
 /// A source backed by a local file path — opens a fresh [`std::fs::File`]
 /// handle on every call, matching the crate's previous behavior exactly.
 #[derive(Debug, Clone)]

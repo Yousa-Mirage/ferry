@@ -262,9 +262,8 @@ text columns. For more information about the benchmark, see
   these file formats.
 - [`haven`](https://haven.tidyverse.org) defines the standard behavior
   of reading these files in R, and is what `ferry` is tested against.
-- [`nanoarrow`](https://arrow.apache.org/nanoarrow/) turns the data into
-  R vectors; [`savvy`](https://github.com/yutannihilation/savvy)
-  connects R and Rust.
+- [`savvy`](https://github.com/yutannihilation/savvy) connects R and
+  Rust.
 
 ## License
 

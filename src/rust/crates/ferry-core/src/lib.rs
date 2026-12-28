@@ -124,7 +124,8 @@ impl ScanOptions {
             .max(1)
     }
 
-    pub(crate) fn thread_count(&self) -> usize {
+    /// The threads a read with these options decodes with.
+    pub fn thread_count(&self) -> usize {
         parallel::thread_count(self.threads)
     }
 }

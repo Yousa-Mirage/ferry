@@ -209,7 +209,7 @@ knitr::kable(table, align = "lrrrrr")
 - The parsers started as [Jon Rothbaum](https://github.com/jrothbaum)'s [`polars-readstat-rs`](https://crates.io/crates/polars-readstat-rs) crate, a pure-Rust reimplementation of `ReadStat`. They have since been fixed, extended and rewritten to output Arrow data (see [`ferry-core`](src/rust/crates/ferry-core/)). Its test files are used too.
 - [`ReadStat`](https://github.com/WizardMac/ReadStat) by Evan Miller, the C library behind `haven`, `pandas` and `pyreadstat`, documents these file formats.
 - [`haven`](https://haven.tidyverse.org) defines the standard behavior of reading these files in R, and is what `ferry` is tested against.
-- [`nanoarrow`](https://arrow.apache.org/nanoarrow/) turns the data into R vectors; [`savvy`](https://github.com/yutannihilation/savvy) connects R and Rust.
+- [`savvy`](https://github.com/yutannihilation/savvy) connects R and Rust.
 
 ## License
 

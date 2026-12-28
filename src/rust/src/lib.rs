@@ -1,4 +1,4 @@
-mod arrow;
+mod columns;
 mod error;
 mod metadata;
 mod options;
@@ -10,31 +10,28 @@ use std::sync::Arc;
 use ferry_core::Diagnostics;
 use savvy::{ListSexp, NotAvailableValue, OwnedStringSexp, savvy};
 
-/// Read a SAS/Stata/SPSS file into an Arrow C stream allocated on the R side.
+/// Read the data of a SAS/Stata/SPSS file.
 ///
-/// `stream_addr` is the address of an empty `ArrowArrayStream` (as returned by
-/// `nanoarrow::nanoarrow_pointer_addr_chr()`); it is filled in place.
-/// `options` is the named list of read options built by `read_impl()`.
-/// Batches are decoded lazily as the consumer pulls them. The read records
-/// its warnings in `warnings`, which R creates first so that it has them even
-/// when this call fails.
+/// `options` is the named list of read options built by `read_impl()`. Returns
+/// a list: `columns`, a named list with a vector each, and `n_rows`. The read
+/// records its warnings in `warnings`, which R creates first so that it has
+/// them even when this call fails.
 /// @noRd
 #[savvy]
-fn readstat_to_arrow_stream(
-    stream_addr: &str,
+fn readstat_columns(
     path: &str,
     format: &str,
     options: ListSexp,
     warnings: &ReadWarnings,
-) -> savvy::Result<()> {
+) -> savvy::Result<savvy::Sexp> {
     let format = options::parse_format(format)?;
     let options = options::ReadOptions::try_from(options)?;
     let diagnostics = warnings.diagnostics.clone();
-    let (batches, schema) = read::read_batches(path, format, &options, diagnostics)?;
-    arrow::export_stream(batches, schema, stream_addr)
+    let (batches, threads) = read::read_batches(path, format, &options, diagnostics)?;
+    columns::read_columns(batches, threads)
 }
 
-/// The warnings of a read, recorded while its stream is decoded.
+/// The warnings of a read, recorded while its data is decoded.
 /// @noRd
 #[savvy]
 struct ReadWarnings {

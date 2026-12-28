@@ -9,7 +9,7 @@ use crate::sas::data::DataReader;
 use crate::sas::page::PageReader;
 use crate::sas::reader::{data_reader_at_page_range, Sas7bdatReader};
 use crate::sas::types::{Compression, Endian, Format, Header, Metadata};
-use crate::source::{ReadSeek, ReadSource};
+use crate::source::{plausible_rows, ReadSeek, ReadSource, MAX_COMPRESSION};
 use crate::ScanOptions;
 use arrow_array::RecordBatch;
 use std::io::{BufReader, Read, Seek, SeekFrom};
@@ -35,9 +35,15 @@ pub(crate) fn batches(
     let rows = opts.row_range(metadata.row_count);
     // A dataset without variables has no rows, whatever its header's count.
     if rows.is_empty() || row_len == 0 {
-        return Ok(Batches::new(schema, std::iter::empty()));
+        return Ok(Batches::empty(schema));
     }
 
+    let ratio = match metadata.compression {
+        Compression::None => 1,
+        _ => MAX_COMPRESSION,
+    };
+    let file_len = reader.source().byte_len()?;
+    let row_count = plausible_rows(rows.len(), row_len, file_len, ratio);
     let batch_rows = opts.batch_rows(row_len);
     // No more threads than batches in the file, or in the rows if read alone.
     let (header_rows, end) = (metadata.row_count, rows.end);
@@ -63,18 +69,19 @@ pub(crate) fn batches(
     if threads <= 1 || rows.len() < rows.start {
         let expected = rows.len();
         let batches = scan.serial(rows)?;
-        return Ok(Batches::new(schema, checked(Box::new(batches), expected)));
+        let batches = checked(Box::new(batches), expected);
+        return Ok(Batches::new(schema, row_count, batches));
     }
     let from_first = checked(scan.parallel(end, threads)?, end);
     if rows.start == 0 {
-        return Ok(Batches::new(schema, from_first));
+        return Ok(Batches::new(schema, row_count, from_first));
     }
     let sliced = Sliced {
         inner: Box::new(from_first),
         skip: rows.start,
         remaining: rows.len(),
     };
-    Ok(Batches::new(schema, sliced))
+    Ok(Batches::new(schema, row_count, sliced))
 }
 
 /// A read of a file's rows.

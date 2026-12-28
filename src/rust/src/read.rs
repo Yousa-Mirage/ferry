@@ -1,52 +1,31 @@
-//! Decoding a file into batches with the schema they're exported with.
+//! Opening a file's data for a read.
 
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use arrow_array::cast::AsArray;
-use arrow_array::types::{ArrowTimestampType, TimestampMicrosecondType, TimestampMillisecondType};
-use arrow_array::{Array, ArrayRef, RecordBatch, RecordBatchOptions};
-use arrow_schema::{ArrowError, DataType, Schema, SchemaRef, TimeUnit};
-use ferry_core::{Diagnostics, ReadError, ReadStatFormat, readstat_batches};
+use arrow_schema::Schema;
+use ferry_core::{Batches, Diagnostics, ReadStatFormat, readstat_batches};
 
 use crate::error::ResultExt;
 use crate::options::{MISSING_CODES_SUFFIX, MissingCodes, ReadOptions};
 
-/// Decoded batches of the selected columns.
-pub type Batches = Box<dyn Iterator<Item = Result<RecordBatch, ArrowError>> + Send>;
-
-/// The batches of `path` and their schema: the selected columns, in the
-/// requested order, each followed by its column of missing codes if it has
-/// one. The read records its warnings in `diagnostics`.
+/// The batches of `path`: the selected columns, in the requested order, each
+/// followed by its column of missing codes if it has one, and the threads to
+/// read them with. The read records its warnings in `diagnostics`.
 pub fn read_batches(
     path: &str,
     format: ReadStatFormat,
     opts: &ReadOptions,
     diagnostics: Arc<Diagnostics>,
-) -> savvy::Result<(Batches, SchemaRef)> {
+) -> savvy::Result<(Batches, usize)> {
     let scan = opts.scan_options(diagnostics)?;
-    let mut batches = readstat_batches(path, format, &scan).r_err()?;
+    let batches = readstat_batches(path, format, &scan).r_err()?;
     let schema = batches.schema();
     check_unique_names(&schema)?;
     if let Some(MissingCodes::Columns(names)) = &opts.missing_codes {
         check_missing_code_columns(&schema, names)?;
     }
-
-    // Decode the first batch now, so that what is wrong with it is this
-    // call's error, not one nanoarrow wraps.
-    let first = batches.next().transpose().r_err()?;
-    let schema = Arc::new(with_utc_datetimes(&schema));
-    let utc = Arc::clone(&schema);
-    let batches = first
-        .map(Ok)
-        .into_iter()
-        .chain(batches)
-        .map(move |batch| label_utc(batch.map_err(external)?, &utc));
-    Ok((Box::new(batches), schema))
-}
-
-fn external(e: ReadError) -> ArrowError {
-    ArrowError::ExternalError(Box::new(e))
+    Ok((batches, scan.thread_count()))
 }
 
 /// Error if two columns have the same name: a data frame can't hold them.
@@ -82,45 +61,4 @@ fn check_missing_code_columns(schema: &Schema, names: &[String]) -> savvy::Resul
         }
     }
     Ok(())
-}
-
-/// SAS, Stata and SPSS datetimes have no time zone. Declare them UTC, like
-/// haven, so R shows the stored clock time instead of reading it as local
-/// time.
-fn with_utc_datetimes(schema: &Schema) -> Schema {
-    let fields = schema.fields().iter().map(|field| {
-        let field = field.as_ref().clone();
-        match field.data_type() {
-            DataType::Timestamp(unit, None) => {
-                let utc = DataType::Timestamp(*unit, Some("UTC".into()));
-                field.with_data_type(utc)
-            }
-            _ => field,
-        }
-    });
-    Schema::new(fields.collect::<Vec<_>>())
-}
-
-/// `batch` with the types of `schema`: datetimes get their time zone, which
-/// changes no value and copies none.
-fn label_utc(batch: RecordBatch, schema: &SchemaRef) -> Result<RecordBatch, ArrowError> {
-    let columns = batch
-        .columns()
-        .iter()
-        .map(|column| match column.data_type() {
-            DataType::Timestamp(TimeUnit::Millisecond, None) => {
-                in_utc::<TimestampMillisecondType>(column)
-            }
-            DataType::Timestamp(TimeUnit::Microsecond, None) => {
-                in_utc::<TimestampMicrosecondType>(column)
-            }
-            _ => Arc::clone(column),
-        })
-        .collect();
-    let options = RecordBatchOptions::new().with_row_count(Some(batch.num_rows()));
-    RecordBatch::try_new_with_options(Arc::clone(schema), columns, &options)
-}
-
-fn in_utc<T: ArrowTimestampType>(column: &ArrayRef) -> ArrayRef {
-    Arc::new(column.as_primitive::<T>().clone().with_timezone("UTC"))
 }

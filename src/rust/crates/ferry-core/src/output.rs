@@ -48,23 +48,39 @@ pub(crate) type BatchIter = Box<dyn Iterator<Item = ReadResult<RecordBatch>> + S
 /// The rows of a read, in file order, decoded as they are asked for.
 pub struct Batches {
     schema: SchemaRef,
+    row_count: Option<usize>,
     iter: BatchIter,
 }
 
 impl Batches {
+    /// `row_count` is what [`Self::row_count`] returns.
     pub(crate) fn new(
         schema: SchemaRef,
+        row_count: Option<usize>,
         iter: impl Iterator<Item = ReadResult<RecordBatch>> + Send + 'static,
     ) -> Self {
         Self {
             schema,
+            row_count,
             iter: Box::new(iter),
         }
+    }
+
+    /// No rows.
+    pub(crate) fn empty(schema: SchemaRef) -> Self {
+        Self::new(schema, Some(0), std::iter::empty())
     }
 
     /// The schema of every batch, known before any data is read.
     pub fn schema(&self) -> SchemaRef {
         Arc::clone(&self.schema)
+    }
+
+    /// The rows of all batches, which memory can be allocated for, as the
+    /// file is large enough to hold them. `None` if the file records more rows
+    /// than it seems to have, so that it is probably damaged.
+    pub fn row_count(&self) -> Option<usize> {
+        self.row_count
     }
 }
 

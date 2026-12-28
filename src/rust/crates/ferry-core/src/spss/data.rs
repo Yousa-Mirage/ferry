@@ -7,7 +7,7 @@ use crate::output::{
     ReadError, ReadResult, RowDecoder, TextDecoder,
 };
 use crate::parallel::{FixedRows, MIN_PARALLEL_ROWS};
-use crate::source::{read_bytes, ReadSeek, ReadSource};
+use crate::source::{plausible_rows, read_bytes, ReadSeek, ReadSource, MAX_COMPRESSION};
 use crate::spss::error::{Error, Result};
 use crate::spss::reader::SpssReader;
 use crate::spss::types::{
@@ -56,7 +56,7 @@ pub(crate) fn batches(reader: &SpssReader, opts: &ScanOptions) -> ReadResult<Bat
     }
     let schema = decoder.schema();
     if rows.is_empty() || row_len == 0 {
-        return Ok(Batches::new(schema, std::iter::empty()));
+        return Ok(Batches::empty(schema));
     }
     let threads = if rows.len() < MIN_PARALLEL_ROWS {
         1
@@ -64,6 +64,7 @@ pub(crate) fn batches(reader: &SpssReader, opts: &ScanOptions) -> ReadResult<Bat
         threads
     };
     let compressed = CompressedRows::open(source.as_ref(), metadata, header, threads)?;
+    let row_count = plausible_rows(rows.len(), row_len, source.byte_len()?, MAX_COMPRESSION);
     let batches = CompressedBatches {
         input: RowGroups {
             rows: compressed,
@@ -81,7 +82,7 @@ pub(crate) fn batches(reader: &SpssReader, opts: &ScanOptions) -> ReadResult<Bat
         failed: None,
         done: false,
     };
-    Ok(Batches::new(schema, batches))
+    Ok(Batches::new(schema, row_count, batches))
 }
 
 /// Bytes of a row, uncompressed.
