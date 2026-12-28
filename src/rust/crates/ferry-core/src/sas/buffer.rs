@@ -79,16 +79,6 @@ impl<'a> Buffer<'a> {
         .map_err(|e| e.into())
     }
 
-    pub fn get_f64(&self, offset: usize) -> Result<f64> {
-        let slice = self.get_bytes(offset, 8)?;
-        let mut cursor = Cursor::new(slice);
-        match self.endian {
-            Endian::Big => cursor.read_f64::<BigEndian>(),
-            Endian::Little => cursor.read_f64::<LittleEndian>(),
-        }
-        .map_err(|e| e.into())
-    }
-
     /// Get integer value based on format (32-bit or 64-bit)
     pub fn get_integer(&self, offset: usize, format: Format) -> Result<u64> {
         match format {

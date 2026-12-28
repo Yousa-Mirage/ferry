@@ -1,5 +1,4 @@
 use crate::variables::VariableMetadata;
-use chrono::{DateTime, Utc};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Endian {
@@ -80,8 +79,6 @@ pub enum ColumnType {
 pub struct Header {
     pub format: Format,
     pub endian: Endian,
-    pub date_created: DateTime<Utc>,
-    pub date_modified: DateTime<Utc>,
     pub header_length: usize,
     pub page_length: usize,
     pub sas_release: String,
