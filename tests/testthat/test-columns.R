@@ -47,6 +47,21 @@ test_that("a file compressed beyond what its size suggests is read", {
   expect_equal(read_ours(path, skip = 10, n_max = 5), slice_rows(df, 11:15))
 })
 
+test_that("a read that fails while batches are converted is an R error", {
+  withr::local_dir(withr::local_tempdir())
+  n <- 250000L
+  df <- data.frame(x = seq_len(n) / 8, y = as.character(seq_len(n)))
+  haven::write_sav(df, "whole.sav")
+  bytes <- readBin("whole.sav", "raw", file.size("whole.sav"))
+  writeBin(head(bytes, -1e5), "cut.sav")
+
+  expect_error(haven::read_sav("cut.sav"))
+  # With 2 threads, the first two of its three batches are converted when the
+  # third fails.
+  expect_snapshot(read_sav("cut.sav", threads = 2), error = TRUE)
+  expect_equal(read_ours("whole.sav", threads = 2), df)
+})
+
 test_that("a file without rows has empty vectors of the types of its columns", {
   df <- data.frame(
     x = 1L,
