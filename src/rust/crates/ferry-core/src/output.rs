@@ -383,11 +383,11 @@ impl FromIterator<(f64, String)> for NumberLabels {
     }
 }
 
-/// Append the text of `value`. `buf` is reused between values.
+/// Append the text of `value`, `0` for `-0.0`. `buf` is reused between values.
 pub(crate) fn append_number(value: f64, buf: &mut String, out: &mut StringViewBuilder) {
     buf.clear();
     // Writing to a String can't fail.
-    let _ = write!(buf, "{value}");
+    let _ = write!(buf, "{}", value + 0.0);
     out.append_value(&*buf);
 }
 

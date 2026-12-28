@@ -261,3 +261,28 @@ test_that("an SPSS string that isn't as long as its segments is an error (haven 
     expect_error(read_ours(damaged), "aren't the rest of a string of")
   }
 })
+
+test_that("negative zero is the same SPSS value as zero, like in haven", {
+  path <- withr::local_tempfile(fileext = ".sav")
+  x <- c(-0, 0, 1)
+  df <- tibble::tibble(
+    single = haven::labelled_spss(x, na_values = 0),
+    negative = haven::labelled_spss(x, na_values = -0),
+    range = haven::labelled_spss(x, na_range = c(0, 0.5)),
+    labelled = haven::labelled(x, c(zero = 0)),
+    unlabelled = haven::labelled(x, c(one = 1))
+  )
+  # Compressed, it would be written as 0.
+  haven::write_sav(df, path, compress = "none")
+  expect_identical(1 / unclass(haven::read_sav(path)$unlabelled)[[1L]], -Inf)
+
+  expect_equal(read_ours(path), read_haven(path))
+  expect_equal(
+    read_ours(path, value_labels = TRUE),
+    read_haven(path, value_labels = TRUE)
+  )
+  expect_equal(
+    read_ours(path, missing_codes = TRUE),
+    add_missing_codes(read_haven(path), haven_missing_codes(path))
+  )
+})

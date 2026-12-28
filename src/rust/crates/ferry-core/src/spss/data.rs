@@ -167,8 +167,8 @@ fn field(variable: &ColumnPlan) -> Range<usize> {
 #[derive(Clone)]
 struct NumberCell {
     endian: Endian,
-    /// The variable's user-defined missing values, by their bits.
-    missing_values: Vec<u64>,
+    /// The variable's user-defined missing values.
+    missing_values: Vec<f64>,
     missing_range: Option<(f64, f64)>,
 }
 
@@ -184,7 +184,7 @@ impl NumberCell {
         };
         Self {
             endian,
-            missing_values: single.iter().map(|v| v.to_bits()).collect(),
+            missing_values: single.to_vec(),
             missing_range: range,
         }
     }
@@ -198,9 +198,8 @@ impl NumberCell {
             Endian::Little => f64::from_le_bytes(bytes),
             Endian::Big => f64::from_be_bytes(bytes),
         };
-        let bits = value.to_bits();
         if matches!(
-            bits,
+            value.to_bits(),
             SAV_MISSING_DOUBLE | SAV_LOWEST_DOUBLE | SAV_HIGHEST_DOUBLE
         ) || value.is_nan()
         {
@@ -209,7 +208,7 @@ impl NumberCell {
         let in_range = self
             .missing_range
             .is_some_and(|(low, high)| low <= value && value <= high);
-        Some((value, in_range || self.missing_values.contains(&bits)))
+        Some((value, in_range || self.missing_values.contains(&value)))
     }
 
     /// The number of a cell, unless it is missing.
