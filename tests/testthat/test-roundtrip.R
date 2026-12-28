@@ -221,6 +221,16 @@ test_that("Stata value labels at the limits of its integers are read as written"
   }
 })
 
+test_that("special missing values of SAS transport files are missing", {
+  tagged <- haven::tagged_na("_", "a", "z")
+  df <- data.frame(x = c(1, tagged, NA, 0))
+
+  for (format in formats_with("xpt")) {
+    path <- do.call(local_written, c(list(df), format))
+    expect_equal(read_ours(path), data.frame(x = c(1, NA, NA, NA, NA, 0)))
+  }
+})
+
 test_that("SPSS user-defined missing values of numbers are read as written", {
   df <- tibble::tibble(
     x = haven::labelled_spss(

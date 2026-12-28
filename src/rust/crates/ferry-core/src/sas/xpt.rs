@@ -387,19 +387,14 @@ pub fn read_xpt_metadata(source: &dyn ReadSource) -> ReadResult<XptMetadata> {
 //   value = (-1)^sign × mantissa × 2^(4×exponent − 312)
 //   where mantissa is the 56-bit integer from bytes 1-7.
 //
-// Missing values: bytes 1..width are all zero AND byte 0 is
-//   '.' (system missing) or 'A'–'Z' / '_' (tagged missing).
+// Missing values: bytes 1..width are all zero and byte 0 isn't. It says which
+//   missing value it is ('.', 'A'–'Z', '_', or 0x6D for the last one in what
+//   SAS writes), but any other one is a missing value too, as in SAS's own
+//   code to read the format (technical note TS-140).
 // ────────────────────────────────────────────────────────────────
 
 fn is_xpt_missing(bytes: &[u8]) -> bool {
-    if bytes.is_empty() {
-        return false;
-    }
-    if !bytes[1..].iter().all(|&b| b == 0) {
-        return false;
-    }
-    let b = bytes[0];
-    b == b'.' || b.is_ascii_uppercase() || b == b'_'
+    matches!(bytes, [first, rest @ ..] if *first != 0 && rest.iter().all(|&b| b == 0))
 }
 
 fn xpt_to_f64(xport: &[u8; 8]) -> Option<f64> {
@@ -627,6 +622,16 @@ mod tests {
             data_offset: 0,
         };
         count_rows(&InMemorySource::new(data.to_vec()), &meta)
+    }
+
+    #[test]
+    fn a_first_byte_alone_is_a_missing_value() {
+        for first in [b'.', b'_', b'A', b'Z', 0x6D, 0x80] {
+            assert_eq!(xpt_to_f64(&[first, 0, 0, 0, 0, 0, 0, 0]), None);
+            assert_eq!(decode_xpt_numeric(&[first, 0, 0]), None);
+        }
+        assert_eq!(xpt_to_f64(&[0; 8]), Some(0.0));
+        assert_eq!(xpt_to_f64(&[0x41, 0x10, 0, 0, 0, 0, 0, 0]), Some(1.0));
     }
 
     #[test]
