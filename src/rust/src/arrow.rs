@@ -1,9 +1,9 @@
 //! Export of decoded batches as an Arrow C stream.
 //!
-//! r-polars is a separately compiled library, so data crosses over through the
-//! Arrow C Stream interface: we fill an `ArrowArrayStream` that R allocated
-//! (via nanoarrow), and r-polars imports it with `as_polars_series()`. Each
-//! stream element is a struct array whose fields are the selected columns.
+//! Data crosses over to R through the Arrow C Stream interface: we fill an
+//! `ArrowArrayStream` that R allocated (via nanoarrow), and nanoarrow converts
+//! it to R vectors. Each stream element is a struct array whose fields are the
+//! selected columns.
 
 use std::any::Any;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -37,7 +37,7 @@ impl Iterator for BatchReader {
     type Item = Result<RecordBatch, ArrowError>;
 
     fn next(&mut self) -> Option<Self::Item> {
-        // The consumer (r-polars) calls this through a C callback, outside of
+        // The consumer (nanoarrow) calls this through a C callback, outside of
         // savvy's own panic guard, so a panic must not unwind past here.
         let step = catch_unwind(AssertUnwindSafe(|| self.batches.next()));
         match step.unwrap_or_else(|p| Some(Err(panic_err(p))))? {

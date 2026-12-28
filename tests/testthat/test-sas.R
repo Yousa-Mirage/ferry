@@ -69,8 +69,9 @@ test_that("catalog_file labels SAS columns with no rows too", {
   catalog <- fixture("sas", "haven", "formats.sas7bcat")
 
   expect_identical(
-    read_readstat(path, catalog_file = catalog, n_max = 0) |> dtypes(),
-    read_readstat(path, catalog_file = catalog) |> dtypes()
+    read_ours(path, value_labels = TRUE, catalog_file = catalog, n_max = 0),
+    read_ours(path, value_labels = TRUE, catalog_file = catalog) |>
+      slice_rows(0)
   )
 })
 

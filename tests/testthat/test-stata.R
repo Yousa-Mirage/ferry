@@ -85,7 +85,7 @@ test_that("Stata %tc is a datetime whatever its display format, like haven", {
 
 test_that("old Stata (102-111) long -2147483648 is a value, not missing", {
   # Valid in formats < 113 (only 2147483647 is missing). R uses that number for
-  # NA_integer_, so these longs are Int64, which converts to an R double.
+  # NA_integer_, so these longs are doubles.
   for (version in c(102, 103, 104, 105, 108, 110, 111)) {
     path <- fixture("stata", paste0("stata_int_validranges_", version, ".dta"))
 
@@ -100,30 +100,26 @@ test_that("old Stata (102-111) long -2147483648 is a value, not missing", {
   }
 })
 
-test_that("Stata long is Int64 before format 113 and Int32 from it, also with no rows", {
-  old <- fixture("stata", "stata_int_validranges_104.dta")
-  new <- fixture("stata", "stata_int_validranges_113.dta")
-
-  old_types <- read_readstat(old) |> dtypes()
-  new_types <- read_readstat(new) |> dtypes()
-
-  expect_identical(
-    old_types,
-    c(byte = "Int8", int = "Int16", long = "Int64")
-  )
-  expect_identical(
-    read_readstat(old, n_max = 0) |> dtypes(),
-    old_types
+test_that("Stata long is double before format 113, also with no rows", {
+  path <- fixture("stata", "stata_int_validranges_104.dta")
+  expected <- data.frame(
+    byte = c(-128L, 126L),
+    int = c(-32768L, 32766L),
+    long = c(-2147483648, 2147483646)
   )
 
-  expect_identical(
-    new_types,
-    c(byte = "Int8", int = "Int16", long = "Int32")
-  )
-  expect_identical(
-    read_readstat(new, n_max = 0) |> dtypes(),
-    new_types
-  )
+  expect_identical(read_ours(path), expected)
+  expect_identical(read_ours(path, n_max = 0), slice_rows(expected, 0))
+})
+
+test_that("Stata long is integer from format 113, also with no rows", {
+  path <- fixture("stata", "stata_int_validranges_113.dta")
+  # haven reads every number as a double.
+  expected <- read_haven(path)
+  expected[] <- lapply(expected, as.integer)
+
+  expect_identical(read_ours(path), expected)
+  expect_identical(read_ours(path, n_max = 0), slice_rows(expected, 0))
 })
 
 test_that("invalid bytes in Stata strings become U+FFFD (haven keeps the raw bytes)", {

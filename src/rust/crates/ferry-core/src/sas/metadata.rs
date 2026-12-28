@@ -28,36 +28,16 @@ pub fn read_metadata_from_source(
     endian: Endian,
     format: Format,
 ) -> Result<(Metadata, Vec<DataSubheader>, usize, usize)> {
-    let log_fallback = std::env::var_os("POLARS_READSTAT_METADATA_FALLBACK_LOG").is_some();
-
     let mut file = BufReader::new(source.open_reader()?);
     file.seek(SeekFrom::Start(header.header_length as u64))?;
-    match read_metadata_inner(file, header, endian, format, true) {
-        Ok(result) => {
-            if log_fallback {
-                eprintln!("[metadata] fast-pass used");
-            }
-            return Ok(result);
-        }
-        Err(err) => {
-            if log_fallback {
-                eprintln!("[metadata] fast-pass failed: {err}");
-            }
-            // Fast path failed (incomplete metadata or AMD pages needed) — full scan.
-        }
+    if let Ok(result) = read_metadata_inner(file, header, endian, format, true) {
+        return Ok(result);
     }
 
     // Fast path failed (incomplete metadata or AMD pages needed) — full scan.
     let mut file = BufReader::new(source.open_reader()?);
     file.seek(SeekFrom::Start(header.header_length as u64))?;
-    let result = read_metadata_inner(file, header, endian, format, false);
-    if log_fallback {
-        match &result {
-            Ok(_) => eprintln!("[metadata] fallback succeeded"),
-            Err(err) => eprintln!("[metadata] fallback failed: {err}"),
-        }
-    }
-    result
+    read_metadata_inner(file, header, endian, format, false)
 }
 
 /// Read metadata from SAS7BDAT file.

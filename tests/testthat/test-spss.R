@@ -1,14 +1,9 @@
-test_that("SPSS datetimes are Datetime in UTC", {
-  file <- fixture("spss", "datetime.sav") |>
-    read_readstat()
+test_that("SPSS dates, datetimes and times have the classes haven gives them", {
+  path <- fixture("spss", "datetime.sav")
 
   expect_identical(
-    dtypes(file),
-    c(
-      date = "Date",
-      date.posix = "Datetime(time_unit='ms', time_zone='UTC')",
-      time = "Time"
-    )
+    lapply(read_ours(path), class),
+    lapply(read_haven(path), class)
   )
 })
 

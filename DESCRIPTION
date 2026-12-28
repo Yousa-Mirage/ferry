@@ -1,37 +1,39 @@
 Package: ferry
-Title: Fast Reading of SAS, Stata and SPSS Files into a Polars DataFrame
-Version: 0.2.2
+Title: Read SAS, Stata and SPSS Files Fast
+Version: 0.0.0.9000
 Authors@R: 
     c(person(given = "Hao",
              family = "Cheng",
              role = c("aut", "cre", "cph"),
-             email = "Yousa-Mirage@foxmail.com"))
-Description: Reads 'SAS', 'Stata' and 'SPSS' files into 'Polars' DataFrames
-    using a multi-threaded Rust parser.
+             email = "Yousa-Mirage@foxmail.com"),
+      person(given = "Jon",
+             family = "Rothbaum",
+             role = c("ctb", "cph"),
+             comment = "Author of the 'polars-readstat-rs' Rust crate, which the parsers are derived from"))
+Description: Reads 'SAS' ('.sas7bdat', '.xpt'), 'Stata' ('.dta') and 'SPSS'
+    ('.sav', '.zsav', '.por') files into tibbles using a multi-threaded parser
+    written in Rust. Reads only the columns and rows asked for, applies value
+    labels, tells special and user-defined missing values apart, and reads the
+    metadata of a file without its data.
 License: MIT + file LICENSE
-URL: https://ferry.yousa-mirage.com/,
-    https://github.com/Yousa-Mirage/ferry
+URL: https://github.com/Yousa-Mirage/ferry
 BugReports: https://github.com/Yousa-Mirage/ferry/issues
 Config/roxygen2/version: 8.1.2
 Encoding: UTF-8
 Roxygen: list(markdown = TRUE)
 SystemRequirements: Cargo (Rust's package manager), rustc (>= 1.95)
-Depends:
-    polars
 Imports:
     cli,
+    hms,
     nanoarrow,
-    rlang
+    rlang,
+    tibble
 Suggests:
     bench,
-    dplyr,
     haven (>= 2.6.1),
     spelling,
     testthat (>= 3.0.0),
-    tidypolars,
-    vctrs,
     withr
-Additional_repositories: https://community.r-multiverse.org
 Config/testthat/edition: 3
 Config/testthat/parallel: true
 Language: en-US

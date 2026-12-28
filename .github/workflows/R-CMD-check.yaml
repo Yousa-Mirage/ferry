@@ -44,8 +44,6 @@ jobs:
         with:
           r-version: ${{ matrix.config.r }}
           use-public-rspm: true
-          # polars is on R-multiverse, not CRAN.
-          extra-repositories: https://community.r-multiverse.org
 
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:

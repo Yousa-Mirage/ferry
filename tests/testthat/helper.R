@@ -29,8 +29,8 @@ local_fixtures_dir <- function(env = parent.frame()) {
   withr::local_dir(fixture(), .local_envir = env)
 }
 
-# Compare data frames as plain data.frames, so Polars DataFrames, tibbles and
-# data.frames holding the same data are equal.
+# Compare data frames as plain data.frames, so tibbles and data.frames holding
+# the same data are equal.
 expect_equal <- function(object, expected, ...) {
   testthat::expect_equal(
     as_plain_df(object),
@@ -49,9 +49,6 @@ expect_not_equal <- function(object, expected, ...) {
 }
 
 as_plain_df <- function(x) {
-  if (polars::is_polars_df(x)) {
-    x <- as.data.frame(x)
-  }
   if (is.data.frame(x)) {
     x <- as.data.frame(x)
     rownames(x) <- NULL
@@ -132,11 +129,6 @@ read_haven <- function(
 # Display format of column `col` of a data frame haven read, or NA.
 haven_format <- function(col) {
   haven::meta(col)@format %||% NA_character_
-}
-
-# Polars data type of each column of Polars DataFrame `df`, e.g. c(x = "Int64").
-dtypes <- function(df) {
-  vapply(df$schema, format, character(1))
 }
 
 # Rows `i` of `df`, renumbered from 1 like a freshly read data.frame.

@@ -9,7 +9,7 @@
 \alias{read_por}
 \alias{read_stata}
 \alias{read_spss}
-\title{Read SAS, Stata and SPSS files into a Polars DataFrame}
+\title{Read SAS, Stata and SPSS files into a tibble}
 \usage{
 read_readstat(
   path,
@@ -55,11 +55,11 @@ rows.}
 their labels; if \code{FALSE}, the stored codes are kept. See Details.}
 
 \item{empty_string_as_null}{If \code{TRUE} (default), empty strings are read as
-null; if \code{FALSE}, they are kept as \code{""}. See Details.}
+\code{NA}; if \code{FALSE}, they are kept as \code{""}. See Details.}
 
 \item{user_na}{\emph{\strong{Only for SPSS files.}} If \code{TRUE}, SPSS user-defined
 missing values are kept as values; if \code{FALSE} (default), they are read as
-null. See Details.}
+\code{NA}. See Details.}
 
 \item{missing_codes}{\emph{\strong{Not for SAS transport and SPSS portable files.}}
 \code{TRUE} to add a column of missing value codes after each column that can
@@ -87,14 +87,13 @@ extension.}
 \item{...}{Passed on to \code{read_readstat()}.}
 }
 \value{
-A Polars DataFrame.
+A \link[tibble:tibble]{tibble}.
 }
 \description{
 Read data files from SAS (\code{.sas7bdat}, \code{.xpt}), Stata (\code{.dta}) and SPSS
-(\code{.sav}, \code{.zsav}, \code{.por}) into a Polars DataFrame, like \pkg{haven} reads
-them into tibbles. You can read only some columns or a range of rows, and
-choose whether labelled values come back as their labels or as the stored
-codes.
+(\code{.sav}, \code{.zsav}, \code{.por}) into a tibble, much faster than \pkg{haven}. You
+can read only some columns or a range of rows, and choose whether labelled
+values come back as their labels or as the stored codes.
 
 \code{read_readstat()} will detect the format from the file extension, while
 \code{read_dta()}, \code{read_sas()}, \code{read_xpt()}, \code{read_sav()} and \code{read_por()} read
@@ -102,52 +101,52 @@ the specified format.
 }
 \details{
 \subsection{Column types}{\tabular{ll}{
-   Stored in the file \tab Polars type \cr
-   Stata \code{byte} / \code{int} / \code{long} \tab \code{Int8} / \code{Int16} / \code{Int32} \cr
-   Stata \code{long} in files older than format 113 \tab \code{Int64} \cr
-   Stata \code{float} / \code{double} \tab \code{Float32} / \code{Float64} \cr
-   SAS and SPSS numbers \tab \code{Float64} \cr
-   Strings, including Stata strLs \tab \code{String} \cr
+   Stored in the file \tab R type \cr
+   Stata \code{byte}, \code{int}, \code{long} \tab integer \cr
+   Stata \code{long} in files older than format 113 \tab double \cr
+   Stata \code{float}, \code{double} \tab double \cr
+   SAS and SPSS numbers \tab double \cr
+   Strings, including Stata strLs \tab character \cr
    Dates: SAS date formats, Stata \verb{\%td}, SPSS date formats \tab \code{Date} \cr
    Stata \verb{\%tw}, \verb{\%tm}, \verb{\%tq}, \verb{\%th}, \verb{\%ty} \tab \code{Date}, the first day of the period \cr
-   Datetimes: SAS datetime formats, Stata \verb{\%tc}/\verb{\%tC}, SPSS \code{DATETIME} \tab \code{Datetime} in UTC \cr
-   Times of day: SAS time formats, SPSS \code{TIME} \tab \code{Time} \cr
-   SPSS \code{DTIME} \tab \code{Duration} \cr
+   Datetimes: SAS datetime formats, Stata \verb{\%tc}/\verb{\%tC}, SPSS \code{DATETIME} \tab \code{POSIXct} in UTC \cr
+   Times of day: SAS time formats, SPSS \code{TIME} \tab \code{\link[hms:hms]{hms::hms()}} \cr
+   SPSS \code{DTIME} \tab \code{difftime} \cr
 }
 
 
 Datetimes are stored as clock times without a time zone. They are returned
 in UTC, like \pkg{haven}, so the clock time stays the same whatever R's time
-zone is. Their unit is milliseconds, or microseconds for SAS. Fractional
-seconds are kept. A Stata \verb{\%tc} column is a datetime even when its display
+zone is. Fractional seconds are kept, to the millisecond, or the
+microsecond for SAS. A Stata \verb{\%tc} column is a datetime even when its display
 format shows only the time of day.
 
 In Stata files older than format 113, \code{long} -2147483648 is a valid value,
 not a missing one. R uses that number for \code{NA_integer_}, so these columns
-are \code{Int64}, which keeps the value when converted to R.
+are doubles.
 }
 
 \subsection{Missing values}{
 
-Numeric missing values become null: system missing values, and the
+Numeric missing values become \code{NA}: system missing values, and the
 special missing values \code{.a} to \code{.z} in Stata and \code{.A} to \code{.Z} and \code{._} in
 SAS.
 
 SPSS user-defined missing values (discrete values and ranges, for numbers
-and strings) also become null by default. Set \code{user_na = TRUE} to keep them
+and strings) also become \code{NA} by default. Set \code{user_na = TRUE} to keep them
 as values, like \code{haven::read_sav(user_na = TRUE)}; with \code{value_labels = TRUE}, a kept missing value that has a label becomes its label.
 
-Set \code{missing_codes} to also learn which missing value each null was. Each
-column it names gets a \code{String} column \verb{<name>_missing} right after it,
+Set \code{missing_codes} to also learn which missing value each \code{NA} was. Each
+column it names gets a character column \verb{<name>_missing} right after it,
 holding the code of each special or user-defined missing value: \code{".a"} in
 Stata, \code{".A"} in SAS, and the value itself in SPSS (e.g. \code{"-99"}). It is
-null where the value isn't missing or is a system missing value. This is
+\code{NA} where the value isn't missing or is a system missing value. This is
 what \pkg{haven} keeps in tagged \code{NA}s (Stata, SAS) and with \code{user_na = TRUE} (SPSS). \code{\link[=read_readstat_metadata]{read_readstat_metadata()}} lists each variable's missing
 values and the labels of their codes (\code{missing_labels} for Stata and SAS,
 \code{value_labels} for SPSS).
 
 These formats have no missing value for strings and store an empty string
-instead, so empty strings are read as null by default. Set
+instead, so empty strings are read as \code{NA} by default. Set
 \code{empty_string_as_null = FALSE} to keep them as \code{""}, like \pkg{haven} does.
 Strings of spaces are data and are always kept.
 }
@@ -155,7 +154,7 @@ Strings of spaces are data and are always kept.
 \subsection{Value labels}{
 
 With \code{value_labels = TRUE}, a column that has value labels becomes a
-\code{String} column. Labelled values are replaced by their labels, and values
+character column. Labelled values are replaced by their labels, and values
 without a label are written out as text (\code{2} becomes \code{"2"}), like
 \code{\link[haven:as_factor]{haven::as_factor()}}.
 
@@ -204,5 +203,18 @@ read in full, so some value labels may be missing.
 \item \code{corrupt_row_length}: compressed SAS rows that record a length longer
 than a row, read as SAS reads them.
 }
+}
+}
+\examples{
+path <- system.file("examples", "iris.sav", package = "haven")
+if (nzchar(path)) {
+  read_readstat(path)
+
+  read_sav(
+    path,
+    col_select = c("Species", "Petal.Width"),
+    value_labels = FALSE,
+    n_max = 3
+  )
 }
 }

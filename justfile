@@ -4,7 +4,6 @@ export LC_ALL := "en_US.UTF-8"
 alias fmt := format
 alias doc := build
 alias lint := check
-alias icon := logo
 
 # List all available commands
 default:
@@ -62,7 +61,3 @@ site:
 update-wordlist:
     Rscript -e "spelling::update_wordlist(confirm = FALSE)"
     @echo "✅ Wordlist updated successfully!"
-
-logo:
-    @Rscript tools/build-logo.R
-    @echo "✅ Icon generated successfully!"

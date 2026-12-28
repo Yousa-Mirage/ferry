@@ -1,7 +1,6 @@
 //! The warnings of a read as an R value, for `read_impl()` to raise once the
 //! data is read: the stream decodes most batches after
-//! `readstat_to_arrow_stream()` has returned, inside r-polars and on worker
-//! threads, where R can't be called.
+//! `readstat_to_arrow_stream()` has returned, on worker threads, where R can't be called.
 
 use ferry_core::WarningReport;
 use savvy::{OwnedListSexp, OwnedRealSexp, OwnedStringSexp, Sexp};

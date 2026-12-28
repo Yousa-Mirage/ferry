@@ -7,8 +7,7 @@
 #
 # For each file it times, as the median of 3 to 10 runs:
 #
-# * `full`: reading the whole file, with haven and with ferry (into
-#   a Polars DataFrame, and on to an R data frame with as.data.frame());
+# * `full`: reading the whole file, with haven and with ferry;
 # * `3 columns`: reading 3 of the columns (`col_select`);
 # * `1 thread`: ferry's full read on one thread.
 #
@@ -68,8 +67,7 @@ for (path in files) {
 
   full <- time_median(
     haven = haven_read(path),
-    ferry = read_readstat(path),
-    `ferry + as.data.frame()` = as.data.frame(read_readstat(path))
+    ferry = read_readstat(path)
   )
   subset <- time_median(
     haven = haven_read(path, col_select = tidyselect::all_of(cols)),
@@ -81,7 +79,7 @@ for (path in files) {
     dataset = sub("[.].*$", "", basename(path)),
     format = ext,
     # Counted from the data: transport files don't record it.
-    rows = read_readstat(path, col_select = cols[[1L]])$height,
+    rows = nrow(read_readstat(path, col_select = cols[[1L]])),
     columns = nrow(meta$variables),
     size_mb = round(file.size(path) / 2^20),
     task = rep(
@@ -121,7 +119,6 @@ session <- data.frame(
     "os",
     "r",
     "ferry",
-    "polars",
     "haven"
   ),
   value = c(
@@ -131,7 +128,6 @@ session <- data.frame(
     utils::sessionInfo()$running,
     R.version.string,
     format(utils::packageVersion("ferry")),
-    format(utils::packageVersion("polars")),
     format(utils::packageVersion("haven"))
   )
 )

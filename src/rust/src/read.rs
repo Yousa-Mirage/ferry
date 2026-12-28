@@ -33,7 +33,7 @@ pub fn read_batches(
     }
 
     // Decode the first batch now, so that what is wrong with it is this
-    // call's error, not one r-polars wraps.
+    // call's error, not one nanoarrow wraps.
     let first = batches.next().transpose().r_err()?;
     let schema = Arc::new(with_utc_datetimes(&schema));
     let utc = Arc::clone(&schema);

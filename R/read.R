@@ -1,11 +1,10 @@
-#' Read SAS, Stata and SPSS files into a Polars DataFrame
+#' Read SAS, Stata and SPSS files into a tibble
 #'
 #' @description
 #' Read data files from SAS (`.sas7bdat`, `.xpt`), Stata (`.dta`) and SPSS
-#' (`.sav`, `.zsav`, `.por`) into a Polars DataFrame, like \pkg{haven} reads
-#' them into tibbles. You can read only some columns or a range of rows, and
-#' choose whether labelled values come back as their labels or as the stored
-#' codes.
+#' (`.sav`, `.zsav`, `.por`) into a tibble, much faster than \pkg{haven}. You
+#' can read only some columns or a range of rows, and choose whether labelled
+#' values come back as their labels or as the stored codes.
 #'
 #' `read_readstat()` will detect the format from the file extension, while
 #' `read_dta()`, `read_sas()`, `read_xpt()`, `read_sav()` and `read_por()` read
@@ -14,59 +13,59 @@
 #' @details
 #' ## Column types
 #'
-#' | Stored in the file | Polars type |
+#' | Stored in the file | R type |
 #' |---|---|
-#' | Stata `byte` / `int` / `long` | `Int8` / `Int16` / `Int32` |
-#' | Stata `long` in files older than format 113 | `Int64` |
-#' | Stata `float` / `double` | `Float32` / `Float64` |
-#' | SAS and SPSS numbers | `Float64` |
-#' | Strings, including Stata strLs | `String` |
+#' | Stata `byte`, `int`, `long` | integer |
+#' | Stata `long` in files older than format 113 | double |
+#' | Stata `float`, `double` | double |
+#' | SAS and SPSS numbers | double |
+#' | Strings, including Stata strLs | character |
 #' | Dates: SAS date formats, Stata `%td`, SPSS date formats | `Date` |
 #' | Stata `%tw`, `%tm`, `%tq`, `%th`, `%ty` | `Date`, the first day of the period |
-#' | Datetimes: SAS datetime formats, Stata `%tc`/`%tC`, SPSS `DATETIME` | `Datetime` in UTC |
-#' | Times of day: SAS time formats, SPSS `TIME` | `Time` |
-#' | SPSS `DTIME` | `Duration` |
+#' | Datetimes: SAS datetime formats, Stata `%tc`/`%tC`, SPSS `DATETIME` | `POSIXct` in UTC |
+#' | Times of day: SAS time formats, SPSS `TIME` | [hms::hms()] |
+#' | SPSS `DTIME` | `difftime` |
 #'
 #' Datetimes are stored as clock times without a time zone. They are returned
 #' in UTC, like \pkg{haven}, so the clock time stays the same whatever R's time
-#' zone is. Their unit is milliseconds, or microseconds for SAS. Fractional
-#' seconds are kept. A Stata `%tc` column is a datetime even when its display
+#' zone is. Fractional seconds are kept, to the millisecond, or the
+#' microsecond for SAS. A Stata `%tc` column is a datetime even when its display
 #' format shows only the time of day.
 #'
 #' In Stata files older than format 113, `long` -2147483648 is a valid value,
 #' not a missing one. R uses that number for `NA_integer_`, so these columns
-#' are `Int64`, which keeps the value when converted to R.
+#' are doubles.
 #'
 #' ## Missing values
 #'
-#' Numeric missing values become null: system missing values, and the
+#' Numeric missing values become `NA`: system missing values, and the
 #' special missing values `.a` to `.z` in Stata and `.A` to `.Z` and `._` in
 #' SAS.
 #'
 #' SPSS user-defined missing values (discrete values and ranges, for numbers
-#' and strings) also become null by default. Set `user_na = TRUE` to keep them
+#' and strings) also become `NA` by default. Set `user_na = TRUE` to keep them
 #' as values, like `haven::read_sav(user_na = TRUE)`; with `value_labels =
 #' TRUE`, a kept missing value that has a label becomes its label.
 #'
-#' Set `missing_codes` to also learn which missing value each null was. Each
-#' column it names gets a `String` column `<name>_missing` right after it,
+#' Set `missing_codes` to also learn which missing value each `NA` was. Each
+#' column it names gets a character column `<name>_missing` right after it,
 #' holding the code of each special or user-defined missing value: `".a"` in
 #' Stata, `".A"` in SAS, and the value itself in SPSS (e.g. `"-99"`). It is
-#' null where the value isn't missing or is a system missing value. This is
+#' `NA` where the value isn't missing or is a system missing value. This is
 #' what \pkg{haven} keeps in tagged `NA`s (Stata, SAS) and with `user_na =
 #' TRUE` (SPSS). [read_readstat_metadata()] lists each variable's missing
 #' values and the labels of their codes (`missing_labels` for Stata and SAS,
 #' `value_labels` for SPSS).
 #'
 #' These formats have no missing value for strings and store an empty string
-#' instead, so empty strings are read as null by default. Set
+#' instead, so empty strings are read as `NA` by default. Set
 #' `empty_string_as_null = FALSE` to keep them as `""`, like \pkg{haven} does.
 #' Strings of spaces are data and are always kept.
 #'
 #' ## Value labels
 #'
 #' With `value_labels = TRUE`, a column that has value labels becomes a
-#' `String` column. Labelled values are replaced by their labels, and values
+#' character column. Labelled values are replaced by their labels, and values
 #' without a label are written out as text (`2` becomes `"2"`), like
 #' [haven::as_factor()].
 #'
@@ -121,10 +120,10 @@
 #' @param value_labels If `TRUE` (default), labelled values are returned as
 #'   their labels; if `FALSE`, the stored codes are kept. See Details.
 #' @param empty_string_as_null If `TRUE` (default), empty strings are read as
-#'   null; if `FALSE`, they are kept as `""`. See Details.
+#'   `NA`; if `FALSE`, they are kept as `""`. See Details.
 #' @param user_na ***Only for SPSS files.*** If `TRUE`, SPSS user-defined
 #'   missing values are kept as values; if `FALSE` (default), they are read as
-#'   null. See Details.
+#'   `NA`. See Details.
 #' @param missing_codes ***Not for SAS transport and SPSS portable files.***
 #'   `TRUE` to add a column of missing value codes after each column that can
 #'   have special or user-defined missing values (numeric Stata and SAS
@@ -143,7 +142,19 @@
 #' @param format One of `"sas"`, `"xpt"`, `"stata"`, `"spss"` (`.sav`, `.zsav`)
 #'   or `"por"` (SPSS portable). `NULL` (default) detects it from the
 #'   extension.
-#' @returns A Polars DataFrame.
+#' @returns A [tibble][tibble::tibble()].
+#' @examples
+#' path <- system.file("examples", "iris.sav", package = "haven")
+#' if (nzchar(path)) {
+#'   read_readstat(path)
+#'
+#'   read_sav(
+#'     path,
+#'     col_select = c("Species", "Petal.Width"),
+#'     value_labels = FALSE,
+#'     n_max = 3
+#'   )
+#' }
 #' @export
 read_readstat <- function(
   path,
@@ -279,7 +290,7 @@ read_impl <- function(
         ),
         read_warnings
       )
-      polars::as_polars_series(stream)$struct$unnest()
+      collect_stream(stream)
     },
     error = function(cnd) {
       warn_read(read_warnings$take(), path, format, catalog_path, call = call)
@@ -288,4 +299,12 @@ read_impl <- function(
   )
   warn_read(read_warnings$take(), path, format, catalog_path, call = call)
   df
+}
+
+# The batches of `stream` (an Arrow stream of structs, a field per column) as
+# one tibble. Arrow times become hms, so hms must be installed.
+#' @importFrom hms hms
+collect_stream <- function(stream) {
+  df <- nanoarrow::convert_array_stream(stream)
+  tibble::new_tibble(df, nrow = nrow(df))
 }

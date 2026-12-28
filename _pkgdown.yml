@@ -1,5 +1,3 @@
-url: https://ferry.yousa-mirage.com/
-
 template:
   bootstrap: 5
   bslib:
@@ -15,10 +13,10 @@ authors:
     html: Yousa Mirage
 
 home:
-  title: Read SAS, Stata and SPSS Files into Polars DataFrames
+  title: Read SAS, Stata and SPSS Files Fast
   description: >
-    Reads SAS, Stata and SPSS files into r-polars DataFrames with a
-    multi-threaded Rust parser, many times faster than haven.
+    Reads SAS, Stata and SPSS files into tibbles with a multi-threaded Rust
+    parser, many times faster than haven.
   sidebar:
     structure: [links, license, citation, authors, dev, toc]
 
@@ -46,7 +44,7 @@ navbar:
 reference:
   - title: Read data
     desc: >
-      Read a SAS, Stata or SPSS file, or part of it, into a Polars DataFrame.
+      Read a SAS, Stata or SPSS file, or part of it, into a tibble.
     contents:
       - read_readstat
   - title: Read metadata

@@ -1,6 +1,5 @@
 # The warnings of a read. The Rust side records the problems it works around
-# while it decodes (most batches are decoded inside r-polars and on worker
-# threads, where R can't be called), and `read_impl()` raises them here once
+# while it decodes (on worker threads, where R can't be called), and `read_impl()` raises them here once
 # the data is read: one warning per kind of problem, of class
 # `ferry_warning_<kind>` and `ferry_warning`.
 

@@ -1,3 +1,12 @@
+test_that("files are read into a tibble", {
+  path <- fixture("spss", "sample.sav")
+
+  expect_identical(
+    read_sav(path),
+    tibble::as_tibble(read_ours(path, value_labels = TRUE))
+  )
+})
+
 test_that("col_select reads the columns in the requested order", {
   path <- fixture("stata", "sample.dta")
   theirs <- read_haven(path)
