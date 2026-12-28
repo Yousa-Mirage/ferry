@@ -214,42 +214,28 @@ impl<R: Read> PorStream<R> {
         }
     }
 
-    fn read_raw_byte(&mut self) -> std::io::Result<Option<u8>> {
-        if self.pending_spaces > 0 {
-            self.pending_spaces -= 1;
-            return Ok(Some(self.space));
-        }
-        let mut b = [0u8; 1];
-        match self.inner.read(&mut b) {
-            Ok(0) => Ok(None),
-            Ok(_) => Ok(Some(b[0])),
-            Err(e) => Err(e),
-        }
-    }
-
-    // Read one byte from the logical stream, handling CRLF-to-space padding.
+    // Read one byte of the logical stream: carriage returns are ignored, and a
+    // line feed ends a line, which is padded with spaces to 80 characters if
+    // it's shorter, as writers leave out spaces at its end.
     fn read_byte(&mut self) -> Result<u8> {
         loop {
-            match self.read_raw_byte()? {
-                None => return Err(Error::ParseError("unexpected EOF in POR stream".into())),
-                Some(b'\r') => {
-                    match self.read_raw_byte()? {
-                        Some(b'\n') | None => {}
-                        Some(b) => {
-                            // treat lone CR as LF, put back isn't available so just handle LF
-                            let _ = b;
-                        }
-                    }
+            if self.pending_spaces > 0 {
+                self.pending_spaces -= 1;
+                return Ok(self.space);
+            }
+            let mut byte = [0u8; 1];
+            if self.inner.read(&mut byte)? == 0 {
+                return Err(Error::ParseError("unexpected EOF in POR stream".into()));
+            }
+            match byte[0] {
+                b'\r' => {}
+                b'\n' => {
                     self.pending_spaces = POR_LINE_LEN.saturating_sub(self.pos);
                     self.pos = 0;
                 }
-                Some(b'\n') => {
-                    self.pending_spaces = POR_LINE_LEN.saturating_sub(self.pos);
-                    self.pos = 0;
-                }
-                Some(b) => {
+                byte => {
                     self.pos += 1;
-                    return Ok(b);
+                    return Ok(byte);
                 }
             }
         }
@@ -832,5 +818,27 @@ mod tests {
             Some(" ab")
         );
         assert_eq!(stream.maybe_read_string_field().unwrap(), None);
+    }
+
+    #[test]
+    fn short_lines_are_padded_to_80_characters() {
+        // The spaces of one line don't count for the next.
+        let mut stream = stream(b"a\r\nb\nc");
+        let text: String = (0..161)
+            .map(|_| char::from(stream.read_char().unwrap()))
+            .collect();
+        assert_eq!(text, format!("{:80}{:80}c", "a", "b"));
+    }
+
+    #[test]
+    fn full_lines_are_joined() {
+        let line = "x".repeat(80);
+        let mut stream = stream(line.as_bytes()).inner.chain(&b"\r\ny"[..]);
+        let mut stream = PorStream::new(&mut stream);
+        stream.byte2char[usize::from(b'x')] = b'x';
+        assert_eq!(
+            stream.read_chars(81).unwrap(),
+            format!("{line}y").as_bytes()
+        );
     }
 }
