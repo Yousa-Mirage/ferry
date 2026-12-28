@@ -264,7 +264,7 @@ pub fn readstat_metadata(
             ReadStatMetadata {
                 // Counted from the data when the header doesn't record it.
                 row_count: Some(meta.row_count),
-                file_label: reader.header().data_label.as_deref().and_then(non_empty),
+                file_label: non_empty(&reader.metadata().file_label),
                 encoding: Some(meta.encoding.name().to_string()),
                 variables: meta.table.clone(),
             }

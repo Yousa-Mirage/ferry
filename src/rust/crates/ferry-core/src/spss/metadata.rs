@@ -210,14 +210,26 @@ pub fn read_metadata<R: Read + Seek>(reader: &mut R, header: &Header) -> Result<
                 } else if subtype == SUBTYPE_VERY_LONG_STR && data_len > 0 {
                     let mut buf = vec![0u8; data_len];
                     reader.read_exact(&mut buf)?;
-                    parse_very_long_string_record(&buf, &mut variables, &mut ghosts)?;
-                    flush_long_names(&mut pending_long_names, &mut variables, &mut table, &ghosts)?;
+                    parse_very_long_string_record(&buf, encoding, &mut variables, &mut ghosts)?;
+                    flush_long_names(
+                        &mut pending_long_names,
+                        encoding,
+                        &mut variables,
+                        &mut table,
+                        &ghosts,
+                    )?;
                 } else if subtype == SUBTYPE_LONG_VAR_NAME && data_len > 0 {
                     let mut buf = vec![0u8; data_len];
                     reader.read_exact(&mut buf)?;
                     pending_long_names = Some(buf);
                 } else if subtype == SUBTYPE_LONG_STRING_VALUE_LABELS && data_len > 0 {
-                    flush_long_names(&mut pending_long_names, &mut variables, &mut table, &ghosts)?;
+                    flush_long_names(
+                        &mut pending_long_names,
+                        encoding,
+                        &mut variables,
+                        &mut table,
+                        &ghosts,
+                    )?;
                     let mut buf = vec![0u8; data_len];
                     reader.read_exact(&mut buf)?;
                     parse_long_string_value_labels(
@@ -230,7 +242,13 @@ pub fn read_metadata<R: Read + Seek>(reader: &mut R, header: &Header) -> Result<
                         &mut label_set_index,
                     )?;
                 } else if subtype == SUBTYPE_LONG_STRING_MISSING_VALUES && data_len > 0 {
-                    flush_long_names(&mut pending_long_names, &mut variables, &mut table, &ghosts)?;
+                    flush_long_names(
+                        &mut pending_long_names,
+                        encoding,
+                        &mut variables,
+                        &mut table,
+                        &ghosts,
+                    )?;
                     let mut buf = vec![0u8; data_len];
                     reader.read_exact(&mut buf)?;
                     parse_long_string_missing_values(
@@ -245,7 +263,13 @@ pub fn read_metadata<R: Read + Seek>(reader: &mut R, header: &Header) -> Result<
                 }
             }
             REC_TYPE_DICT_TERMINATION => {
-                flush_long_names(&mut pending_long_names, &mut variables, &mut table, &ghosts)?;
+                flush_long_names(
+                    &mut pending_long_names,
+                    encoding,
+                    &mut variables,
+                    &mut table,
+                    &ghosts,
+                )?;
                 let _filler = read_u32(reader, header.endian)?;
                 data_offset = Some(reader.stream_position()?);
                 break;
@@ -265,6 +289,7 @@ pub fn read_metadata<R: Read + Seek>(reader: &mut R, header: &Header) -> Result<
     Ok(Metadata {
         variables,
         table,
+        file_label: decode_string(&header.file_label, header.endian, encoding),
         row_count,
         data_offset,
         encoding,
@@ -329,7 +354,7 @@ fn read_variable_record<R: Read + Seek>(
     let has_label = read_i32(&buf[4..8], header.endian);
     let n_missing = read_i32(&buf[8..12], header.endian);
     let print_format = read_i32(&buf[12..16], header.endian);
-    let name = read_name(&buf[20..28]);
+    let name = decode_string(&buf[20..28], header.endian, encoding).to_ascii_uppercase();
 
     if typ < 0 {
         let idx = last_var_index.ok_or_else(|| {
@@ -600,6 +625,7 @@ fn read_value_label_record<R: Read + Seek>(
 
 fn parse_very_long_string_record(
     data: &[u8],
+    encoding: &'static encoding_rs::Encoding,
     variables: &mut [ColumnPlan],
     ghosts: &mut Vec<bool>,
 ) -> Result<()> {
@@ -623,8 +649,8 @@ fn parse_very_long_string_record(
         let Some(eq) = entry.iter().position(|&b| b == b'=') else {
             continue;
         };
-        let key = String::from_utf8_lossy(&entry[..eq]).to_ascii_lowercase();
-        let val = String::from_utf8_lossy(&entry[eq + 1..]).trim().to_string();
+        let key = decode_field(&entry[..eq], encoding).to_ascii_lowercase();
+        let val = decode_field(&entry[eq + 1..], encoding).trim().to_string();
         let Ok(len) = val.parse::<usize>() else {
             continue;
         };
@@ -655,18 +681,20 @@ fn parse_very_long_string_record(
 
 fn flush_long_names(
     pending: &mut Option<Vec<u8>>,
+    encoding: &'static encoding_rs::Encoding,
     variables: &mut [ColumnPlan],
     table: &mut [VariableMetadata],
     ghosts: &[bool],
 ) -> Result<()> {
     if let Some(buf) = pending.take() {
-        parse_long_variable_names_record(&buf, variables, table, ghosts)?;
+        parse_long_variable_names_record(&buf, encoding, variables, table, ghosts)?;
     }
     Ok(())
 }
 
 fn parse_long_variable_names_record(
     data: &[u8],
+    encoding: &'static encoding_rs::Encoding,
     variables: &mut [ColumnPlan],
     table: &mut [VariableMetadata],
     ghosts: &[bool],
@@ -691,10 +719,10 @@ fn parse_long_variable_names_record(
             continue;
         }
         if let Some(eq) = entry.iter().position(|&b| b == b'=') {
-            let key = String::from_utf8_lossy(&entry[..eq])
+            let key = decode_field(&entry[..eq], encoding)
                 .trim()
                 .to_ascii_lowercase();
-            let val = String::from_utf8_lossy(&entry[eq + 1..]).trim().to_string();
+            let val = decode_field(&entry[eq + 1..], encoding).trim().to_string();
             if key.is_empty() || val.is_empty() {
                 continue;
             }
@@ -725,7 +753,7 @@ fn parse_long_string_value_labels(
     }
     let mut pos = 0usize;
     while pos < data.len() {
-        let (var_name, next) = read_pascal_string(data, pos, header.endian)?;
+        let (var_name, next) = read_pascal_string(data, pos, header.endian, encoding)?;
         pos = next;
         if pos >= data.len() {
             break;
@@ -794,7 +822,7 @@ fn parse_long_string_missing_values(
         .collect();
     let mut pos = 0usize;
     while pos < data.len() {
-        let (name, next) = read_pascal_string(data, pos, header.endian)?;
+        let (name, next) = read_pascal_string(data, pos, header.endian, encoding)?;
         pos = next;
         if pos >= data.len() {
             return Err(Error::ParseError(
@@ -871,11 +899,6 @@ fn read_u32_from(data: &[u8], offset: usize, endian: Endian) -> Result<u32> {
     })
 }
 
-fn read_name(buf: &[u8]) -> String {
-    let s = String::from_utf8_lossy(buf).trim().to_string();
-    s.trim_end_matches('\u{0}').to_ascii_uppercase()
-}
-
 fn read_f64(buf: &[u8], endian: Endian) -> f64 {
     let mut bytes = [0u8; 8];
     bytes.copy_from_slice(buf);
@@ -948,7 +971,12 @@ fn encoding_for_code(code: i32) -> Option<&'static encoding_rs::Encoding> {
     encoding_rs::Encoding::for_label(label.as_bytes())
 }
 
-fn read_pascal_string(data: &[u8], pos: usize, endian: Endian) -> Result<(String, usize)> {
+fn read_pascal_string(
+    data: &[u8],
+    pos: usize,
+    endian: Endian,
+    encoding: &'static encoding_rs::Encoding,
+) -> Result<(String, usize)> {
     if pos + 4 > data.len() {
         return Err(Error::ParseError("invalid pascal string".to_string()));
     }
@@ -960,7 +988,7 @@ fn read_pascal_string(data: &[u8], pos: usize, endian: Endian) -> Result<(String
             "invalid pascal string length".to_string(),
         ));
     }
-    let s = String::from_utf8_lossy(&data[start..end]).to_string();
+    let s = decode_field(&data[start..end], encoding);
     Ok((s, end))
 }
 

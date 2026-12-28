@@ -34,7 +34,8 @@ pub struct Header {
     pub nominal_case_size: i32,
     pub row_count: i32,
     pub bias: f64,
-    pub data_label: Option<String>,
+    /// The file's label, padded and in the encoding its dictionary records.
+    pub file_label: Vec<u8>,
 }
 
 /// What the data reader needs to know about a variable. What users see of it
@@ -59,6 +60,7 @@ pub struct Metadata {
     pub variables: Vec<ColumnPlan>,
     /// What the file says about each of `variables`.
     pub table: Vec<VariableMetadata>,
+    pub file_label: String,
     pub row_count: u64,
     pub data_offset: Option<u64>,
     pub encoding: &'static encoding_rs::Encoding,
@@ -73,6 +75,7 @@ impl Default for Metadata {
         Self {
             variables: Vec::new(),
             table: Vec::new(),
+            file_label: String::new(),
             row_count: 0,
             data_offset: None,
             encoding: encoding_rs::WINDOWS_1252,

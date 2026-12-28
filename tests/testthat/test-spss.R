@@ -70,6 +70,36 @@ test_that("SPSS row counts the header doesn't record are counted for the metadat
   }
 })
 
+test_that("names and labels in SPSS files that aren't UTF-8 are read like haven", {
+  path <- withr::local_tempfile(fileext = ".sav")
+  gbk <- function(x) iconv(x, "UTF-8", "GBK", toRaw = TRUE)[[1L]]
+  text <- strrep("0123456789", 30)
+  df <- tibble::tibble(
+    # A short name, a long one, and one of a string stored in several pieces.
+    NAME = structure(c("a", "b"), label = "a labelQQQQ"),
+    a_long_name_QQQQ = haven::labelled_spss(
+      c("a long value", "none at all"),
+      labels = c(labelQQQQ = "a long value"),
+      na_values = "none at all"
+    ),
+    VLONG = c(text, "short")
+  )
+  haven::write_sav(df, path, label = "file QQQQ")
+  patch_file(path, "QQQQ", gbk("\u5e74\u9f84"))
+  patch_file(path, "NAME", gbk("\u59d3\u540d"))
+  patch_file(path, "VLON", gbk("\u5907\u6ce8"))
+  patch_file(path, "UTF-8", charToRaw("GBK  "))
+  meta <- read_readstat_metadata(path)
+
+  expect_equal(read_ours(path), read_haven(path))
+  expect_equal(meta$label, "file \u5e74\u9f84")
+  expect_equal(meta$value_labels, haven_attribute(path, "labels"))
+  expect_equal(
+    meta$na_values,
+    haven_attribute(path, "na_values", user_na = TRUE)
+  )
+})
+
 test_that("invalid UTF-8 in SPSS strings becomes U+FFFD and the rest is kept", {
   # haven errors ("Unable to convert string to the requested encoding").
   path <- withr::local_tempfile(fileext = ".sav")

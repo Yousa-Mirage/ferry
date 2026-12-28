@@ -30,12 +30,7 @@ pub fn read_header<R: Read>(reader: &mut R) -> Result<Header> {
     let bias = read_f64(&buf[84..92], endian);
 
     // SAV header layout: creation_date[9] at 92, creation_time[8] at 101, file_label[64] at 109
-    let file_label = read_string(&buf[109..173]);
-    let data_label = if file_label.is_empty() {
-        None
-    } else {
-        Some(file_label)
-    };
+    let file_label = buf[109..173].to_vec();
 
     let version = if rec_type == b"$FL2" { 2 } else { 3 };
 
@@ -46,7 +41,7 @@ pub fn read_header<R: Read>(reader: &mut R) -> Result<Header> {
         nominal_case_size,
         row_count,
         bias,
-        data_label,
+        file_label,
     })
 }
 
@@ -66,14 +61,4 @@ fn read_f64(buf: &[u8], endian: Endian) -> f64 {
         Endian::Little => f64::from_le_bytes(bytes),
         Endian::Big => f64::from_be_bytes(bytes),
     }
-}
-
-fn read_string(buf: &[u8]) -> String {
-    let trimmed = buf
-        .iter()
-        .take_while(|&&b| b != 0)
-        .cloned()
-        .collect::<Vec<u8>>();
-    let s = String::from_utf8_lossy(&trimmed).trim().to_string();
-    s.trim_end_matches('\u{0}').to_string()
 }
