@@ -1,67 +1,56 @@
 "dataset","format","rows","columns","size_mb","task","reader","seconds"
-"mixed","dta",2000000,18,179,"full","haven",2.82
-"mixed","dta",2000000,18,179,"full","ferry",0.0807
-"mixed","dta",2000000,18,179,"full","ferry + as.data.frame()",1.94
-"mixed","dta",2000000,18,179,"3 columns","haven",0.273
-"mixed","dta",2000000,18,179,"3 columns","ferry",0.00867
-"mixed","dta",2000000,18,179,"1 thread","ferry",0.339
-"mixed","sas7bdat",2000000,18,260,"full","haven",2.69
-"mixed","sas7bdat",2000000,18,260,"full","ferry",0.0438
-"mixed","sas7bdat",2000000,18,260,"full","ferry + as.data.frame()",1.45
-"mixed","sas7bdat",2000000,18,260,"3 columns","haven",0.261
-"mixed","sas7bdat",2000000,18,260,"3 columns","ferry",0.0103
-"mixed","sas7bdat",2000000,18,260,"1 thread","ferry",0.181
-"mixed","sav",2000000,18,287,"full","haven",2.86
-"mixed","sav",2000000,18,287,"full","ferry",0.108
-"mixed","sav",2000000,18,287,"full","ferry + as.data.frame()",1.93
-"mixed","sav",2000000,18,287,"3 columns","haven",0.336
-"mixed","sav",2000000,18,287,"3 columns","ferry",0.082
-"mixed","sav",2000000,18,287,"1 thread","ferry",0.426
-"mixed","xpt",2000000,18,257,"full","haven",3.34
-"mixed","xpt",2000000,18,257,"full","ferry",0.0654
-"mixed","xpt",2000000,18,257,"full","ferry + as.data.frame()",1.42
-"mixed","xpt",2000000,18,257,"3 columns","haven",0.707
-"mixed","xpt",2000000,18,257,"3 columns","ferry",0.0284
-"mixed","xpt",2000000,18,257,"1 thread","ferry",0.227
-"mixed","zsav",2000000,18,169,"full","haven",3.11
-"mixed","zsav",2000000,18,169,"full","ferry",0.191
-"mixed","zsav",2000000,18,169,"full","ferry + as.data.frame()",2.05
-"mixed","zsav",2000000,18,169,"3 columns","haven",0.673
-"mixed","zsav",2000000,18,169,"3 columns","ferry",0.198
-"mixed","zsav",2000000,18,169,"1 thread","ferry",0.902
-"strings","dta",1000000,4,549,"full","haven",1.46
-"strings","dta",1000000,4,549,"full","ferry",0.111
-"strings","dta",1000000,4,549,"full","ferry + as.data.frame()",1.3
-"strings","dta",1000000,4,549,"3 columns","haven",0.976
-"strings","dta",1000000,4,549,"3 columns","ferry",0.0813
-"strings","dta",1000000,4,549,"1 thread","ferry",0.454
-"strings","sas7bdat",1000000,4,558,"full","haven",1.43
-"strings","sas7bdat",1000000,4,558,"full","ferry",0.0576
-"strings","sas7bdat",1000000,4,558,"full","ferry + as.data.frame()",1.17
-"strings","sas7bdat",1000000,4,558,"3 columns","haven",1.01
-"strings","sas7bdat",1000000,4,558,"3 columns","ferry",0.0672
-"strings","sas7bdat",1000000,4,558,"1 thread","ferry",0.415
-"strings","sav",1000000,4,538,"full","haven",2.89
-"strings","sav",1000000,4,538,"full","ferry",0.17
-"strings","sav",1000000,4,538,"full","ferry + as.data.frame()",1.43
-"strings","sav",1000000,4,538,"3 columns","haven",1.98
-"strings","sav",1000000,4,538,"3 columns","ferry",0.148
-"strings","sav",1000000,4,538,"1 thread","ferry",0.721
-"wide","dta",20000,2000,297,"full","haven",2.1
-"wide","dta",20000,2000,297,"full","ferry",0.123
-"wide","dta",20000,2000,297,"full","ferry + as.data.frame()",0.878
-"wide","dta",20000,2000,297,"3 columns","haven",0.154
-"wide","dta",20000,2000,297,"3 columns","ferry",0.0172
-"wide","dta",20000,2000,297,"1 thread","ferry",0.436
-"wide","sas7bdat",20000,2000,313,"full","haven",2.23
-"wide","sas7bdat",20000,2000,313,"full","ferry",0.077
-"wide","sas7bdat",20000,2000,313,"full","ferry + as.data.frame()",0.573
-"wide","sas7bdat",20000,2000,313,"3 columns","haven",0.135
-"wide","sas7bdat",20000,2000,313,"3 columns","ferry",0.011
+"mixed","dta",2000000,18,179,"full","haven",3.14
+"mixed","dta",2000000,18,179,"full","ferry",0.208
+"mixed","dta",2000000,18,179,"3 columns","haven",0.335
+"mixed","dta",2000000,18,179,"3 columns","ferry",0.00711
+"mixed","dta",2000000,18,179,"1 thread","ferry",0.307
+"mixed","sas7bdat",2000000,18,260,"full","haven",3.3
+"mixed","sas7bdat",2000000,18,260,"full","ferry",0.145
+"mixed","sas7bdat",2000000,18,260,"3 columns","haven",0.289
+"mixed","sas7bdat",2000000,18,260,"3 columns","ferry",0.0121
+"mixed","sas7bdat",2000000,18,260,"1 thread","ferry",0.314
+"mixed","sav",2000000,18,287,"full","haven",3.33
+"mixed","sav",2000000,18,287,"full","ferry",0.197
+"mixed","sav",2000000,18,287,"3 columns","haven",0.385
+"mixed","sav",2000000,18,287,"3 columns","ferry",0.112
+"mixed","sav",2000000,18,287,"1 thread","ferry",0.541
+"mixed","xpt",2000000,18,257,"full","haven",3.68
+"mixed","xpt",2000000,18,257,"full","ferry",0.167
+"mixed","xpt",2000000,18,257,"3 columns","haven",0.833
+"mixed","xpt",2000000,18,257,"3 columns","ferry",0.0112
+"mixed","xpt",2000000,18,257,"1 thread","ferry",0.34
+"mixed","zsav",2000000,18,169,"full","haven",3.87
+"mixed","zsav",2000000,18,169,"full","ferry",0.443
+"mixed","zsav",2000000,18,169,"3 columns","haven",0.823
+"mixed","zsav",2000000,18,169,"3 columns","ferry",0.228
+"mixed","zsav",2000000,18,169,"1 thread","ferry",1.19
+"strings","dta",1000000,4,549,"full","haven",1.73
+"strings","dta",1000000,4,549,"full","ferry",1.06
+"strings","dta",1000000,4,549,"3 columns","haven",1.05
+"strings","dta",1000000,4,549,"3 columns","ferry",0.299
+"strings","dta",1000000,4,549,"1 thread","ferry",1.01
+"strings","sas7bdat",1000000,4,558,"full","haven",1.82
+"strings","sas7bdat",1000000,4,558,"full","ferry",0.657
+"strings","sas7bdat",1000000,4,558,"3 columns","haven",1.33
+"strings","sas7bdat",1000000,4,558,"3 columns","ferry",0.517
+"strings","sas7bdat",1000000,4,558,"1 thread","ferry",0.933
+"strings","sav",1000000,4,538,"full","haven",2.88
+"strings","sav",1000000,4,538,"full","ferry",0.532
+"strings","sav",1000000,4,538,"3 columns","haven",2.1
+"strings","sav",1000000,4,538,"3 columns","ferry",0.46
+"strings","sav",1000000,4,538,"1 thread","ferry",1.04
+"wide","dta",20000,2000,297,"full","haven",2.4
+"wide","dta",20000,2000,297,"full","ferry",0.16
+"wide","dta",20000,2000,297,"3 columns","haven",0.142
+"wide","dta",20000,2000,297,"3 columns","ferry",0.00935
+"wide","dta",20000,2000,297,"1 thread","ferry",0.243
+"wide","sas7bdat",20000,2000,313,"full","haven",2.43
+"wide","sas7bdat",20000,2000,313,"full","ferry",0.131
+"wide","sas7bdat",20000,2000,313,"3 columns","haven",0.144
+"wide","sas7bdat",20000,2000,313,"3 columns","ferry",0.00839
 "wide","sas7bdat",20000,2000,313,"1 thread","ferry",0.222
-"wide","sav",20000,2000,333,"full","haven",2.41
-"wide","sav",20000,2000,333,"full","ferry",0.208
-"wide","sav",20000,2000,333,"full","ferry + as.data.frame()",0.921
-"wide","sav",20000,2000,333,"3 columns","haven",0.34
-"wide","sav",20000,2000,333,"3 columns","ferry",0.063
-"wide","sav",20000,2000,333,"1 thread","ferry",0.457
+"wide","sav",20000,2000,333,"full","haven",3.1
+"wide","sav",20000,2000,333,"full","ferry",0.268
+"wide","sav",20000,2000,333,"3 columns","haven",0.4
+"wide","sav",20000,2000,333,"3 columns","ferry",0.0779
+"wide","sav",20000,2000,333,"1 thread","ferry",0.303

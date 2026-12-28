@@ -2,7 +2,7 @@
 
 <!-- README.md is generated from README.qmd. Please edit that file -->
 
-# ferry <img src="man/figures/logo.png" align="right" height="150" alt="ferry logo" />
+# ferry
 
 <div align="center">
 
@@ -11,8 +11,6 @@
 [![GitHub
 Stars](https://img.shields.io/github/stars/Yousa-Mirage/ferry?style=social)](https://github.com/Yousa-Mirage/ferry)
 [![R-CMD-check](https://github.com/Yousa-Mirage/ferry/actions/workflows/R-CMD-check.yaml/badge.svg)](https://github.com/Yousa-Mirage/ferry/actions/workflows/R-CMD-check.yaml)
-[![R-universe
-version](https://yousa-mirage.r-universe.dev/ferry/badges/version)](https://yousa-mirage.r-universe.dev/ferry)
 [![License:
 MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
@@ -20,34 +18,32 @@ MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.or
 
 </div>
 
-`ferry` reads SAS, Stata and SPSS data files into
-[Polars](https://github.com/pola-rs/r-polars) DataFrames, like
-[`haven`](https://haven.tidyverse.org) reads them into tibbles.
+`ferry` reads SAS, Stata and SPSS data files into tibbles, many times
+faster than [`haven`](https://haven.tidyverse.org). The files are parsed
+in Rust, on several threads.
+
+> **Note:** `ferry` is in early development. Functions, arguments and
+> return types may still change.
 
 ``` r
 library(ferry)
-#> Loading required package: polars
 
 path <- system.file("examples", "iris.sav", package = "haven")
 read_readstat(path)
-#> shape: (150, 5)
-#> ┌──────────────┬─────────────┬──────────────┬─────────────┬───────────┐
-#> │ Sepal.Length ┆ Sepal.Width ┆ Petal.Length ┆ Petal.Width ┆ Species   │
-#> │ ---          ┆ ---         ┆ ---          ┆ ---         ┆ ---       │
-#> │ f64          ┆ f64         ┆ f64          ┆ f64         ┆ str       │
-#> ╞══════════════╪═════════════╪══════════════╪═════════════╪═══════════╡
-#> │ 5.1          ┆ 3.5         ┆ 1.4          ┆ 0.2         ┆ setosa    │
-#> │ 4.9          ┆ 3.0         ┆ 1.4          ┆ 0.2         ┆ setosa    │
-#> │ 4.7          ┆ 3.2         ┆ 1.3          ┆ 0.2         ┆ setosa    │
-#> │ 4.6          ┆ 3.1         ┆ 1.5          ┆ 0.2         ┆ setosa    │
-#> │ 5.0          ┆ 3.6         ┆ 1.4          ┆ 0.2         ┆ setosa    │
-#> │ …            ┆ …           ┆ …            ┆ …           ┆ …         │
-#> │ 6.7          ┆ 3.0         ┆ 5.2          ┆ 2.3         ┆ virginica │
-#> │ 6.3          ┆ 2.5         ┆ 5.0          ┆ 1.9         ┆ virginica │
-#> │ 6.5          ┆ 3.0         ┆ 5.2          ┆ 2.0         ┆ virginica │
-#> │ 6.2          ┆ 3.4         ┆ 5.4          ┆ 2.3         ┆ virginica │
-#> │ 5.9          ┆ 3.0         ┆ 5.1          ┆ 1.8         ┆ virginica │
-#> └──────────────┴─────────────┴──────────────┴─────────────┴───────────┘
+#> # A tibble: 150 × 5
+#>    Sepal.Length Sepal.Width Petal.Length Petal.Width Species
+#>           <dbl>       <dbl>        <dbl>       <dbl> <chr>  
+#>  1          5.1         3.5          1.4         0.2 setosa 
+#>  2          4.9         3            1.4         0.2 setosa 
+#>  3          4.7         3.2          1.3         0.2 setosa 
+#>  4          4.6         3.1          1.5         0.2 setosa 
+#>  5          5           3.6          1.4         0.2 setosa 
+#>  6          5.4         3.9          1.7         0.4 setosa 
+#>  7          4.6         3.4          1.4         0.3 setosa 
+#>  8          5           3.4          1.5         0.2 setosa 
+#>  9          4.4         2.9          1.4         0.2 setosa 
+#> 10          4.9         3.1          1.5         0.1 setosa 
+#> # ℹ 140 more rows
 ```
 
 ## Features
@@ -57,16 +53,15 @@ read_readstat(path)
   `.por`).
 - **Reading only what you need**: a subset of columns (`col_select`) or
   a range of rows (`skip`, `n_max`).
-- **Proper types**: dates, datetimes and times become Polars `Date`,
-  `Datetime` (UTC) and `Time`, including Stata’s weekly to yearly
-  periods and SPSS durations; Stata `byte`/`int`/`long` keep their
-  integer widths.
+- **Proper types**: dates, datetimes and times become `Date`, `POSIXct`
+  (UTC) and `hms`, including Stata’s weekly to yearly periods, and SPSS
+  durations become `difftime`; Stata `byte`/`int`/`long` are integers.
 - **Value labels** become text (`value_labels = TRUE`, the default) or
   keep their codes. SAS value labels are read from a format catalog
   (`catalog_file`).
 - **Missing values**: system and extended missing values (`.a`–`.z`) are
-  null; SPSS user-defined missing values are null or kept (`user_na`). A
-  column of codes tells which missing value each null was
+  `NA`; SPSS user-defined missing values are `NA` or kept (`user_na`). A
+  column of codes tells which missing value each `NA` was
   (`missing_codes`).
 - **Text encodings**: SAS and SPSS files declare theirs; old Stata files
   (before Stata 14) can be read in any code page (`encoding`).
@@ -76,30 +71,15 @@ read_readstat(path)
 
 ## Installation
 
-`ferry` is distributed through
-[R-universe](https://yousa-mirage.r-universe.dev) and
-[R-multiverse](https://community.r-multiverse.org), like `polars`.
-R-universe and R-multiverse have binaries for Windows, macOS and Ubuntu.
-
-``` r
-install.packages(
-  "ferry",
-  repos = c(
-    "https://yousa-mirage.r-universe.dev",
-    "https://community.r-multiverse.org"
-  )
-)
-```
-
-You can also install from source with [pak](https://pak.r-lib.org/):
+`ferry` isn’t released yet. Install the development version from GitHub
+with [pak](https://pak.r-lib.org/):
 
 ``` r
 pak::pak("Yousa-Mirage/ferry")
 ```
 
-> **Note:** Building from source requires Rust tool chain to compile the
-> Rust backend. And it will cost much more time to compile than using
-> the pre-compiled binaries.
+This compiles the Rust code, so it needs the [Rust
+toolchain](https://rustup.rs) (1.95 or later).
 
 ## Usage
 
@@ -111,24 +91,20 @@ automatically.
 
 ``` r
 read_spss(path)
-#> shape: (150, 5)
-#> ┌──────────────┬─────────────┬──────────────┬─────────────┬───────────┐
-#> │ Sepal.Length ┆ Sepal.Width ┆ Petal.Length ┆ Petal.Width ┆ Species   │
-#> │ ---          ┆ ---         ┆ ---          ┆ ---         ┆ ---       │
-#> │ f64          ┆ f64         ┆ f64          ┆ f64         ┆ str       │
-#> ╞══════════════╪═════════════╪══════════════╪═════════════╪═══════════╡
-#> │ 5.1          ┆ 3.5         ┆ 1.4          ┆ 0.2         ┆ setosa    │
-#> │ 4.9          ┆ 3.0         ┆ 1.4          ┆ 0.2         ┆ setosa    │
-#> │ 4.7          ┆ 3.2         ┆ 1.3          ┆ 0.2         ┆ setosa    │
-#> │ 4.6          ┆ 3.1         ┆ 1.5          ┆ 0.2         ┆ setosa    │
-#> │ 5.0          ┆ 3.6         ┆ 1.4          ┆ 0.2         ┆ setosa    │
-#> │ …            ┆ …           ┆ …            ┆ …           ┆ …         │
-#> │ 6.7          ┆ 3.0         ┆ 5.2          ┆ 2.3         ┆ virginica │
-#> │ 6.3          ┆ 2.5         ┆ 5.0          ┆ 1.9         ┆ virginica │
-#> │ 6.5          ┆ 3.0         ┆ 5.2          ┆ 2.0         ┆ virginica │
-#> │ 6.2          ┆ 3.4         ┆ 5.4          ┆ 2.3         ┆ virginica │
-#> │ 5.9          ┆ 3.0         ┆ 5.1          ┆ 1.8         ┆ virginica │
-#> └──────────────┴─────────────┴──────────────┴─────────────┴───────────┘
+#> # A tibble: 150 × 5
+#>    Sepal.Length Sepal.Width Petal.Length Petal.Width Species
+#>           <dbl>       <dbl>        <dbl>       <dbl> <chr>  
+#>  1          5.1         3.5          1.4         0.2 setosa 
+#>  2          4.9         3            1.4         0.2 setosa 
+#>  3          4.7         3.2          1.3         0.2 setosa 
+#>  4          4.6         3.1          1.5         0.2 setosa 
+#>  5          5           3.6          1.4         0.2 setosa 
+#>  6          5.4         3.9          1.7         0.4 setosa 
+#>  7          4.6         3.4          1.4         0.3 setosa 
+#>  8          5           3.4          1.5         0.2 setosa 
+#>  9          4.4         2.9          1.4         0.2 setosa 
+#> 10          4.9         3.1          1.5         0.1 setosa 
+#> # ℹ 140 more rows
 ```
 
 Labelled values come back as their labels. Set `value_labels = FALSE` to
@@ -143,62 +119,13 @@ read_sav(
   skip = 50,
   n_max = 3
 )
-#> shape: (3, 2)
-#> ┌─────────┬─────────────┐
-#> │ Species ┆ Petal.Width │
-#> │ ---     ┆ ---         │
-#> │ f64     ┆ f64         │
-#> ╞═════════╪═════════════╡
-#> │ 2.0     ┆ 1.4         │
-#> │ 2.0     ┆ 1.5         │
-#> │ 2.0     ┆ 1.5         │
-#> └─────────┴─────────────┘
+#> # A tibble: 3 × 2
+#>   Species Petal.Width
+#>     <dbl>       <dbl>
+#> 1       2         1.4
+#> 2       2         1.5
+#> 3       2         1.5
 ```
-
-The result is a Polars DataFrame, so the whole Polars API applies:
-
-``` r
-read_readstat(path)$group_by(
-  "Species",
-  .maintain_order = TRUE
-)$agg(
-  pl$col("Petal.Width")$mean()
-)
-#> shape: (3, 2)
-#> ┌────────────┬─────────────┐
-#> │ Species    ┆ Petal.Width │
-#> │ ---        ┆ ---         │
-#> │ str        ┆ f64         │
-#> ╞════════════╪═════════════╡
-#> │ setosa     ┆ 0.246       │
-#> │ versicolor ┆ 1.326       │
-#> │ virginica  ┆ 2.026       │
-#> └────────────┴─────────────┘
-```
-
-[`tidypolars`](https://tidypolars.etiennebacher.com) provides a
-dplyr-like interface to Polars and it works with `ferry`:
-
-``` r
-library(dplyr)
-library(tidypolars)
-
-read_readstat(path) |>
-  group_by(Species, maintain_order = TRUE) |>
-  summarize(mean_petal_width = mean(Petal.Width))
-#> shape: (3, 2)
-#> ┌────────────┬──────────────────┐
-#> │ Species    ┆ mean_petal_width │
-#> │ ---        ┆ ---              │
-#> │ str        ┆ f64              │
-#> ╞════════════╪══════════════════╡
-#> │ setosa     ┆ 0.246            │
-#> │ versicolor ┆ 1.326            │
-#> │ virginica  ┆ 2.026            │
-#> └────────────┴──────────────────┘
-```
-
-Use `as.data.frame()` (or `tibble::as_tibble()`) to get an R data frame.
 
 ### Read Metadata
 
@@ -252,7 +179,7 @@ as values with `user_na = TRUE`.
 read_sav("survey.sav", user_na = TRUE)
 ```
 
-Or keep them null and add a column `<name>_missing` with the code of
+Or read them as `NA` and add a column `<name>_missing` with the code of
 each missing value: the value itself in SPSS, `".a"` to `".z"` for
 Stata’s special missing values and `".A"` to `".Z"` or `"._"` for SAS’s.
 
@@ -269,75 +196,53 @@ with `encoding`.
 read_dta("old_chinese.dta", encoding = "GBK")
 ```
 
-### Why there are no `scan_*()` functions
-
-The Python package
-[polars_readstat](https://github.com/jrothbaum/polars_readstat) has lazy
-`scan_*()` functions. They are built on Python Polars’ IO plugins. But
-`r-polars` has no such interface because Polars’ IO plugins rely on
-Python callbacks, so one is unlikely to come (see
-[r-polars#1402](https://github.com/pola-rs/r-polars/issues/1402)).
-
-Without it, a `scan_*()` function in `ferry` could only read
-the whole file and wrap it in a LazyFrame, which would look lazy while
-giving none of the savings. Instead, the readers take the pushdown as
-arguments: choose the columns with `col_select` and the rows with `skip`
-and `n_max`, then call `$lazy()` on the result if you want a lazy query:
-
-``` r
-lf <- read_dta("data.dta", col_select = c("id", "income"))$lazy()
-lf$filter(pl$col("income") > 0)$collect()
-```
-
 ## Differences from `haven`
 
-`ferry` aims to read the same data as `haven`, and the tests
-confirm this. The test files are 572 SAS, Stata and SPSS files, from
+`ferry` aims to read the same data as `haven`, and the tests confirm
+this. The test files are 572 SAS, Stata and SPSS files, from
 [polars_readstat](https://github.com/jrothbaum/polars_readstat/tree/master/crates/polars_readstat_rs/tests),
 written by many programs and versions, from Stata 104 to 119 and from
 32-bit SAS to compressed SPSS files.
 
-After converting both into R data frames, 563 files read the identical
-values column by column as `haven`. The other 9 differ only in the ways
-listed below, and their tests check that the rest of the file still
-matches. And the metadata of all files is the same too.
+563 files read the identical values column by column as `haven`. The
+other 9 differ only in the ways listed below, and their tests check that
+the rest of the file still matches. And the metadata of all files is the
+same too.
 
 Where `ferry` and `haven` differ, it is on purpose:
 
 |  | `haven` | `ferry` |
 |----|----|----|
-| Result | tibble | Polars DataFrame |
+| Stata integers | double | integer |
 | Labelled values | `labelled` vectors (codes + labels) | labels as text, or codes |
 | Stata `%tw`, `%tm`, `%tq`, `%th`, `%ty` | period counts | dates (start of the period) |
 | SAS `MONNAME` formats | day counts | dates |
 | Stata formats 102 and 103 | error | read |
-| SAS files with no variables | error | empty DataFrame |
-| Empty strings | `""` | null (`empty_string_as_null = FALSE` keeps `""`) |
+| SAS files with no variables | error | empty tibble |
+| Empty strings | `""` | `NA` (`empty_string_as_null = FALSE` keeps `""`) |
 
 ## Benchmark
 
 Median time in seconds to read whole files written by `haven`, on Apple
-M5, with R version 4.6.2 (2026-10-29), `ferry` 0.2.0, `polars`
-2.1.0 and `haven` 2.6.0:
+M5, with R version 4.6.2 (2026-10-29), `ferry` 0.0.0.9000 and `haven`
+2.6.1:
 
-| File | Size (MB) | Rows × columns | haven | ferry | Speedup | \+ as.data.frame() |
-|:---|---:|---:|---:|---:|---:|---:|
-| mixed.dta | 179 | 2,000,000 × 18 | 2.82 | 0.08 | 35× | 1.94 |
-| mixed.sas7bdat | 260 | 2,000,000 × 18 | 2.69 | 0.04 | 61× | 1.45 |
-| mixed.sav | 287 | 2,000,000 × 18 | 2.86 | 0.11 | 26× | 1.93 |
-| mixed.xpt | 257 | 2,000,000 × 18 | 3.34 | 0.07 | 51× | 1.42 |
-| mixed.zsav | 169 | 2,000,000 × 18 | 3.11 | 0.19 | 16× | 2.05 |
-| strings.dta | 549 | 1,000,000 × 4 | 1.46 | 0.11 | 13× | 1.30 |
-| strings.sas7bdat | 558 | 1,000,000 × 4 | 1.43 | 0.06 | 25× | 1.17 |
-| strings.sav | 538 | 1,000,000 × 4 | 2.89 | 0.17 | 17× | 1.43 |
-| wide.dta | 297 | 20,000 × 2,000 | 2.10 | 0.12 | 17× | 0.88 |
-| wide.sas7bdat | 313 | 20,000 × 2,000 | 2.23 | 0.08 | 29× | 0.57 |
-| wide.sav | 333 | 20,000 × 2,000 | 2.41 | 0.21 | 12× | 0.92 |
+| File             | Size (MB) | Rows × columns | haven | ferry | Speedup |
+|:-----------------|----------:|---------------:|------:|------:|--------:|
+| mixed.dta        |       179 | 2,000,000 × 18 |  3.14 |  0.21 |     15× |
+| mixed.sas7bdat   |       260 | 2,000,000 × 18 |  3.30 |  0.14 |     23× |
+| mixed.sav        |       287 | 2,000,000 × 18 |  3.33 |  0.20 |     17× |
+| mixed.xpt        |       257 | 2,000,000 × 18 |  3.68 |  0.17 |     22× |
+| mixed.zsav       |       169 | 2,000,000 × 18 |  3.87 |  0.44 |      9× |
+| strings.dta      |       549 |  1,000,000 × 4 |  1.73 |  1.06 |      2× |
+| strings.sas7bdat |       558 |  1,000,000 × 4 |  1.82 |  0.66 |      3× |
+| strings.sav      |       538 |  1,000,000 × 4 |  2.88 |  0.53 |      5× |
+| wide.dta         |       297 | 20,000 × 2,000 |  2.40 |  0.16 |     15× |
+| wide.sas7bdat    |       313 | 20,000 × 2,000 |  2.43 |  0.13 |     19× |
+| wide.sav         |       333 | 20,000 × 2,000 |  3.10 |  0.27 |     12× |
 
-`ferry` is 12 to 61 times faster than `haven` at reading a file
-into a DataFrame, and 3 to 31 times faster at reading 3 of its columns.
-Converting the DataFrame to an R data frame is done by Polars and
-dominated by creating R strings; numeric data converts almost for free.
+`ferry` is 2 to 23 times faster than `haven` at reading a whole file,
+and 3 to 74 times faster at reading 3 of its columns.
 
 `mixed` is typical survey data (numbers, integer codes, short strings, a
 date, a labelled column); `wide` has 2,000 columns; `strings` has 3 long
@@ -346,27 +251,21 @@ text columns. For more information about the benchmark, see
 
 ## Acknowledgements
 
-- The underlying file parsers come from [Jon
-  Rothbaum](https://github.com/jrothbaum)’s [`ferry-core`
-  crate](https://crates.io/crates/ferry-core), a pure-Rust
-  reimplementation of `ReadStat`. `ferry` vendors a modified
-  copy of the crate with many bug fixes and additions (see
-  [`src/rust/patches/`](src/rust/patches/)), along with its test suite.
+- The parsers started as [Jon Rothbaum](https://github.com/jrothbaum)’s
+  [`polars-readstat-rs`](https://crates.io/crates/polars-readstat-rs)
+  crate, a pure-Rust reimplementation of `ReadStat`. They have since
+  been fixed, extended and rewritten to output Arrow data (see
+  [`ferry-core`](src/rust/crates/ferry-core/)). Its test files are used
+  too.
 - [`ReadStat`](https://github.com/WizardMac/ReadStat) by Evan Miller,
   the C library behind `haven`, `pandas` and `pyreadstat`, documents
   these file formats.
 - [`haven`](https://haven.tidyverse.org) defines the standard behavior
-  of reading these files in R, and is what `ferry` is tested
-  against.
-- [`r-polars`](https://github.com/pola-rs/r-polars) and
-  [`nanoarrow`](https://arrow.apache.org/nanoarrow/) receive the data;
-  [`savvy`](https://github.com/yutannihilation/savvy) connects R and
-  Rust.
-
-The logo of `ferry` is inspired by the logos of `haven` and
-[`tidypolars`](https://github.com/etiennebacher/tidypolars) and was made
-with [`hexSticker`](https://github.com/GuangchuangYu/hexSticker).
+  of reading these files in R, and is what `ferry` is tested against.
+- [`nanoarrow`](https://arrow.apache.org/nanoarrow/) turns the data into
+  R vectors; [`savvy`](https://github.com/yutannihilation/savvy)
+  connects R and Rust.
 
 ## License
 
-MIT. The vendored `ferry-core` crate is also MIT-licensed.
+MIT, including the parts from `polars-readstat-rs`.
