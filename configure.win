@@ -48,8 +48,59 @@ case "$($CC -dumpmachine)" in
 esac
 echo "using Rust target: '${TARGET}'"
 
+# Rtools doesn't have the linker in the location that cargo expects.
+CARGO_LINKER="x86_64-w64-mingw32.static.posix-gcc.exe"
+LINK_FLAGS=""
+
+# Since Rust 1.101, thread-local variables are Windows' own on this target. GNU
+# ld before 2.44 breaks them (https://github.com/rust-lang/rust/pull/159021):
+# R crashes at the first use of the package. Rtools45 has ld 2.43.1, so link
+# with the linkers that come with Rust then.
+RUSTC_MINOR="$(echo "${RUSTC_VERSION}" | sed -n 's/^rustc 1\.\([0-9]*\).*/\1/p')"
+LD_VERSION="$($CC -Wl,--version 2>/dev/null | sed -n '1s/^GNU ld .* \([0-9]*\.[0-9]*\).*/\1/p')"
+LD_MAJOR="${LD_VERSION%%.*}"
+LD_MINOR="${LD_VERSION#*.}"
+if [ "${TARGET}" = "x86_64-pc-windows-gnu" ] &&
+  [ "${RUSTC_MINOR:-0}" -ge 101 ] && [ -n "${LD_VERSION}" ] &&
+  [ $((LD_MAJOR * 1000 + LD_MINOR)) -lt 2044 ]; then
+  RUST_HOST="$(rustc -vV | tr -d '\r' | sed -n 's/^host: //p')"
+  RUST_SYSROOT="$(rustc --print sysroot | tr -d '\r' | tr '\\' '/')"
+  RUST_BIN="${RUST_SYSROOT}/lib/rustlib/${RUST_HOST}/bin"
+  RUST_GCC="${RUST_BIN}/self-contained/x86_64-w64-mingw32-gcc.exe"
+
+  if [ ! -f "${RUST_BIN}/gcc-ld/ld.lld.exe" ]; then
+    echo "-------------- ERROR: CONFIGURATION FAILED --------------------"
+    echo ""
+    echo "${RUSTC_VERSION} needs GNU ld 2.44 or newer, but Rtools has"
+    echo "${LD_VERSION}, and Rust's own linker is not in"
+    echo "'${RUST_BIN}/gcc-ld'."
+    echo "Please install Rust with rustup, which includes it:"
+    echo ""
+    echo "https://www.rust-lang.org/tools/install"
+    echo ""
+    echo "---------------------------------------------------------------"
+
+    exit 1
+  fi
+  echo "using Rust's linker, as GNU ld ${LD_VERSION} is older than 2.44"
+  LINK_FLAGS="-fuse-ld=lld \"-B${RUST_BIN}/gcc-ld\""
+
+  # A rustc built for this target loads procedural macros linked for it, so
+  # they need a newer ld too.
+  if [ "${RUST_HOST}" = "${TARGET}" ] && [ -f "${RUST_GCC}" ]; then
+    CARGO_LINKER="${RUST_GCC}"
+  fi
+fi
+
+# Escape what is special in the replacement of sed's `s||`.
+escape() {
+  echo "$1" | sed 's/[\\&|]/\\&/g'
+}
+
 sed \
   -e "s/@TARGET@/${TARGET}/" \
   -e "s/@PROFILE@/${PROFILE}/" \
   -e "s/@FEATURE_FLAGS@/${FEATURE_FLAGS}/" \
+  -e "s|@LINK_FLAGS@|$(escape "${LINK_FLAGS}")|" \
+  -e "s|@CARGO_LINKER@|$(escape "${CARGO_LINKER}")|" \
   src/Makevars.win.in > src/Makevars.win

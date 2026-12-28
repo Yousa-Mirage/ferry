@@ -9,11 +9,10 @@ RUSTFLAGS =
 TARGET_DIR = $(CURDIR)/rust/target
 LIBDIR = $(TARGET_DIR)/$(TARGET)/$(subst dev,debug,$(PROFILE))
 STATLIB = $(LIBDIR)/libferry.a
-PKG_LIBS = -L$(LIBDIR) -lferry -lws2_32 -ladvapi32 -luserenv -lbcrypt -lntdll -lsynchronization
+PKG_LIBS = @LINK_FLAGS@ -L$(LIBDIR) -lferry -lws2_32 -ladvapi32 -luserenv -lbcrypt -lntdll -lsynchronization
 
-# Rtools doesn't have the linker in the location that cargo expects, so we need
-# to overwrite it via configuration.
-CARGO_LINKER = x86_64-w64-mingw32.static.posix-gcc.exe
+# The linker for cargo; see configure.win.
+CARGO_LINKER = @CARGO_LINKER@
 
 all: $(SHLIB) clean_intermediate
 
