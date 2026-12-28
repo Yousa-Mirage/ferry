@@ -974,14 +974,35 @@ mod tests {
         }
     }
 
-    /// The number of rows of two numbers in `data`, the data section of a file.
-    fn count(compression: i32, data: Vec<u8>) -> Result<u64> {
-        let metadata = Metadata {
+    /// What a file whose rows have two numbers says about them.
+    fn metadata() -> Metadata {
+        Metadata {
             variables: vec![number(0), number(1)],
             data_offset: Some(0),
             ..Metadata::default()
-        };
-        count_rows(&InMemorySource::new(data), &metadata, &header(compression))
+        }
+    }
+
+    /// The number of rows of two numbers in `data`, the data section of a file.
+    fn count(compression: i32, data: Vec<u8>) -> Result<u64> {
+        let source = InMemorySource::new(data);
+        count_rows(&source, &metadata(), &header(compression))
+    }
+
+    /// The first `n` rows of two numbers of a .zsav with these uncompressed blocks.
+    fn rows(blocks: &[&[u8]], n: usize) -> Vec<[u8; 16]> {
+        let source = InMemorySource::new(zsav(blocks));
+        let mut rows = CompressedRows::open(&source, &metadata(), &header(2), 1).unwrap();
+        let mut out = Vec::new();
+        assert_eq!(rows.read_rows(&mut out, n).unwrap(), n);
+        out.as_chunks().0.to_vec()
+    }
+
+    fn row(a: f64, b: f64) -> [u8; 16] {
+        let mut row = [0; 16];
+        row[..8].copy_from_slice(&a.to_le_bytes());
+        row[8..].copy_from_slice(&b.to_le_bytes());
+        row
     }
 
     /// The data section of a .zsav with these uncompressed blocks.
@@ -1039,5 +1060,90 @@ mod tests {
         assert_eq!(count(0, vec![0; 32]).unwrap(), 2);
         assert!(count(0, vec![0; 31]).is_err());
         assert!(count(0, vec![0; 24]).is_err());
+    }
+
+    #[test]
+    fn codes_stand_for_values() {
+        let codes: &[u8] = &[1, 251, 0, 254, 255, 0, 252, 0];
+        let mut spaces_and_missing = [b' '; 16];
+        // The lowest double, which is system-missing.
+        spaces_and_missing[8..].copy_from_slice(&f64::MIN.to_le_bytes());
+        assert_eq!(rows(&[codes], 2), [row(-99.0, 151.0), spaces_and_missing]);
+    }
+
+    #[test]
+    fn rows_go_on_in_the_next_block() {
+        // The codes, the first number and the second one each in their own block.
+        let codes: &[u8] = &[253, 253, 101, 102, 252, 0, 0, 0];
+        let blocks = [codes, &1.5f64.to_le_bytes(), &2.5f64.to_le_bytes()];
+        assert_eq!(rows(&blocks, 2), [row(1.5, 2.5), row(1.0, 2.0)]);
+    }
+
+    #[test]
+    fn rows_go_on_with_the_next_codes() {
+        // The eighth code is the first of a row whose second is in the next eight.
+        let codes = [101, 102, 0, 103, 104, 0, 0, 105, 106, 252, 0, 0, 0, 0, 0, 0];
+        assert_eq!(
+            rows(&[&codes], 3),
+            [row(1.0, 2.0), row(3.0, 4.0), row(5.0, 6.0)]
+        );
+    }
+
+    /// How `value` is read in a variable with these missing values: the number,
+    /// and whether it is one of them.
+    fn read(missing_doubles: &[f64], missing_range: bool, value: f64) -> Option<(f64, bool)> {
+        let variable = ColumnPlan {
+            missing_doubles: missing_doubles.to_vec(),
+            missing_range,
+            ..number(0)
+        };
+        NumberCell::new(&variable, Endian::Little, false).read(&value.to_le_bytes())
+    }
+
+    #[test]
+    fn a_range_of_missing_values_can_have_a_single_one_too() {
+        for (value, missing) in [
+            (0.9, false),
+            (1.0, true),
+            (2.5, true),
+            (3.0, true),
+            (3.1, false),
+            (9.0, true),
+        ] {
+            assert_eq!(read(&[1.0, 3.0, 9.0], true, value), Some((value, missing)));
+        }
+    }
+
+    #[test]
+    fn single_missing_values_are_no_range() {
+        for (value, missing) in [(1.0, true), (2.0, false), (3.0, true)] {
+            assert_eq!(read(&[1.0, 3.0], false, value), Some((value, missing)));
+        }
+    }
+
+    #[test]
+    fn a_system_missing_value_is_not_a_user_defined_one() {
+        // `LO THRU 5`: the lowest value SPSS has is the double after the lowest.
+        let range = [f64::MIN.next_up(), 5.0];
+        assert_eq!(read(&range, true, f64::MIN), None);
+        assert_eq!(read(&range, true, -1e300), Some((-1e300, true)));
+    }
+
+    #[test]
+    fn zeros_are_the_same_missing_value() {
+        for (missing, value) in [(0.0, -0.0), (-0.0, 0.0)] {
+            assert_eq!(read(&[missing], false, value), Some((value, true)));
+            assert_eq!(read(&[missing, 1.0], true, value), Some((value, true)));
+        }
+    }
+
+    #[test]
+    fn numbers_of_big_endian_files_are_read() {
+        let mut variable = number(0);
+        variable.missing_doubles = vec![9.0];
+        let cell = NumberCell::new(&variable, Endian::Big, false);
+        assert_eq!(cell.value(&1.5f64.to_be_bytes()), Some(1.5));
+        assert_eq!(cell.value(&9f64.to_be_bytes()), None);
+        assert_eq!(cell.missing_code(&9f64.to_be_bytes()), Some(9.0));
     }
 }
