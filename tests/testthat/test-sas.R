@@ -56,6 +56,45 @@ test_that("SAS dates and datetimes after year 4000 are the dates written, like h
   }
 })
 
+test_that("empty rows at the end of a SAS transport v8 file are kept, like haven", {
+  path <- withr::local_tempfile(fileext = ".xpt")
+  for (text in list(c("a", "", ""), c("", "", ""))) {
+    df <- data.frame(x = text)
+    haven::write_xpt(df, path, version = 8, name = "blank")
+
+    expect_equal(read_ours(path, empty_string_as_null = FALSE), df)
+    expect_equal(
+      read_ours(path, empty_string_as_null = FALSE),
+      read_haven(path, empty_string_as_null = FALSE)
+    )
+  }
+})
+
+test_that("empty rows at the end of a SAS transport v5 file are kept if too long for padding, like haven", {
+  path <- withr::local_tempfile(fileext = ".xpt")
+  df <- data.frame(x = c(strrep("a", 80), "", ""))
+  haven::write_xpt(df, path, version = 5, name = "blank")
+
+  expect_equal(read_ours(path, empty_string_as_null = FALSE), df)
+  expect_equal(
+    read_ours(path, empty_string_as_null = FALSE),
+    read_haven(path, empty_string_as_null = FALSE)
+  )
+})
+
+test_that("short empty rows at the end of a SAS transport v5 file are taken for padding, like haven", {
+  path <- withr::local_tempfile(fileext = ".xpt")
+  haven::write_xpt(
+    data.frame(x = c("a", "", "")),
+    path,
+    version = 5,
+    name = "blank"
+  )
+
+  expect_equal(read_ours(path), data.frame(x = "a"))
+  expect_equal(read_ours(path), read_haven(path))
+})
+
 test_that("a SAS file with no variables reads as an empty data frame (haven errors)", {
   path <- fixture("sas", "data_pandas", "zero_variables.sas7bdat")
 

@@ -47,6 +47,9 @@ pub struct XptMetadata {
     /// What the file says about each of `columns`.
     pub table: Vec<VariableMetadata>,
     pub row_length: usize,
+    /// The number of rows, if the file records it: only v8 files do, and not
+    /// all of them.
+    pub row_count: Option<usize>,
     pub data_offset: u64,
 }
 
@@ -84,6 +87,13 @@ fn header_num1(record: &[u8; LINE_LEN]) -> ReadResult<usize> {
 
 fn header_num2(record: &[u8; LINE_LEN]) -> ReadResult<usize> {
     parse_5digit(&record[53..58])
+}
+
+/// The row count in a v8 observation header, in the 15 characters after the
+/// prefix. Some writers leave it blank or 0: it's unknown then.
+fn recorded_row_count(record: &[u8; LINE_LEN]) -> Option<usize> {
+    let count = std::str::from_utf8(&record[48..63]).ok()?;
+    count.trim().parse().ok().filter(|&count| count > 0)
 }
 
 fn detect_version(record: &[u8; LINE_LEN]) -> ReadResult<u8> {
@@ -320,19 +330,21 @@ pub fn read_xpt_metadata(source: &dyn ReadSource) -> ReadResult<XptMetadata> {
     }
 
     // 10. OBS / LABEL header (v8 may have label records before OBS)
+    let mut row_count = None;
     if version >= 8 {
-        let rec = read_line(&mut r)?;
+        let mut rec = read_line(&mut r)?;
         let name = bytes_to_string(&rec[20..28]);
         if name.starts_with("LABELV8") {
             let count = header_num1(&rec)?;
             read_labels_v8(&mut r, &mut columns, count)?;
-            read_line(&mut r)?; // OBSV8
+            rec = read_line(&mut r)?; // OBSV8
         } else if name.starts_with("LABELV9") {
             let count = header_num1(&rec)?;
             read_labels_v9(&mut r, &mut columns, count)?;
-            read_line(&mut r)?; // OBSV8
+            rec = read_line(&mut r)?; // OBSV8
         }
         // else it's already OBSV8 — nothing more to read
+        row_count = recorded_row_count(&rec);
     } else {
         // v5: OBS header
         read_line(&mut r)?;
@@ -361,6 +373,7 @@ pub fn read_xpt_metadata(source: &dyn ReadSource) -> ReadResult<XptMetadata> {
         columns,
         table,
         row_length,
+        row_count,
         data_offset,
     })
 }
@@ -475,8 +488,9 @@ pub(crate) fn batches(source: Arc<dyn ReadSource>, opts: &ScanOptions) -> ReadRe
     Ok(fixed.batches(rows, opts.batch_rows(meta.row_length), opts.thread_count()))
 }
 
-/// How many rows the file has. It doesn't record it, and is padded with spaces
-/// to whole records: rows of spaces at its end are taken for padding.
+/// How many rows the file has. If it doesn't record it, that depends on where
+/// the data ends: it's padded with spaces to whole records, so rows of spaces
+/// at the end are taken for padding, unless they are too long for that.
 fn count_rows(source: &dyn ReadSource, meta: &XptMetadata) -> ReadResult<usize> {
     const BLOCK_BYTES: usize = 64 << 10;
     let row_len = meta.row_length;
@@ -487,6 +501,18 @@ fn count_rows(source: &dyn ReadSource, meta: &XptMetadata) -> ReadResult<usize> 
     let Some(mut rows) = (data_len as usize).checked_div(row_len) else {
         return Ok(0);
     };
+    if let Some(recorded) = meta.row_count {
+        if recorded > rows {
+            return Err(ReadError::Message(format!(
+                "SAS transport file: expected {recorded} rows (as its header records), found \
+                 {rows}; the file may be truncated or damaged"
+            )));
+        }
+        return Ok(recorded);
+    }
+    if row_len >= LINE_LEN {
+        return Ok(rows);
+    }
     let mut reader = source.open_reader()?;
     let mut block = Vec::new();
     while rows > 0 {
@@ -574,16 +600,23 @@ mod tests {
 
     /// The rows counted in a file whose data is `data`, in rows of 4 bytes.
     fn count(data: &[u8]) -> usize {
+        count_with(data, 4, None).unwrap()
+    }
+
+    /// The rows counted in a file whose data is `data`, in rows of
+    /// `row_length` bytes, and whose header records `row_count` rows.
+    fn count_with(data: &[u8], row_length: usize, row_count: Option<usize>) -> ReadResult<usize> {
         let meta = XptMetadata {
             version: 5,
             table_name: String::new(),
             file_label: String::new(),
             columns: Vec::new(),
             table: Vec::new(),
-            row_length: 4,
+            row_length,
+            row_count,
             data_offset: 0,
         };
-        count_rows(&InMemorySource::new(data.to_vec()), &meta).unwrap()
+        count_rows(&InMemorySource::new(data.to_vec()), &meta)
     }
 
     #[test]
@@ -592,5 +625,36 @@ mod tests {
         assert_eq!(count(&[b"abcd", &[b' '; 200_000][..]].concat()), 1);
         assert_eq!(count(&[b' '; 80]), 0);
         assert_eq!(count(b""), 0);
+    }
+
+    #[test]
+    fn rows_of_spaces_longer_than_a_record_are_not_padding() {
+        assert_eq!(count_with(&[b' '; 240], 80, None).unwrap(), 3);
+        // The last 60 bytes are padding.
+        assert_eq!(count_with(&[b' '; 240], 90, None).unwrap(), 2);
+    }
+
+    #[test]
+    fn a_recorded_row_count_includes_rows_of_spaces() {
+        let data = [&b"abcd"[..], &[b' '; 76]].concat();
+        assert_eq!(count_with(&data, 4, Some(3)).unwrap(), 3);
+    }
+
+    #[test]
+    fn fewer_rows_than_recorded_are_an_error() {
+        assert!(count_with(&[b'a'; 80], 4, Some(21)).is_err());
+    }
+
+    #[test]
+    fn a_blank_or_zero_recorded_row_count_is_unknown() {
+        let header = |count: &str| {
+            let mut record = [b' '; LINE_LEN];
+            record[48..63].copy_from_slice(count.as_bytes());
+            recorded_row_count(&record)
+        };
+        assert_eq!(header("000000000000012"), Some(12));
+        assert_eq!(header("             12"), Some(12));
+        assert_eq!(header("000000000000000"), None);
+        assert_eq!(header("               "), None);
     }
 }
