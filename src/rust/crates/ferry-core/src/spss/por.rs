@@ -23,115 +23,18 @@ use std::sync::Arc;
 const POR_LINE_LEN: usize = 80;
 
 // ─── SPSS POR character table ─────────────────────────────────────────────────
-//
-// Index i → the ASCII byte that SPSS POR "position i" represents.
-// Positions 64-73: '0'-'9', 74-99: 'A'-'Z', 100-125: 'a'-'z'.
-// All other positions relevant to POR syntax are listed; 0 means no mapping.
 
-static POR_ASCII_LOOKUP: [u8; 256] = {
-    let mut t = [0u8; 256];
-    // digits
-    t[64] = b'0';
-    t[65] = b'1';
-    t[66] = b'2';
-    t[67] = b'3';
-    t[68] = b'4';
-    t[69] = b'5';
-    t[70] = b'6';
-    t[71] = b'7';
-    t[72] = b'8';
-    t[73] = b'9';
-    // uppercase
-    t[74] = b'A';
-    t[75] = b'B';
-    t[76] = b'C';
-    t[77] = b'D';
-    t[78] = b'E';
-    t[79] = b'F';
-    t[80] = b'G';
-    t[81] = b'H';
-    t[82] = b'I';
-    t[83] = b'J';
-    t[84] = b'K';
-    t[85] = b'L';
-    t[86] = b'M';
-    t[87] = b'N';
-    t[88] = b'O';
-    t[89] = b'P';
-    t[90] = b'Q';
-    t[91] = b'R';
-    t[92] = b'S';
-    t[93] = b'T';
-    t[94] = b'U';
-    t[95] = b'V';
-    t[96] = b'W';
-    t[97] = b'X';
-    t[98] = b'Y';
-    t[99] = b'Z';
-    // lowercase
-    t[100] = b'a';
-    t[101] = b'b';
-    t[102] = b'c';
-    t[103] = b'd';
-    t[104] = b'e';
-    t[105] = b'f';
-    t[106] = b'g';
-    t[107] = b'h';
-    t[108] = b'i';
-    t[109] = b'j';
-    t[110] = b'k';
-    t[111] = b'l';
-    t[112] = b'm';
-    t[113] = b'n';
-    t[114] = b'o';
-    t[115] = b'p';
-    t[116] = b'q';
-    t[117] = b'r';
-    t[118] = b's';
-    t[119] = b't';
-    t[120] = b'u';
-    t[121] = b'v';
-    t[122] = b'w';
-    t[123] = b'x';
-    t[124] = b'y';
-    t[125] = b'z';
-    // punctuation / special
-    t[126] = b' ';
-    t[127] = b'.';
-    t[128] = b'<';
-    t[129] = b'(';
-    t[130] = b'+';
-    t[131] = b'|';
-    t[132] = b'&';
-    t[133] = b'[';
-    t[134] = b']';
-    t[135] = b'!';
-    t[136] = b'$';
-    t[137] = b'*';
-    t[138] = b')';
-    t[139] = b';';
-    t[140] = b'^';
-    t[141] = b'-';
-    t[142] = b'/';
-    t[143] = b'|';
-    t[144] = b',';
-    t[145] = b'%';
-    t[146] = b'_';
-    t[147] = b'>';
-    t[148] = b'?';
-    t[149] = b'`';
-    t[150] = b':';
-    t[151] = b'#';
-    t[152] = b'@';
-    t[153] = b'\'';
-    t[154] = b'=';
-    t[155] = b'"';
-    t[162] = b'~';
-    t[184] = b'{';
-    t[185] = b'}';
-    t[186] = b'\\';
-    t
-};
+/// The first position in a file's character table that [`POR_CHARS`] covers.
+const POR_CHARS_START: usize = 64;
+
+/// The characters of portable files, from position 64 of the character table.
+/// Where SPSS has an ASCII character for another one (`|` at 143 for `¦`,
+/// `` ` `` at 149 for `‘`, `#` at 151 for `£`, `'` at 153 for `’`), it is the
+/// ASCII one, as in ReadStat.
+const POR_CHARS: &str = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz \
+.<(+|&[]!$*);^-/|,%_>?`:#@'=\"\u{2264}\u{25A1}\u{B1}\u{25A0}\u{B0}\u{2020}~\u{2013}\u{2514}\
+\u{250C}\u{2265}\u{2070}\u{B9}\u{B2}\u{B3}\u{2074}\u{2075}\u{2076}\u{2077}\u{2078}\u{2079}\
+\u{2518}\u{2510}\u{2260}\u{2014}\u{207D}\u{207E}\u{2E38}{}\\\u{A2}\u{2022}";
 
 // ─── Variable / Metadata ──────────────────────────────────────────────────────
 
@@ -196,21 +99,18 @@ struct PorStream<R: Read> {
     pos: usize,
     pending_spaces: usize,
     space: u8,
-    byte2char: [u8; 256],
+    /// What the file's bytes stand for.
+    chars: [char; 256],
 }
 
 impl<R: Read> PorStream<R> {
     fn new(inner: R) -> Self {
-        let mut byte2char = [0u8; 256];
-        for i in 0..=255u8 {
-            byte2char[i as usize] = i;
-        }
         Self {
             inner,
             pos: 0,
             pending_spaces: 0,
             space: b' ',
-            byte2char,
+            chars: [char::REPLACEMENT_CHARACTER; 256],
         }
     }
 
@@ -249,37 +149,29 @@ impl<R: Read> PorStream<R> {
         Ok(out)
     }
 
-    // Read one byte and map it through byte2char.
+    // Read a character of the file's syntax, all of which are ASCII: another
+    // one is 0.
     fn read_char(&mut self) -> Result<u8> {
-        let b = self.read_byte()?;
-        Ok(self.byte2char[b as usize])
+        let byte = self.read_byte()?;
+        Ok(u8::try_from(self.chars[usize::from(byte)])
+            .ok()
+            .filter(u8::is_ascii)
+            .unwrap_or(0))
     }
 
-    // Read n mapped chars.
-    fn read_chars(&mut self, n: usize) -> Result<Vec<u8>> {
-        let mut out = Vec::with_capacity(n);
-        for _ in 0..n {
-            out.push(self.read_char()?);
+    // Set the characters of the file's bytes from the table in its header:
+    // `table[i]` is the byte that stands for the character at position `i`. A
+    // byte at several positions (as writers put '0' at those they don't use)
+    // is the first of them, but '0' in any case.
+    fn set_char_table(&mut self, table: &[u8; 256]) {
+        self.chars = [char::REPLACEMENT_CHARACTER; 256];
+        let positions = table[POR_CHARS_START..].iter().zip(POR_CHARS.chars());
+        // Backwards, so that the first position is the one that is kept.
+        for (&byte, ch) in positions.collect::<Vec<_>>().into_iter().rev() {
+            self.chars[usize::from(byte)] = ch;
         }
-        Ok(out)
-    }
-
-    // Initialise byte2char from the 256-byte reverse-lookup in the file.
-    // reverse_lookup[i] = file byte that represents POR table position i.
-    // byte2char[file_byte] = ASCII char for that byte.
-    fn set_char_table(&mut self, reverse_lookup: &[u8; 256]) {
-        self.byte2char = [0u8; 256];
-        for i in 0..256usize {
-            let ch = POR_ASCII_LOOKUP[i];
-            if ch != 0 {
-                self.byte2char[reverse_lookup[i] as usize] = ch;
-            }
-        }
-        // Space byte: table position 126 → ' '
-        self.space = reverse_lookup[126];
-        // Make sure '0' fills in for any unmapped bytes so we don't crash
-        // on '0' padding bytes (which have no por_ascii_lookup entry).
-        self.byte2char[reverse_lookup[64] as usize] = b'0';
+        self.chars[usize::from(table[POR_CHARS_START])] = '0';
+        self.space = table[126];
     }
 
     // Read a base-30 double (terminated by '/').  Returns NaN for "*.".
@@ -318,7 +210,7 @@ impl<R: Read> PorStream<R> {
         Ok(v as u64)
     }
 
-    // Read a string field: <base30_len>/<n_bytes> (mapped through byte2char).
+    // Read a string field: <base30_len>/<n_bytes>.
     fn read_string_field(&mut self) -> Result<String> {
         let len = self.read_integer()? as usize;
         self.read_text(len)
@@ -327,9 +219,12 @@ impl<R: Read> PorStream<R> {
     // Read `len` characters of text, without the spaces it is padded with: an
     // empty string is written as one space.
     fn read_text(&mut self, len: usize) -> Result<String> {
-        let raw = self.read_chars(len)?;
-        let text = String::from_utf8_lossy(&raw);
-        Ok(text.trim_end_matches(' ').to_string())
+        let mut text = String::new();
+        for _ in 0..len {
+            text.push(self.chars[usize::from(self.read_byte()?)]);
+        }
+        text.truncate(text.trim_end_matches(' ').len());
+        Ok(text)
     }
 
     // Like read_double but returns None if first char is 'Z' (end-of-data).
@@ -446,7 +341,9 @@ fn read_por_header<R: Read>(stream: &mut PorStream<R>) -> Result<PorMetadata> {
     stream.set_char_table(&lookup);
 
     // 3. Verify "SPSSPORT" signature.
-    let sig_bytes = stream.read_chars(8)?;
+    let sig_bytes = (0..8)
+        .map(|_| stream.read_char())
+        .collect::<Result<Vec<u8>>>()?;
     if sig_bytes != b"SPSSPORT" {
         return Err(Error::ParseError(format!(
             "not a POR file: signature {:?}",
@@ -798,10 +695,9 @@ mod tests {
     /// files SPSS writes.
     fn stream(bytes: &[u8]) -> PorStream<&[u8]> {
         let mut table = [b'0'; 256];
-        for (byte, &ch) in table.iter_mut().zip(&POR_ASCII_LOOKUP) {
-            if ch != 0 {
-                *byte = ch;
-            }
+        for (byte, ch) in table[POR_CHARS_START..].iter_mut().zip(POR_CHARS.chars()) {
+            // Others than ASCII as in Latin-1, if they are in it.
+            *byte = u8::try_from(ch).unwrap_or(b'0');
         }
         let mut stream = PorStream::new(bytes);
         stream.set_char_table(&table);
@@ -833,12 +729,42 @@ mod tests {
     #[test]
     fn full_lines_are_joined() {
         let line = "x".repeat(80);
-        let mut stream = stream(line.as_bytes()).inner.chain(&b"\r\ny"[..]);
-        let mut stream = PorStream::new(&mut stream);
-        stream.byte2char[usize::from(b'x')] = b'x';
-        assert_eq!(
-            stream.read_chars(81).unwrap(),
-            format!("{line}y").as_bytes()
-        );
+        let file = format!("{line}\r\ny");
+        let text = stream(file.as_bytes()).read_text(81).unwrap();
+        assert_eq!(text, format!("{line}y"));
+    }
+
+    #[test]
+    fn the_character_table_has_every_position() {
+        // Positions as in PSPP's documentation of portable files.
+        let at = |i: usize| POR_CHARS.chars().nth(i - POR_CHARS_START).unwrap();
+        let expected = [
+            (64, '0'),
+            (74, 'A'),
+            (100, 'a'),
+            (126, ' '),
+            (155, '"'),
+            (156, '\u{2264}'),
+            (162, '~'),
+            (167, '\u{2070}'),
+            (176, '\u{2079}'),
+            (184, '{'),
+            (186, '\\'),
+            (187, '\u{A2}'),
+            (188, '\u{2022}'),
+        ];
+        for (i, ch) in expected {
+            assert_eq!(at(i), ch, "position {i}");
+        }
+        assert_eq!(POR_CHARS.chars().count(), 188 - 64 + 1);
+    }
+
+    #[test]
+    fn characters_other_than_ascii_are_read() {
+        // Unused positions of the table have '0' in it, which stays '0'. A
+        // byte that isn't in the table stands for no character.
+        let mut stream = stream(b"5/0\xB1\xA2\xB2\x01");
+        let text = stream.read_string_field().unwrap();
+        assert_eq!(text, "0\u{B1}\u{A2}\u{B2}\u{FFFD}");
     }
 }
