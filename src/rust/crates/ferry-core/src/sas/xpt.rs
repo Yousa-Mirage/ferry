@@ -500,16 +500,16 @@ pub(crate) fn batches(source: Arc<dyn ReadSource>, opts: &ScanOptions) -> ReadRe
 }
 
 /// How many rows the file has. If it doesn't record it, that depends on where
-/// the data ends: it's padded with spaces to whole records, so rows of spaces
-/// at the end are taken for padding, unless they are too long for that.
+/// the data ends. It's padded with spaces to a whole record, so with less than
+/// a record: rows of spaces that start there are taken for padding, and all
+/// rows before are data, of spaces or not.
 fn count_rows(source: &dyn ReadSource, meta: &XptMetadata) -> ReadResult<usize> {
-    const BLOCK_BYTES: usize = 64 << 10;
     let row_len = meta.row_length;
     let data_len = source
         .byte_len()
         .map_err(|e| ReadError::Message(format!("XPT stat: {e}")))?
-        .saturating_sub(meta.data_offset);
-    let Some(mut rows) = (data_len as usize).checked_div(row_len) else {
+        .saturating_sub(meta.data_offset) as usize;
+    let Some(rows) = data_len.checked_div(row_len) else {
         return Ok(0);
     };
     if let Some(recorded) = meta.row_count {
@@ -521,24 +521,18 @@ fn count_rows(source: &dyn ReadSource, meta: &XptMetadata) -> ReadResult<usize> 
         }
         return Ok(recorded);
     }
-    if row_len >= LINE_LEN {
-        return Ok(rows);
-    }
+    let certain = data_len
+        .saturating_sub(LINE_LEN - 1)
+        .div_ceil(row_len)
+        .min(rows);
+    let mut unsure = vec![0; (rows - certain) * row_len]; // less than a record
     let mut reader = source.open_reader()?;
-    let mut block = Vec::new();
-    while rows > 0 {
-        let start = rows - (BLOCK_BYTES / row_len).clamp(1, rows);
-        block.resize((rows - start) * row_len, 0);
-        reader.seek(SeekFrom::Start(
-            meta.data_offset + start as u64 * row_len as u64,
-        ))?;
-        reader.read_exact(&mut block)?;
-        if let Some(last) = block.iter().rposition(|&b| b != b' ') {
-            return Ok(start + last / row_len + 1);
-        }
-        rows = start;
-    }
-    Ok(0)
+    reader.seek(SeekFrom::Start(
+        meta.data_offset + (certain * row_len) as u64,
+    ))?;
+    reader.read_exact(&mut unsure)?;
+    let last = unsure.iter().rposition(|&b| b != b' ');
+    Ok(certain + last.map_or(0, |last| last / row_len + 1))
 }
 
 /// Column `i` of the file.
@@ -636,9 +630,16 @@ mod tests {
     #[test]
     fn rows_of_spaces_at_the_end_are_padding() {
         assert_eq!(count(b"abcd    efgh          "), 3);
-        assert_eq!(count(&[b"abcd", &[b' '; 200_000][..]].concat()), 1);
-        assert_eq!(count(&[b' '; 80]), 0);
+        assert_eq!(count(&[&b"abcd"[..], &[b' '; 76]].concat()), 1);
         assert_eq!(count(b""), 0);
+    }
+
+    #[test]
+    fn rows_of_spaces_before_the_last_record_are_data() {
+        // The padding is 79 bytes at most, so the row at byte 80 is data.
+        assert_eq!(count(&[&b"abcd"[..], &[b' '; 156]].concat()), 21);
+        // A record of padding alone would not have been written.
+        assert_eq!(count(&[b' '; 80]), 1);
     }
 
     #[test]

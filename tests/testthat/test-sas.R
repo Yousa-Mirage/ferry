@@ -95,6 +95,16 @@ test_that("short empty rows at the end of a SAS transport v5 file are taken for 
   expect_equal(read_ours(path), read_haven(path))
 })
 
+test_that("empty rows of a SAS transport v5 file that can't be padding are read (haven drops them)", {
+  path <- withr::local_tempfile(fileext = ".xpt")
+  # 4 rows of 50 bytes, padded with 40 bytes: too few for another row.
+  df <- data.frame(x = c(strrep("a", 50), "", "", ""))
+  haven::write_xpt(df, path, version = 5, name = "blank")
+
+  expect_equal(read_ours(path, empty_as_na = FALSE), df)
+  expect_equal(nrow(haven::read_xpt(path)), 1L)
+})
+
 test_that("a SAS file with no variables reads as an empty data frame (haven errors)", {
   path <- fixture("sas", "data_pandas", "zero_variables.sas7bdat")
 
