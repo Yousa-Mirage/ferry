@@ -180,10 +180,10 @@ test_that("SPSS dates and times are the ones haven's tests expect", {
 test_that("SPSS user-defined missing values are kept only when asked for", {
   path <- test_file("haven/spss/labelled-num-na.sav")
 
-  expect_equal(unname(read_ours(path)), unname(data.frame(c(1, NA))))
+  expect_equal(read_ours(path)[[1]], with_label(c(1, NA), "Only one value"))
   expect_equal(
-    unname(read_ours(path, user_na = TRUE)),
-    unname(data.frame(c(1, 9)))
+    read_ours(path, user_na = TRUE)[[1]],
+    with_label(c(1, 9), "Only one value")
   )
 })
 

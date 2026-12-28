@@ -122,6 +122,7 @@ fn columns(
     let mut columns = Vec::with_capacity(selected.len());
     for (&i, codes_name) in selected.iter().zip(codes) {
         let variable = &variables[i];
+        let label = metadata.table[i].label.as_deref();
         let labels = variable
             .value_label
             .as_deref()
@@ -130,11 +131,10 @@ fn columns(
             VarType::Numeric => {
                 let cell = NumberCell::new(variable, endian, opts.keep_user_missing);
                 let labels = labels.map(|set| Arc::new(number_labels(set)));
+                let values = number_column(variable, cell.clone(), labels.as_ref());
+                columns.push(values.with_label(label));
                 if let Some(codes_name) = codes_name {
-                    columns.push(number_column(variable, cell.clone(), labels.as_ref()));
                     columns.push(number_codes_column(codes_name, variable, cell, labels));
-                } else {
-                    columns.push(number_column(variable, cell, labels.as_ref()));
                 }
             }
             VarType::Str => {
@@ -147,13 +147,9 @@ fn columns(
                     move || TextTally::new(diagnostics.as_ref(), i, &name, encoding)
                 };
                 let null_if_empty = opts.missing_string_as_null;
-                columns.push(text_column(
-                    variable,
-                    cell.clone(),
-                    labels.clone(),
-                    null_if_empty,
-                    tally,
-                ));
+                let values =
+                    text_column(variable, cell.clone(), labels.clone(), null_if_empty, tally);
+                columns.push(values.with_label(label));
                 if let Some(codes_name) = codes_name {
                     columns.push(text_codes_column(codes_name, variable, cell, labels));
                 }

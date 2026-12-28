@@ -399,3 +399,50 @@ test_that("random data written by haven is read like haven", {
     }
   }
 })
+
+test_that("columns of every type have the labels haven wrote, like haven", {
+  df <- data.frame(
+    number = with_label(c(1.5, NA), "A number"),
+    text = with_label(c("a", "b"), "Une cha\u00eene"),
+    date = with_label(as.Date(c("2020-01-01", NA)), "A date"),
+    datetime = with_label(
+      as.POSIXct(c("2020-01-01 12:00:00", NA), tz = "UTC"),
+      "A datetime"
+    ),
+    unlabelled = c(1, 2)
+  )
+
+  for (ext in c("dta", "sas7bdat", "sav", "xpt")) {
+    path <- local_written(df, ext)
+
+    expect_equal(read_ours(path), df)
+    expect_equal(read_ours(path), read_haven(path))
+  }
+})
+
+test_that("a column of value labels keeps the variable's label", {
+  df <- data.frame(
+    x = haven::labelled(c(1, 2), c(yes = 1, no = 2), label = "An answer")
+  )
+
+  for (ext in c("dta", "sav")) {
+    path <- local_written(df, ext)
+
+    expect_equal(
+      read_ours(path, value_labels = TRUE),
+      data.frame(x = with_label(c("yes", "no"), "An answer"))
+    )
+  }
+})
+
+test_that("a column of missing codes has no label", {
+  df <- data.frame(
+    x = haven::labelled_spss(c(1, 9), na_values = 9, label = "An answer")
+  )
+  path <- local_written(df, "sav")
+
+  expect_equal(
+    read_ours(path, missing_codes = TRUE),
+    data.frame(x = with_label(c(1, NA), "An answer"), x_missing = c(NA, "9"))
+  )
+})

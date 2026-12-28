@@ -81,7 +81,7 @@ pub(crate) fn columns(
     for (&i, codes_name) in selected.iter().zip(codes) {
         let column = &metadata.columns[i];
         let labels = catalog.and_then(|catalog| catalog_format(catalog, &column.format));
-        columns.push(match column.col_type {
+        let values = match column.col_type {
             ColumnType::Numeric => number_column(column, endian, labels),
             ColumnType::Character => {
                 let tally = {
@@ -98,7 +98,8 @@ pub(crate) fn columns(
                     tally,
                 )
             }
-        });
+        };
+        columns.push(values.with_label(metadata.table[i].label.as_deref()));
         if let Some(codes_name) = codes_name {
             columns.push(OutputColumn::text(codes_name, field(column), move || {
                 move |cell, out| match decode_missing_tag(endian, cell) {

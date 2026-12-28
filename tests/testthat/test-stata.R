@@ -230,7 +230,10 @@ test_that("encoding reads Stata 13 text in another code page, like haven", {
 
   expect_equal(
     read_ours(path, value_labels = TRUE, encoding = "GBK"),
-    data.frame(city = "\u5317\u4eac", num = c("\u5317\u4eac", "2"))
+    data.frame(
+      city = with_label(rep("\u5317\u4eac", 2), "\u5317\u4eac"),
+      num = c("\u5317\u4eac", "2")
+    )
   )
   expect_equal(
     read_ours(path, value_labels = TRUE, encoding = "GBK"),

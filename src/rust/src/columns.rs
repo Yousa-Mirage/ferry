@@ -16,7 +16,7 @@ use arrow_array::types::{
 };
 use arrow_array::{Array, ArrayRef, RecordBatch, StringViewArray};
 use arrow_schema::{DataType, Field};
-use ferry_core::{Batches, ReadError, TimeKind};
+use ferry_core::{Batches, ReadError, TimeKind, label_of_field};
 use hashbrown::HashTable;
 use hashbrown::hash_table::Entry;
 use savvy::{
@@ -90,38 +90,50 @@ impl Vector {
         })
     }
 
-    /// The vector with the class of what `field` holds.
+    fn inner(&self) -> SEXP {
+        match self {
+            Self::Integer(x) => x.inner(),
+            Self::Real(x) => x.inner(),
+            Self::Text(x) => x.inner(),
+        }
+    }
+
+    /// The vector with the class of what `field` holds, and the label of its
+    /// variable.
     fn finish(self, field: &Field) -> savvy::Result<Sexp> {
-        let mut x = match self {
-            Self::Integer(x) => return x.into(),
-            Self::Text(x) => return x.into(),
-            Self::Real(x) => x,
-        };
-        let class: &[&str] = match TimeKind::of_field(field) {
-            Some(TimeKind::Date) => &["Date"],
+        // `self` protects it from the garbage collector.
+        let mut x = Sexp(self.inner());
+        if let Some(label) = label_of_field(field) {
+            set_text(&mut x, "label", label)?;
+        }
+        match TimeKind::of_field(field) {
+            Some(TimeKind::Date) => x.set_class(["Date"])?,
             // In UTC, like haven's, R shows the clock time that is stored
             // whatever its own time zone is.
             Some(TimeKind::DateTime) => {
                 set_text(&mut x, "tzone", "UTC")?;
-                &["POSIXct", "POSIXt"]
+                x.set_class(["POSIXct", "POSIXt"])?;
             }
             Some(TimeKind::Time) => {
                 set_text(&mut x, "units", "secs")?;
-                &["hms", "difftime"]
+                x.set_class(["hms", "difftime"])?;
             }
             Some(TimeKind::Duration) => {
                 set_text(&mut x, "units", "secs")?;
-                &["difftime"]
+                x.set_class(["difftime"])?;
             }
-            None => return x.into(),
-        };
-        x.set_class(class)?;
-        x.into()
+            None => {}
+        }
+        match self {
+            Self::Integer(x) => x.into(),
+            Self::Real(x) => x.into(),
+            Self::Text(x) => x.into(),
+        }
     }
 }
 
 /// Give `x` the attribute `name` of the text `value`.
-fn set_text(x: &mut OwnedRealSexp, name: &str, value: &str) -> savvy::Result<()> {
+fn set_text(x: &mut Sexp, name: &str, value: &str) -> savvy::Result<()> {
     let value = OwnedStringSexp::try_from_scalar(value)?;
     // Not `value.into()`, which would no longer protect it from the garbage
     // collector, as setting an attribute can run it.

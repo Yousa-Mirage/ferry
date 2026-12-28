@@ -126,6 +126,14 @@ not a missing one. R uses that number for \code{NA_integer_}, so these columns
 are doubles.
 }
 
+\subsection{Variable labels}{
+
+The label of a variable is the \code{"label"} attribute of its column, as in
+\pkg{haven}. RStudio's data viewer shows it under the column's name.
+\code{\link[=read_readstat_metadata]{read_readstat_metadata()}} returns the labels, display formats and other
+metadata of all variables without reading the data.
+}
+
 \subsection{Missing values}{
 
 Numeric missing values become \code{NA}: system missing values, and the

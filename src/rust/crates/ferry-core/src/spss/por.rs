@@ -5,7 +5,7 @@ use crate::spss::error::{Error, Result};
 use crate::spss::spss_time;
 use crate::text_utils::up_to_nul;
 use crate::times::TimeKind;
-use crate::variables::VariableMetadata;
+use crate::variables::{label_field, VariableMetadata};
 use crate::ScanOptions;
 use arrow_array::builder::{Float64Builder, StringViewBuilder};
 use arrow_array::{ArrayRef, RecordBatch};
@@ -52,6 +52,11 @@ pub struct PorVariable {
 impl PorVariable {
     fn is_string(&self) -> bool {
         self.width > 0
+    }
+
+    /// Its label, if it has one.
+    fn label(&self) -> Option<&str> {
+        self.label.as_deref().filter(|label| !label.is_empty())
     }
 }
 
@@ -293,8 +298,8 @@ pub(crate) fn batches(source: &dyn ReadSource, opts: &ScanOptions) -> ReadResult
 
     let columns: Vec<Option<(Field, ArrayRef)>> = columns
         .into_iter()
-        .zip(&names)
-        .map(|(column, name)| column.map(|column| column.finish(name)))
+        .zip(&variables)
+        .map(|(column, variable)| column.map(|column| column.finish(variable)))
         .collect();
     let (fields, arrays): (Vec<Field>, Vec<ArrayRef>) =
         selected.iter().filter_map(|&i| columns[i].clone()).unzip();
@@ -581,8 +586,8 @@ impl<'a> ColumnReader<'a> {
         }
     }
 
-    /// The column, named `name`.
-    fn finish(self, name: &str) -> (Field, ArrayRef) {
+    /// The column of `variable`.
+    fn finish(self, variable: &PorVariable) -> (Field, ArrayRef) {
         let kind = match &self.values {
             Values::Time(kind, _) => Some(*kind),
             _ => None,
@@ -592,7 +597,8 @@ impl<'a> ColumnReader<'a> {
             Values::Time(_, mut out) => Arc::new(out.finish()),
             Values::Text(mut out) => Arc::new(out.finish()),
         };
-        let field = Field::new(name, array.data_type().clone(), true);
+        let field = Field::new(&variable.name, array.data_type().clone(), true);
+        let field = label_field(field, variable.label());
         let field = match kind {
             Some(kind) => kind.mark(field),
             None => field,
@@ -657,7 +663,7 @@ fn describe(var: &PorVariable) -> VariableMetadata {
     });
     VariableMetadata {
         name: var.name.clone(),
-        label: var.label.clone().filter(|label| !label.is_empty()),
+        label: var.label().map(str::to_string),
         format: super::format_string(
             por_format_code(var.print_format_type),
             var.print_format_width,

@@ -38,6 +38,13 @@ pub struct XptColumn {
     pub row_offset: usize,
 }
 
+impl XptColumn {
+    /// Its label, if it has one.
+    fn label(&self) -> Option<&str> {
+        Some(self.label.as_str()).filter(|label| !label.is_empty())
+    }
+}
+
 #[derive(Debug)]
 pub struct XptMetadata {
     pub version: u8,
@@ -358,7 +365,7 @@ pub fn read_xpt_metadata(source: &dyn ReadSource) -> ReadResult<XptMetadata> {
         .iter()
         .map(|column| VariableMetadata {
             name: column.name.clone(),
-            label: Some(column.label.clone()).filter(|label| !label.is_empty()),
+            label: column.label().map(str::to_string),
             format: Some(column.format.clone()).filter(|format| !format.is_empty()),
             is_string: column.col_type == XptColumnType::Character,
             ..VariableMetadata::default()
@@ -481,7 +488,7 @@ pub(crate) fn batches(source: Arc<dyn ReadSource>, opts: &ScanOptions) -> ReadRe
     let names: Vec<&str> = meta.columns.iter().map(|c| c.name.as_str()).collect();
     let columns = select_columns(&names, opts)?
         .into_iter()
-        .map(|i| output_column(i, &meta.columns[i], opts))
+        .map(|i| output_column(i, &meta.columns[i], opts).with_label(meta.columns[i].label()))
         .collect();
     let rows = opts.row_range(count_rows(source.as_ref(), &meta)?);
     let fixed = FixedRows {

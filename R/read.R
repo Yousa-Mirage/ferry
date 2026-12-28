@@ -36,6 +36,13 @@
 #' not a missing one. R uses that number for `NA_integer_`, so these columns
 #' are doubles.
 #'
+#' ## Variable labels
+#'
+#' The label of a variable is the `"label"` attribute of its column, as in
+#' \pkg{haven}. RStudio's data viewer shows it under the column's name.
+#' [read_readstat_metadata()] returns the labels, display formats and other
+#' metadata of all variables without reading the data.
+#'
 #' ## Missing values
 #'
 #' Numeric missing values become `NA`: system missing values, and the

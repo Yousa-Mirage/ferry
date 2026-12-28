@@ -103,11 +103,12 @@ haven_reader <- function(path) {
   )
 }
 
-# Read `path` with haven and strip what ferry doesn't return:
-# variable labels, formats and widths. Labelled values become their codes, or
-# with `value_labels = TRUE` their labels as by haven::as_factor(). With
-# `user_na = TRUE`, SPSS user-defined missing values are kept; `catalog_file`
-# gives a SAS file's value labels and `encoding` a Stata file's encoding.
+# Read `path` with haven and strip what ferry doesn't return: the dataset's
+# label and notes, and the display formats and widths. Labelled values become
+# their codes, or with `value_labels = TRUE` their labels as by
+# haven::as_factor(). With `user_na = TRUE`, SPSS user-defined missing values
+# are kept; `catalog_file` gives a SAS file's value labels and `encoding` a
+# Stata file's encoding.
 read_haven <- function(
   path,
   value_labels = FALSE,
@@ -130,13 +131,15 @@ read_haven <- function(
       if (is.null(attr(col, "labels", exact = TRUE))) {
         col
       } else {
-        as.character(haven::as_factor(col))
+        structure(
+          as.character(haven::as_factor(col)),
+          label = attr(col, "label", exact = TRUE)
+        )
       }
     })
   }
   df <- df |>
     haven::zap_labels(user_na = user_na) |>
-    haven::zap_label() |>
     haven::zap_meta()
 
   if (empty_as_na) {
@@ -158,11 +161,22 @@ haven_format <- function(col) {
   haven::meta(col)@format %||% NA_character_
 }
 
-# Rows `i` of `df`, renumbered from 1 like a freshly read data.frame.
+# The vector `x`, as the column of a variable with this `label`.
+with_label <- function(x, label) {
+  attr(x, "label") <- label
+  x
+}
+
+# Rows `i` of `df`, with its variable labels, renumbered from 1 like a freshly
+# read data.frame.
 slice_rows <- function(df, i) {
-  df <- df[i, , drop = FALSE]
-  rownames(df) <- NULL
-  df
+  out <- df[i, , drop = FALSE]
+  for (name in names(df)) {
+    label <- attr(df[[name]], "label", exact = TRUE)
+    out[[name]] <- with_label(out[[name]], label)
+  }
+  rownames(out) <- NULL
+  out
 }
 
 # Fixture files (paths relative to the fixtures directory) with an extension

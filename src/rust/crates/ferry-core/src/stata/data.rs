@@ -155,6 +155,7 @@ fn columns(reader: &StataReader, opts: &ScanOptions) -> ReadResult<Vec<OutputCol
     for (&i, codes_name) in selected.iter().zip(codes) {
         let variable = &variables[i];
         let name = variable.name.as_str();
+        let label = metadata.table[i].label.as_deref();
         let field = fields[i].clone();
         let null_if_empty = opts.missing_string_as_null;
         let tally = {
@@ -166,17 +167,18 @@ fn columns(reader: &StataReader, opts: &ScanOptions) -> ReadResult<Vec<OutputCol
         match variable.var_type {
             VarType::Str(_) => {
                 let encoding = metadata.encoding;
-                columns.push(OutputColumn::text(name, field, move || {
+                let values = OutputColumn::text(name, field, move || {
                     let mut text = TextDecoder::new(encoding, tally());
                     move |cell, out| match text.decode(str_bytes(cell)) {
                         "" if null_if_empty => out.append_null(),
                         value => out.append_value(value),
                     }
-                }));
+                });
+                columns.push(values.with_label(label));
             }
             VarType::StrL => {
                 let strls = Arc::clone(&strls);
-                columns.push(OutputColumn::text(name, field, move || {
+                let values = OutputColumn::text(name, field, move || {
                     let strls = Arc::clone(&strls);
                     let mut invalid = tally();
                     move |cell, out| {
@@ -193,7 +195,8 @@ fn columns(reader: &StataReader, opts: &ScanOptions) -> ReadResult<Vec<OutputCol
                             out.append_value(value);
                         }
                     }
-                }));
+                });
+                columns.push(values.with_label(label));
             }
             VarType::Numeric(stored) => {
                 let cell = NumberCell {
@@ -206,11 +209,12 @@ fn columns(reader: &StataReader, opts: &ScanOptions) -> ReadResult<Vec<OutputCol
                     .as_ref()
                     .and_then(|name| labels.get(name));
                 let time = stata_time_format_kind(variable.format.as_deref(), &variable.var_type);
-                columns.push(match (labels, time) {
+                let values = match (labels, time) {
                     (Some(labels), _) => labelled_column(name, field.clone(), cell, labels),
                     (None, Some(time)) => time_column(name, field.clone(), cell, time),
                     (None, None) => number_column(name, field.clone(), cell, version),
-                });
+                };
+                columns.push(values.with_label(label));
                 if let Some(codes_name) = codes_name {
                     columns.push(OutputColumn::text(codes_name, field, move || {
                         move |bytes, out| match cell.missing_code(bytes) {

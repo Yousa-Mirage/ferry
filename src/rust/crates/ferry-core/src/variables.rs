@@ -1,5 +1,7 @@
 //! The variables of a file, as its metadata describes them.
 
+use arrow_schema::Field;
+
 /// What a file records about one of its variables.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct VariableMetadata {
@@ -19,4 +21,21 @@ pub struct VariableMetadata {
     pub missing_values: Vec<String>,
     /// SPSS's user-defined range of missing values; its open ends are infinite.
     pub missing_range: Option<(f64, f64)>,
+}
+
+/// The key of a variable's label in the metadata of its column's [`Field`].
+const LABEL_KEY: &str = "ferry.label";
+
+/// The label of the variable that `field` is the column of, if it has one.
+pub fn label_of_field(field: &Field) -> Option<&str> {
+    field.metadata().get(LABEL_KEY).map(String::as_str)
+}
+
+/// `field`, as that of the column of a variable with this `label`.
+pub(crate) fn label_field(mut field: Field, label: Option<&str>) -> Field {
+    if let Some(label) = label {
+        let metadata = field.metadata_mut();
+        metadata.insert(LABEL_KEY.to_string(), label.to_string());
+    }
+    field
 }

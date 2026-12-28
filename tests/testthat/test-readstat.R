@@ -29,6 +29,22 @@ test_that("the data of ReadStat's test files is what its tests expect", {
   expect_equal(by_file(files, read), by_file(files, expected))
 })
 
+test_that("columns of ReadStat's test files have their variables' labels", {
+  files <- readstat_files()
+
+  expect_equal(
+    by_file(files, function(file) {
+      label <- \(x) attr(x, "label", exact = TRUE) %||% NA_character_
+      vapply(read_ours(file$path), label, character(1))
+    }),
+    by_file(files, function(file) {
+      labels <- column_field(file$case, "label")
+      names(labels) <- column_field(file$case, "name")
+      labels
+    })
+  )
+})
+
 test_that("ReadStat's test files are read like haven", {
   # haven reads durations (DTIME) as hms, which is for times of day.
   as_haven <- function(df) {

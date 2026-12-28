@@ -113,8 +113,8 @@ readstat_missing_values <- function(case, ranges = FALSE) {
   Filter(length, values)
 }
 
-# The numbers a file holds for column `x` of a data frame ferry read from it:
-# the opposite of what a reader does to dates and times.
+# The numbers (or text) a file holds for column `x` of a data frame ferry read
+# from it: the opposite of what a reader does to dates and times.
 stored_numbers <- function(x, ext) {
   spss <- ext %in% c("sav", "zsav", "por")
   epoch <- as.numeric(as.Date(if (spss) "1582-10-14" else "1960-01-01"))
@@ -127,6 +127,6 @@ stored_numbers <- function(x, ext) {
   } else if (is.numeric(x)) {
     as.numeric(x)
   } else {
-    x
+    as.vector(x)
   }
 }

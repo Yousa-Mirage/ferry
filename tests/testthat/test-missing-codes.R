@@ -75,9 +75,12 @@ test_that("SPSS codes are the user-defined missing values as text", {
   expect_equal(
     read_ours(path, col_select = c("mynum", "myord"), missing_codes = TRUE),
     data.frame(
-      mynum = c(1.1, 1.2, -1000.3, -1.4, 1000.3, NA, NA),
+      mynum = with_label(
+        c(1.1, 1.2, -1000.3, -1.4, 1000.3, NA, NA),
+        "numeric"
+      ),
       mynum_missing = c(rep(NA, 5), "-1", "2500"),
-      myord = c(1, 2, 3, 1, 1, NA, NA),
+      myord = with_label(c(1, 2, 3, 1, 1, NA, NA), "ordinal"),
       myord_missing = c(rep(NA, 5), "-1", "-3")
     )
   )

@@ -5,7 +5,6 @@
 //! doubles hold whatever a file does, which integers of a fixed unit don't.
 
 use arrow_schema::Field;
-use std::collections::HashMap;
 
 /// What the numbers of a `Float64` column stand for, other than numbers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -43,9 +42,10 @@ impl TimeKind {
     }
 
     /// `field`, as that of a column of this kind.
-    pub(crate) fn mark(self, field: Field) -> Field {
-        let metadata = HashMap::from([(Self::KEY.to_string(), self.name().to_string())]);
-        field.with_metadata(metadata)
+    pub(crate) fn mark(self, mut field: Field) -> Field {
+        let metadata = field.metadata_mut();
+        metadata.insert(Self::KEY.to_string(), self.name().to_string());
+        field
     }
 }
 

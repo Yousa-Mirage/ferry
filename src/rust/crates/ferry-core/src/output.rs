@@ -8,6 +8,7 @@
 use crate::diagnostics::TextTally;
 use crate::text_utils::{decode_field_into, up_to_nul};
 use crate::times::TimeKind;
+use crate::variables::label_field;
 use crate::ScanOptions;
 use arrow_array::builder::{PrimitiveBuilder, StringViewBuilder};
 use arrow_array::types::{ArrowPrimitiveType, Float64Type};
@@ -138,6 +139,14 @@ impl OutputColumn {
         let mut column = Self::values::<Float64Type>(name, field, read);
         column.field = kind.mark(column.field);
         column
+    }
+
+    /// The column, of a variable with this `label`.
+    pub(crate) fn with_label(self, label: Option<&str>) -> Self {
+        Self {
+            field: label_field(self.field, label),
+            ..self
+        }
     }
 
     /// A text column: `new_writer` makes the closure that appends each cell of
