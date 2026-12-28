@@ -149,8 +149,10 @@
 #'   file, as a label such as `"latin1"`, `"GBK"` or `"UTF-8"`, or `NULL`
 #'   (default) to use the format's: UTF-8 from Stata 14 on, Windows-1252
 #'   before. See Details.
-#' @param threads Number of decoding threads. `NULL` (default) picks one per
-#'   physical core.
+#' @param threads How many batches of rows to decode in parallel: at most one
+#'   per CPU core. `NULL` (default) is one per physical core. As others are made
+#'   into R vectors meanwhile, more than `threads` cores can be busy. With
+#'   `threads = 1`, only R's own thread works.
 #' @param format One of `"sas"`, `"xpt"`, `"stata"`, `"spss"` (`.sav`, `.zsav`)
 #'   or `"por"` (SPSS portable). `NULL` (default) detects it from the
 #'   extension.

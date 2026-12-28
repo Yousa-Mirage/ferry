@@ -85,3 +85,12 @@ test_that("threads = 1 reads like the default", {
     read_ours(path)
   )
 })
+
+test_that("more threads than the computer has are no problem", {
+  df <- data.frame(x = seq_len(5000) + 0, y = rep(c("a", "b"), 2500))
+  # Compressed, as haven writes by default, so that its rows are uncompressed
+  # in groups of a batch per thread.
+  path <- local_written(df, "sav")
+
+  expect_equal(read_ours(path, threads = 1e15), df)
+})

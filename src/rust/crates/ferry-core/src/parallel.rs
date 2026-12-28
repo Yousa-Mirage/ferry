@@ -206,8 +206,8 @@ pub(crate) const MIN_PARALLEL_ROWS: usize = 1000;
 /// most rayon's.
 pub(crate) fn thread_count(threads: Option<usize>) -> usize {
     threads
-        .unwrap_or_else(|| rayon::current_num_threads().min(num_cpus::get_physical()))
-        .max(1)
+        .unwrap_or_else(num_cpus::get_physical)
+        .clamp(1, rayon::current_num_threads())
 }
 
 /// The batches of `n_jobs` jobs, run by `threads` threads: with one, each job
@@ -304,6 +304,14 @@ mod tests {
                 .value(0)
         })
         .collect()
+    }
+
+    #[test]
+    fn no_more_threads_than_the_pool_has() {
+        let pool = rayon::current_num_threads();
+        assert_eq!(thread_count(Some(1)), 1);
+        assert_eq!(thread_count(Some(usize::MAX)), pool);
+        assert!((1..=pool).contains(&thread_count(None)));
     }
 
     #[test]

@@ -77,8 +77,10 @@ file, as a label such as \code{"latin1"}, \code{"GBK"} or \code{"UTF-8"}, or \co
 (default) to use the format's: UTF-8 from Stata 14 on, Windows-1252
 before. See Details.}
 
-\item{threads}{Number of decoding threads. \code{NULL} (default) picks one per
-physical core.}
+\item{threads}{How many batches of rows to decode in parallel: at most one
+per CPU core. \code{NULL} (default) is one per physical core. As others are made
+into R vectors meanwhile, more than \code{threads} cores can be busy. With
+\code{threads = 1}, only R's own thread works.}
 
 \item{format}{One of \code{"sas"}, \code{"xpt"}, \code{"stata"}, \code{"spss"} (\code{.sav}, \code{.zsav})
 or \code{"por"} (SPSS portable). \code{NULL} (default) detects it from the
