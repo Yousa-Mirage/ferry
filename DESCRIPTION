@@ -12,9 +12,9 @@ Authors@R:
              comment = "Author of the 'polars-readstat-rs' Rust crate, which the parsers are derived from"))
 Description: Reads 'SAS' ('.sas7bdat', '.xpt'), 'Stata' ('.dta') and 'SPSS'
     ('.sav', '.zsav', '.por') files into tibbles using a multi-threaded parser
-    written in Rust. Reads only the columns and rows asked for, applies value
-    labels, tells special and user-defined missing values apart, and reads the
-    metadata of a file without its data.
+    written in Rust. Can read some of the columns or a range of rows, applies
+    value labels, tells special and user-defined missing values apart, and
+    reads the metadata of a file without its data.
 License: MIT + file LICENSE
 URL: https://github.com/Yousa-Mirage/ferry
 BugReports: https://github.com/Yousa-Mirage/ferry/issues

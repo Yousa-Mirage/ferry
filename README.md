@@ -51,7 +51,7 @@ read_readstat(path)
 - **Formats**: SAS (`.sas7bdat`, transport `.xpt` v5/v8), Stata (`.dta`
   formats 102 to 119) and SPSS (`.sav`, compressed `.zsav`, portable
   `.por`).
-- **Reading only what you need**: a subset of columns (`col_select`) or
+- **Reading part of a file**: a subset of columns (`col_select`) or
   a range of rows (`skip`, `n_max`).
 - **Proper types**: dates, datetimes and times become `Date`, `POSIXct`
   (UTC) and `hms`, including Stata’s weekly to yearly periods, and SPSS
