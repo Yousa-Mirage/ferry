@@ -143,7 +143,6 @@ pub fn read_metadata<R: Read + Seek>(reader: &mut R, header: &Header) -> Result<
     let data_offset: Option<u64>;
     let mut value_labels_out: Vec<ValueLabel> = Vec::new();
 
-    let mut last_var_index: Option<usize> = None;
     let mut label_set_index = 0usize;
     // Very-long-string continuation records (found via subtype 14). Older writers gave
     // these names that can collide with real short names, so name lookups must skip them.
@@ -156,19 +155,20 @@ pub fn read_metadata<R: Read + Seek>(reader: &mut R, header: &Header) -> Result<
 
     loop {
         let rec_type = read_u32(reader, header.endian)?;
+        if rec_type != REC_TYPE_VARIABLE {
+            add_missing_continuations(variables.last_mut(), &mut current_offset);
+        }
         match rec_type {
             REC_TYPE_VARIABLE => {
                 if let Some(plan) = read_variable_record(
                     reader,
                     header,
                     encoding,
-                    last_var_index,
                     &mut variables,
                     &mut table,
                     &mut current_offset,
                 )? {
                     offset_to_idx.insert(plan.offset, variables.len());
-                    last_var_index = Some(variables.len());
                     variables.push(plan);
                 }
             }
@@ -336,13 +336,26 @@ fn coalesce_very_long_strings(
     Ok(())
 }
 
+/// Counts the segments of `last`, the last variable read, that have no
+/// continuation record. Some writers, like IBM SPSS Modeler, leave out these
+/// records of strings longer than 8 bytes, but not the segments in the data.
+fn add_missing_continuations(last: Option<&mut ColumnPlan>, current_offset: &mut usize) {
+    if let Some(variable) = last {
+        // Only strings have a length.
+        let segments = variable.string_len.div_ceil(8);
+        if variable.width == 1 && segments > 1 {
+            variable.width = segments;
+            *current_offset += segments - 1;
+        }
+    }
+}
+
 /// Reads a variable, adding what the file says about it to `table`. `None` if
 /// the record is a string continuation.
 fn read_variable_record<R: Read + Seek>(
     reader: &mut R,
     header: &Header,
     encoding: &'static encoding_rs::Encoding,
-    last_var_index: Option<usize>,
     variables: &mut [ColumnPlan],
     table: &mut Vec<VariableMetadata>,
     current_offset: &mut usize,
@@ -357,13 +370,23 @@ fn read_variable_record<R: Read + Seek>(
     let name = decode_string(&buf[20..28], header.endian, encoding);
 
     if typ < 0 {
-        let idx = last_var_index.ok_or_else(|| {
-            Error::ParseError("string continuation without base variable".to_string())
-        })?;
-        variables[idx].width += 1;
+        let variable = variables
+            .last_mut()
+            .filter(|v| v.var_type == VarType::Str)
+            .ok_or_else(|| {
+                Error::ParseError("string continuation without base variable".to_string())
+            })?;
+        variable.width += 1;
         *current_offset += 1;
+        // Some files repeat the string's label or missing values here.
+        if has_label != 0 {
+            let len = read_u32(reader, header.endian)? as usize;
+            drain(reader, len.div_ceil(4) * 4)?;
+        }
+        drain(reader, n_missing.unsigned_abs() as usize * 8)?;
         return Ok(None);
     }
+    add_missing_continuations(variables.last_mut(), current_offset);
 
     let var_type = if typ == 0 {
         VarType::Numeric
@@ -1029,11 +1052,10 @@ mod open_end_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::Cursor;
 
-    /// The missing values read from a record 7/22 of variable `V`, whose
-    /// data after its name and their number is `values`.
-    fn long_string_missing_values(n: u8, values: &[&[u8]]) -> Vec<String> {
-        let header = Header {
+    fn header() -> Header {
+        Header {
             version: 2,
             endian: Endian::Little,
             compression: 0,
@@ -1041,27 +1063,73 @@ mod tests {
             row_count: 0,
             bias: 100.0,
             file_label: Vec::new(),
-        };
-        let mut buf = vec![0u8; 28];
-        buf[0] = 12;
-        buf[20..].copy_from_slice(b"V       ");
-        let mut table = Vec::new();
-        let mut variables = Vec::new();
-        let plan = read_variable_record(
-            &mut std::io::Cursor::new(buf),
-            &header,
-            encoding_rs::UTF_8,
-            None,
-            &mut variables,
-            &mut table,
-            &mut 0,
-        );
-        variables.push(plan.unwrap().unwrap());
+        }
+    }
 
+    /// A variable record of type `typ`, without its label and missing values.
+    fn record(typ: i32, has_label: i32, n_missing: i32, name: &[u8; 8]) -> Vec<u8> {
+        let fields = [typ, has_label, n_missing, 0, 0];
+        let mut record = fields.map(i32::to_le_bytes).concat();
+        record.extend_from_slice(name);
+        record
+    }
+
+    /// The variables of a file whose variable records are `records`.
+    fn read_variables(records: &[Vec<u8>]) -> (Vec<ColumnPlan>, Vec<VariableMetadata>) {
+        let mut reader = Cursor::new(records.concat());
+        let mut variables = Vec::new();
+        let mut table = Vec::new();
+        let mut offset = 0;
+        for _ in records {
+            let plan = read_variable_record(
+                &mut reader,
+                &header(),
+                encoding_rs::UTF_8,
+                &mut variables,
+                &mut table,
+                &mut offset,
+            );
+            variables.extend(plan.unwrap());
+        }
+        assert_eq!(reader.position(), reader.get_ref().len() as u64);
+        (variables, table)
+    }
+
+    fn offsets(variables: &[ColumnPlan]) -> Vec<(usize, usize)> {
+        variables.iter().map(|v| (v.offset, v.width)).collect()
+    }
+
+    #[test]
+    fn strings_without_continuation_records_take_their_segments() {
+        let (variables, _) = read_variables(&[
+            record(20, 0, 0, b"TEXT    "),
+            record(0, 0, 0, b"NUMBER  "),
+            record(8, 0, 0, b"SHORT   "),
+            record(0, 0, 0, b"LAST    "),
+        ]);
+        assert_eq!(offsets(&variables), [(0, 3), (3, 1), (4, 1), (5, 1)]);
+    }
+
+    #[test]
+    fn continuation_records_can_have_labels_and_missing_values() {
+        let label = [&5u32.to_le_bytes()[..], b"label\0\0\0"].concat();
+        let continuation = record(-1, 1, 1, b"        ");
+        let (variables, _) = read_variables(&[
+            record(12, 0, 0, b"TEXT    "),
+            [&continuation[..], &label, &[0; 8]].concat(),
+            record(0, 0, 0, b"NUMBER  "),
+        ]);
+        assert_eq!(offsets(&variables), [(0, 2), (2, 1)]);
+    }
+
+    /// The missing values read from a record 7/22 of variable `V`, whose
+    /// data after its name and their number is `values`.
+    fn long_string_missing_values(n: u8, values: &[&[u8]]) -> Vec<String> {
+        let (mut variables, mut table) = read_variables(&[record(12, 0, 0, b"V       ")]);
         let data = [b"\x01\0\0\0V", &[n][..], &values.concat()].concat();
         parse_long_string_missing_values(
             &data,
-            &header,
+            &header(),
             encoding_rs::UTF_8,
             &mut variables,
             &mut table,
