@@ -1,9 +1,16 @@
 # The files the tests read (the fixtures are in helper-fixtures.R, those of
 # ReadStat's tests in helper-readstat.R), and writing files with haven.
 
+# The fixture `...`. Without it, the calling test is skipped, or fails where
+# all of them have to be there (see helper-fixtures.R).
 fixture <- function(...) {
   path <- file.path(fixtures_dir(), ...)
-  skip_if_not(file.exists(path), "fixtures not available")
+  if (!file.exists(path)) {
+    if (fixtures_required()) {
+      stop("There is no fixture '", path, "'.", call. = FALSE)
+    }
+    skip("fixtures not available")
+  }
   path
 }
 

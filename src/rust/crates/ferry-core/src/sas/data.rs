@@ -821,6 +821,7 @@ pub(crate) fn mix_page_data_start(
 
 #[cfg(test)]
 mod corrupt_length_tests {
+    use crate::fixtures::fixture;
     use crate::output::test_utils;
     use crate::sas::batches::batches;
     use crate::sas::reader::Sas7bdatReader;
@@ -944,16 +945,12 @@ mod corrupt_length_tests {
         Ok(rows)
     }
 
-    /// The compressed fixtures, one per compression: the R package's (gitignored), as
-    /// upstream's test data is not vendored. None when they haven't been downloaded.
+    /// The compressed fixtures, one per compression.
     fn compressed_fixtures() -> Option<Vec<(PathBuf, Compression)>> {
-        let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../../../tests/testthat/fixtures/sas/data_pandas");
-        let files = vec![
-            (dir.join("test2.sas7bdat"), Compression::Rle),
-            (dir.join("test3.sas7bdat"), Compression::Rdc),
-        ];
-        files.iter().all(|(path, _)| path.exists()).then_some(files)
+        Some(vec![
+            (fixture("sas/data_pandas/test2.sas7bdat")?, Compression::Rle),
+            (fixture("sas/data_pandas/test3.sas7bdat")?, Compression::Rdc),
+        ])
     }
 
     /// The file's bytes, a reader of them, and its compressed-row pointers.

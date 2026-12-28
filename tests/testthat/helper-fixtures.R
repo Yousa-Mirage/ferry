@@ -6,11 +6,20 @@
 fixtures_repo <- "jrothbaum/polars_readstat"
 fixtures_commit <- "31edb47cc43ee85dff10dc991ac93c958a4b5560"
 
+# How many files there are at that commit.
+fixtures_count <- c(sas = 457L, spss = 19L, stata = 116L)
+
 # Where the fixtures are: `FERRY_FIXTURES` if set (e.g. a cache shared
 # across checkouts), else `tests/testthat/fixtures`.
 fixtures_dir <- function() {
   dir <- Sys.getenv("FERRY_FIXTURES")
   if (nzchar(dir)) dir else testthat::test_path("fixtures")
+}
+
+# Whether tests fail without the fixtures they need instead of being skipped,
+# as on CI, where nobody would notice that they are.
+fixtures_required <- function() {
+  identical(tolower(Sys.getenv("FERRY_REQUIRE_FIXTURES")), "true")
 }
 
 # Download the fixtures into `dest` (`dest/sas`, `dest/spss`, `dest/stata`,

@@ -71,6 +71,8 @@ jobs:
           echo "Downloaded $(find tests/testthat/fixtures -type f | wc -l) fixture files"
 
       - name: Unit tests
+        env:
+          FERRY_REQUIRE_FIXTURES: true
         run: cargo test --manifest-path src/rust/Cargo.toml --workspace
 
   minimum-rust:

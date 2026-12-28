@@ -568,18 +568,15 @@ fn output_column(i: usize, column: &XptColumn, opts: &ScanOptions) -> OutputColu
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::fixtures::fixture;
     use crate::output::test_utils;
     use crate::source::{InMemorySource, LocalFileSource};
-    use std::path::Path;
 
     #[test]
     fn projected_columns_match_full_read() {
-        // Upstream's test data is not vendored; use the R package's fixture (gitignored).
-        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../../../tests/testthat/fixtures/sas/xpt/sample.xpt");
-        if !path.exists() {
+        let Some(path) = fixture("sas/xpt/sample.xpt") else {
             return;
-        }
+        };
         let read = |columns: Option<Vec<String>>| {
             let opts = ScanOptions {
                 columns,

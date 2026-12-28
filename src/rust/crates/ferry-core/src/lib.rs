@@ -6,6 +6,8 @@
 //! [`readstat_metadata`] what it says about it.
 
 pub mod diagnostics;
+#[cfg(test)]
+mod fixtures;
 pub(crate) mod output;
 pub(crate) mod parallel;
 pub mod sas;
@@ -309,18 +311,14 @@ mod tests {
     }
 
     /// A Stata 118 file holding Latin-1 text: all 151 values of its one
-    /// column have a byte that isn't valid UTF-8. In the R package's fixtures
-    /// (gitignored): None when they haven't been downloaded.
-    fn latin1_in_utf8_fixture() -> Option<std::path::PathBuf> {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../../../tests/testthat/fixtures/stata/stata1_encoding_118.dta");
-        path.exists().then_some(path)
+    /// column have a byte that isn't valid UTF-8.
+    fn latin1_in_utf8_fixture() -> Option<PathBuf> {
+        fixtures::fixture("stata/stata1_encoding_118.dta")
     }
 
     #[test]
     fn invalid_text_is_counted_once_per_value_however_the_read_is_split() {
         let Some(path) = latin1_in_utf8_fixture() else {
-            eprintln!("skipping: the fixtures haven't been downloaded");
             return;
         };
         for (threads, chunk_size) in [(1, None), (1, Some(7)), (4, Some(7)), (4, Some(50))] {
