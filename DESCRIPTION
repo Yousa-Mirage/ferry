@@ -22,17 +22,19 @@ Config/roxygen2/version: 8.1.2
 Encoding: UTF-8
 Roxygen: list(markdown = TRUE)
 SystemRequirements: Cargo (Rust's package manager), rustc (>= 1.88)
+Depends:
+    R (>= 4.1)
 Imports:
-    cli,
+    cli (>= 3.5.0),
     hms,
-    rlang,
+    rlang (>= 1.0.0),
     tibble
 Suggests:
     bench,
     haven (>= 2.6.1),
     spelling,
-    testthat (>= 3.0.0),
-    withr
+    testthat (>= 3.1.5),
+    withr (>= 2.4.2)
 Config/testthat/edition: 3
 Config/testthat/parallel: true
 Language: en-US

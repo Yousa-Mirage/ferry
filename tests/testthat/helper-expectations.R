@@ -1,5 +1,9 @@
 # Reading with ferry, and comparing what is read.
 
+# R has this only from 4.4 on.
+# jarl-ignore unused_object: jarl does not see that other files use it
+`%||%` <- rlang::`%||%`
+
 # `object` and `expected`, data frames (or lists of them), must hold the same
 # data, whether they're tibbles or not. Numbers must be equal exactly: the
 # tolerance of expect_equal() lets a datetime be off by 20 seconds. Give a
