@@ -313,10 +313,18 @@ fn coalesce_very_long_strings(
             continue;
         }
 
+        // Every segment is a string of 255 bytes, but the last has what is left: 252 of
+        // each before it count. Another variable among them is one that isn't theirs.
         let end = i + n_segments;
-        if end > variables.len() {
+        let last_len = string_len - (n_segments - 1) * 252;
+        let is_segment = |(n, v): (usize, &ColumnPlan)| {
+            let len = if n + 1 < n_segments { 255 } else { last_len };
+            v.var_type == VarType::Str && v.width == len.div_ceil(8)
+        };
+        let segments = variables.get(i..end).unwrap_or_default();
+        if segments.is_empty() || !segments.iter().enumerate().all(is_segment) {
             return Err(Error::ParseError(format!(
-                "invalid very long string segment count for {}",
+                "the variables after {} aren't the rest of a string of {string_len} bytes",
                 variables[i].name
             )));
         }

@@ -235,3 +235,20 @@ test_that("SPSS string missing values with spaces before them are the ones missi
     read_haven(path)["missing"]
   )
 })
+
+test_that("an SPSS string that isn't as long as its segments is an error (haven takes variables after it)", {
+  path <- withr::local_tempfile(fileext = ".sav")
+  df <- data.frame(s = strrep("a", 400), n = 1, t = strrep("b", 255), u = 2)
+  haven::write_sav(df, path)
+  expect_equal(read_ours(path), df)
+
+  # The first needs a third segment, but a number is next. The second needs a
+  # shorter last one.
+  for (length in c("00700", "00300")) {
+    damaged <- withr::local_tempfile(fileext = ".sav")
+    file.copy(path, damaged)
+    patch_file(damaged, "S=00400", charToRaw(paste0("S=", length)))
+
+    expect_error(read_ours(damaged), "aren't the rest of a string of")
+  }
+})
