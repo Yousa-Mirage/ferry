@@ -97,7 +97,7 @@ fn variables(vars: &[VariableMetadata]) -> savvy::Result<Sexp> {
 /// named by their labels, and the codes of its labelled special missing values
 /// (numeric variables only) named by their labels. A variable is in a list only
 /// if it has labels of that kind.
-fn value_labels(vars: &[VariableMetadata]) -> savvy::Result<(Sexp, Sexp)> {
+fn value_labels(vars: &[VariableMetadata]) -> savvy::Result<(OwnedListSexp, OwnedListSexp)> {
     let mut values = Vec::new();
     let mut missing = Vec::new();
     for var in vars {
@@ -109,42 +109,36 @@ fn value_labels(vars: &[VariableMetadata]) -> savvy::Result<(Sexp, Sexp)> {
             .partition(|(code, _)| !var.is_string && is_missing_code(code));
         if !value_codes.is_empty() {
             let (codes, labels): (Vec<_>, Vec<_>) = value_codes.into_iter().unzip();
-            values.push((
-                var.name.as_str(),
-                typed_values(&codes, var.is_string, Some(&labels))?,
-            ));
+            let codes = Values::of_variable(&codes, var);
+            values.push((var.name.as_str(), codes, Some(labels)));
         }
         if !missing_codes.is_empty() {
             let (codes, labels): (Vec<_>, Vec<_>) = missing_codes.into_iter().unzip();
-            let mut out = OwnedStringSexp::try_from_slice(codes)?;
-            out.set_names(&labels)?;
-            missing.push((var.name.as_str(), out.into()));
+            missing.push((var.name.as_str(), Values::Text(codes), Some(labels)));
         }
     }
     Ok((named_list(values)?, named_list(missing)?))
 }
 
 /// Each variable's discrete SPSS user-defined missing values.
-fn na_values(vars: &[VariableMetadata]) -> savvy::Result<Sexp> {
+fn na_values(vars: &[VariableMetadata]) -> savvy::Result<OwnedListSexp> {
     let mut entries = Vec::new();
     for var in vars.iter().filter(|v| !v.missing_values.is_empty()) {
         let values: Vec<&str> = var.missing_values.iter().map(String::as_str).collect();
-        entries.push((
-            var.name.as_str(),
-            typed_values(&values, var.is_string, None)?,
-        ));
+        let values = Values::of_variable(&values, var);
+        entries.push((var.name.as_str(), values, None));
     }
     named_list(entries)
 }
 
 /// Each variable's SPSS user-defined missing range, as `c(low, high)`; open
 /// ends are infinite.
-fn na_range(vars: &[VariableMetadata]) -> savvy::Result<Sexp> {
+fn na_range(vars: &[VariableMetadata]) -> savvy::Result<OwnedListSexp> {
     let mut entries = Vec::new();
     for var in vars {
         if let Some((low, high)) = var.missing_range {
-            let range = OwnedRealSexp::try_from_slice([low, high])?;
-            entries.push((var.name.as_str(), range.into()));
+            let range = Values::Numbers(vec![low, high]);
+            entries.push((var.name.as_str(), range, None));
         }
     }
     named_list(entries)
@@ -162,23 +156,21 @@ fn lower_case_strings(
     string_vector(&values)
 }
 
-/// `values` (codes as text) as an R vector typed like their variable:
-/// character for a string variable, else double (see `numeric_code`); named
-/// by `labels` if given.
-fn typed_values(values: &[&str], is_string: bool, labels: Option<&[&str]>) -> savvy::Result<Sexp> {
-    if is_string {
-        let mut out = OwnedStringSexp::try_from_slice(values)?;
-        if let Some(labels) = labels {
-            out.set_names(labels)?;
+/// The values of an R vector.
+enum Values<'a> {
+    Text(Vec<&'a str>),
+    Numbers(Vec<f64>),
+}
+
+impl<'a> Values<'a> {
+    /// `values` (codes as text) typed like `var`, whose they are: text for a
+    /// string variable, else numbers (see `numeric_code`).
+    fn of_variable(values: &[&'a str], var: &VariableMetadata) -> Self {
+        if var.is_string {
+            Self::Text(values.to_vec())
+        } else {
+            Self::Numbers(values.iter().map(|value| numeric_code(value)).collect())
         }
-        Ok(out.into())
-    } else {
-        let numbers = values.iter().map(|value| numeric_code(value));
-        let mut out = OwnedRealSexp::try_from_slice(numbers.collect::<Vec<_>>())?;
-        if let Some(labels) = labels {
-            out.set_names(labels)?;
-        }
-        Ok(out.into())
     }
 }
 
@@ -193,12 +185,30 @@ fn optional_string(value: Option<&str>) -> savvy::Result<OwnedStringSexp> {
     OwnedStringSexp::try_from_scalar(value.unwrap_or(<&str>::na()))
 }
 
-fn named_list(entries: Vec<(&str, Sexp)>) -> savvy::Result<Sexp> {
+/// A list of vectors, each with its name, values and the names of those if
+/// it has any. The vectors are only created here, one at a time: until one is
+/// in the list, nothing protects it from the garbage collector.
+fn named_list(entries: Vec<(&str, Values, Option<Vec<&str>>)>) -> savvy::Result<OwnedListSexp> {
     let mut out = OwnedListSexp::new(entries.len(), true)?;
-    for (i, (name, value)) in entries.into_iter().enumerate() {
-        out.set_name_and_value(i, name, value)?;
+    for (i, (name, values, names)) in entries.into_iter().enumerate() {
+        match values {
+            Values::Text(values) => {
+                let mut vector = OwnedStringSexp::try_from_slice(values)?;
+                if let Some(names) = names {
+                    vector.set_names(names)?;
+                }
+                out.set_name_and_value(i, name, vector)?;
+            }
+            Values::Numbers(values) => {
+                let mut vector = OwnedRealSexp::try_from_slice(values)?;
+                if let Some(names) = names {
+                    vector.set_names(names)?;
+                }
+                out.set_name_and_value(i, name, vector)?;
+            }
+        }
     }
-    Ok(out.into())
+    Ok(out)
 }
 
 /// The bits of R's `NA_real_`: a NaN whose lower 32 bits are 1954.
