@@ -647,8 +647,8 @@ struct CompressedRows {
     done: bool,
     /// The file ended without the code that ends the data of a .sav.
     cut_off: bool,
-    /// It was cut off inside of a row.
-    cut_in_row: bool,
+    /// The data ended inside of a row.
+    ended_in_row: bool,
 }
 
 impl CompressedRows {
@@ -686,7 +686,7 @@ impl CompressedRows {
             record_len: row_len(metadata),
             done: false,
             cut_off: false,
-            cut_in_row: false,
+            ended_in_row: false,
         })
     }
 
@@ -718,13 +718,16 @@ impl CompressedRows {
                         None => {
                             self.done = true;
                             self.cut_off = matches!(self.blocks, BytecodeBlocks::Sav { .. });
-                            self.cut_in_row =
-                                self.cut_off && (row_pos > 0 || self.block_pos < self.block.len());
+                            // With a code whose value is missing, the row has begun too.
+                            self.ended_in_row = row_pos > 0
+                                || self.block_pos < self.block.len()
+                                || self.stream.control_i < 8;
                             break;
                         }
                     },
                     StreamStatus::FinishedAll => {
                         self.done = true;
+                        self.ended_in_row = row_pos > 0;
                         break;
                     }
                 }
@@ -741,7 +744,8 @@ impl CompressedRows {
 /// The number of rows in the data section, counted from the data itself: for
 /// files whose header doesn't record it (a row count of -1, as written by
 /// programs that stream the data). Uncompressed rows have a fixed size; a
-/// compressed data section is expanded, without decoding, to its end.
+/// compressed data section is expanded, without decoding, to its end. An error
+/// if that isn't the end of a row.
 pub(crate) fn count_rows(
     source: &dyn ReadSource,
     metadata: &Metadata,
@@ -753,6 +757,9 @@ pub(crate) fn count_rows(
     }
     if header.compression == 0 {
         let data_len = source.byte_len()?.saturating_sub(data_start(metadata)?);
+        if !data_len.is_multiple_of(record_len as u64) {
+            return Err(unexpected_end());
+        }
         return Ok(data_len / record_len as u64);
     }
     let mut rows = CompressedRows::open(source, metadata, header, 1)?;
@@ -761,7 +768,7 @@ pub(crate) fn count_rows(
     loop {
         scratch.clear();
         let n = rows.read_rows(&mut scratch, 4096)?;
-        if rows.cut_in_row {
+        if rows.ended_in_row {
             return Err(unexpected_end());
         }
         if n == 0 {
@@ -931,5 +938,108 @@ fn read_i32(bytes: &[u8], at: usize, endian: Endian) -> i32 {
     match endian {
         Endian::Little => i32::from_le_bytes(buf),
         Endian::Big => i32::from_be_bytes(buf),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::source::InMemorySource;
+    use flate2::write::ZlibEncoder;
+    use std::io::Write;
+
+    fn header(compression: i32) -> Header {
+        Header {
+            version: 2,
+            endian: Endian::Little,
+            compression,
+            nominal_case_size: 2,
+            row_count: -1,
+            bias: 100.0,
+            file_label: Vec::new(),
+        }
+    }
+
+    fn number(offset: usize) -> ColumnPlan {
+        ColumnPlan {
+            name: format!("V{offset}"),
+            short_name: format!("V{offset}"),
+            var_type: VarType::Numeric,
+            width: 1,
+            string_len: 0,
+            time_kind: None,
+            value_label: None,
+            offset,
+            missing_range: false,
+            missing_doubles: Vec::new(),
+            missing_strings: Vec::new(),
+        }
+    }
+
+    /// The number of rows of two numbers in `data`, the data section of a file.
+    fn count(compression: i32, data: Vec<u8>) -> Result<u64> {
+        let metadata = Metadata {
+            variables: vec![number(0), number(1)],
+            data_offset: Some(0),
+            ..Metadata::default()
+        };
+        count_rows(&InMemorySource::new(data), &metadata, &header(compression))
+    }
+
+    /// The data section of a .zsav with these uncompressed blocks.
+    fn zsav(blocks: &[&[u8]]) -> Vec<u8> {
+        let mut compressed = Vec::new();
+        let mut entries = Vec::new();
+        for block in blocks {
+            let mut encoder = ZlibEncoder::new(Vec::new(), flate2::Compression::default());
+            encoder.write_all(block).unwrap();
+            let zlib = encoder.finish().unwrap();
+            let start = 24 + compressed.len() as u64;
+            entries.extend([0u64.to_le_bytes(), start.to_le_bytes()].concat());
+            entries.extend((block.len() as i32).to_le_bytes());
+            entries.extend((zlib.len() as i32).to_le_bytes());
+            compressed.extend(zlib);
+        }
+        let index = 24 + compressed.len() as u64;
+        let index_len = 24 + entries.len() as u64;
+        [
+            &[0, index, index_len].map(u64::to_le_bytes).concat()[..],
+            &compressed,
+            &[(-100i64).to_le_bytes(), [0; 8]].concat(),
+            &0x3f_f000i32.to_le_bytes(),
+            &(blocks.len() as i32).to_le_bytes(),
+            &entries,
+        ]
+        .concat()
+    }
+
+    #[test]
+    fn data_that_ends_in_a_row_has_no_row_count() {
+        // Codes 101 and 102 are 1 and 2; an 8-byte number follows a code 253.
+        let whole: &[u8] = &[101, 102, 101, 102, 0, 0, 0, 0];
+        let part_of_a_row: &[u8] = &[101, 102, 101, 0, 0, 0, 0, 0];
+        let end_in_a_row: &[u8] = &[101, 102, 101, 252, 0, 0, 0, 0];
+        let number_missing: &[u8] = &[101, 102, 253, 0, 0, 0, 0, 0];
+        let part_of_the_codes: &[u8] = &[101, 102, 101, 102, 0, 0, 0, 0, 101];
+
+        assert_eq!(count(1, whole.to_vec()).unwrap(), 2);
+        assert_eq!(count(2, zsav(&[whole, whole])).unwrap(), 4);
+        for data in [
+            part_of_a_row,
+            end_in_a_row,
+            number_missing,
+            part_of_the_codes,
+        ] {
+            assert!(count(1, data.to_vec()).is_err(), "{data:?}");
+            assert!(count(2, zsav(&[data])).is_err(), "{data:?}");
+            assert!(count(2, zsav(&[whole, data])).is_err(), "{data:?}");
+        }
+    }
+
+    #[test]
+    fn uncompressed_data_that_ends_in_a_row_has_no_row_count() {
+        assert_eq!(count(0, vec![0; 32]).unwrap(), 2);
+        assert!(count(0, vec![0; 31]).is_err());
+        assert!(count(0, vec![0; 24]).is_err());
     }
 }

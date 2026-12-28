@@ -59,16 +59,25 @@ test_that("SPSS files that don't record their row count are read whole, like hav
   }
 })
 
-test_that("a compressed SPSS file without a row count that is cut off inside a row is an error", {
-  path <- withr::local_tempfile(fileext = ".sav")
-  haven::write_sav(data.frame(x = c(1.5, 2.5, 3.5)), path)
-  set_sav_row_count(path, -1L)
-  bytes <- readBin(path, "raw", file.size(path))
-  # The data ends with 3 numbers of 8 bytes, as it's too short for more codes.
-  expect_equal(utils::tail(bytes, 8L), writeBin(3.5, raw(), endian = "little"))
-  writeBin(utils::head(bytes, -4L), path)
-
-  expect_error(read_ours(path))
+test_that("an SPSS file that is cut off inside a row is an error, with or without a row count", {
+  df <- data.frame(x = c(1.5, 2.5, 3.5), y = c(1.5, 2.5, 3.5))
+  for (compress in c("none", "byte")) {
+    path <- withr::local_tempfile(fileext = ".sav")
+    haven::write_sav(df, path, compress = compress)
+    bytes <- readBin(path, "raw", file.size(path))
+    # The data ends with the numbers of the last row. Compressed, codes that
+    # announce them are before them.
+    expect_equal(
+      utils::tail(bytes, 16L),
+      writeBin(c(3.5, 3.5), raw(), endian = "little")
+    )
+    for (cut in c(4L, 8L, 12L, if (compress == "byte") 16L)) {
+      writeBin(utils::head(bytes, -cut), path)
+      expect_error(read_ours(path), "failed to fill whole buffer")
+      set_sav_row_count(path, -1L)
+      expect_error(read_ours(path), "failed to fill whole buffer")
+    }
+  }
 })
 
 test_that("a compressed SPSS file with fewer rows than it records is an error, like haven", {
