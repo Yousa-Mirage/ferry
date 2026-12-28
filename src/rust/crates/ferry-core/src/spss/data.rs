@@ -134,7 +134,7 @@ fn columns(
                 let values = number_column(variable, cell.clone(), labels.as_ref());
                 columns.push(values.with_label(label));
                 if let Some(codes_name) = codes_name {
-                    columns.push(number_codes_column(codes_name, variable, cell, labels));
+                    columns.push(number_codes_column(codes_name, variable, cell));
                 }
             }
             VarType::Str => {
@@ -147,11 +147,10 @@ fn columns(
                     move || TextTally::new(diagnostics.as_ref(), i, &name, encoding)
                 };
                 let null_if_empty = opts.missing_string_as_null;
-                let values =
-                    text_column(variable, cell.clone(), labels.clone(), null_if_empty, tally);
+                let values = text_column(variable, cell.clone(), labels, null_if_empty, tally);
                 columns.push(values.with_label(label));
                 if let Some(codes_name) = codes_name {
-                    columns.push(text_codes_column(codes_name, variable, cell, labels));
+                    columns.push(text_codes_column(codes_name, variable, cell));
                 }
             }
         }
@@ -255,21 +254,14 @@ fn number_column(
 }
 
 /// The column of the user-defined missing values `variable` has where it reads
-/// as null: their labels, or the numbers.
-fn number_codes_column(
-    name: String,
-    variable: &ColumnPlan,
-    cell: NumberCell,
-    labels: Option<Arc<NumberLabels>>,
-) -> OutputColumn {
+/// as null: the numbers, not their labels, which several can share.
+fn number_codes_column(name: String, variable: &ColumnPlan, cell: NumberCell) -> OutputColumn {
     OutputColumn::text(name, field(variable), move || {
-        let labels = labels.clone();
         let cell = cell.clone();
         let mut buf = String::new();
-        move |bytes, out: &mut StringViewBuilder| match (cell.missing_code(bytes), &labels) {
-            (None, _) => out.append_null(),
-            (Some(value), Some(labels)) => labels.append(value, &mut buf, out),
-            (Some(value), None) => append_number(value, &mut buf, out),
+        move |bytes, out: &mut StringViewBuilder| match cell.missing_code(bytes) {
+            Some(value) => append_number(value, &mut buf, out),
+            None => out.append_null(),
         }
     })
 }
@@ -376,25 +368,19 @@ fn text_column(
 }
 
 /// [`number_codes_column`] of a text variable.
-fn text_codes_column(
-    name: String,
-    variable: &ColumnPlan,
-    cell: TextCell,
-    labels: Option<Arc<HashMap<String, String>>>,
-) -> OutputColumn {
+fn text_codes_column(name: String, variable: &ColumnPlan, cell: TextCell) -> OutputColumn {
     let variable_name = variable.name.clone();
     OutputColumn::text(name, field(variable), move || {
         // The variable's own column reports its malformed text.
         let unreported = TextTally::new(None, 0, &variable_name, cell.encoding);
         let mut reader = cell.reader(unreported);
         let missing = Arc::clone(&cell.missing);
-        let labels = labels.clone();
         move |bytes, out: &mut StringViewBuilder| {
             let value = reader.read(bytes);
             if value.is_empty() || !missing.contains(value) {
                 out.append_null();
             } else {
-                out.append_value(label_or_text(labels.as_deref(), value));
+                out.append_value(value);
             }
         }
     })

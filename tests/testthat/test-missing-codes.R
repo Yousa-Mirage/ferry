@@ -131,3 +131,30 @@ test_that("codes columns hold the rows skip and n_max select", {
     slice_rows(all_rows, 5:7)
   )
 })
+
+test_that("SPSS codes are the missing values and not their labels", {
+  path <- withr::local_tempfile(fileext = ".sav")
+  df <- data.frame(id = 1:4)
+  df$x <- haven::labelled_spss(
+    c(1, -98, -99, 2),
+    c(yes = 1, refused = -98, refused = -99),
+    na_values = c(-98, -99)
+  )
+  df$s <- haven::labelled_spss(
+    c("a", "X", "Y", "b"),
+    c(first = "a", refused = "X", refused = "Y"),
+    na_values = c("X", "Y")
+  )
+  haven::write_sav(df, path)
+
+  expect_equal(
+    read_ours(path, value_labels = TRUE, missing_codes = TRUE),
+    data.frame(
+      id = 1:4,
+      x = c("yes", NA, NA, "2"),
+      x_missing = c(NA, "-98", "-99", NA),
+      s = c("first", NA, NA, "b"),
+      s_missing = c(NA, "X", "Y", NA)
+    )
+  )
+})
