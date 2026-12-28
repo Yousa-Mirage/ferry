@@ -1,3 +1,4 @@
+use crate::buffer::slice;
 use crate::decompressor::Decompressor;
 use crate::error::{Error, Result};
 use crate::page::{PageHeader, PageReader, PageSubheader};
@@ -191,10 +192,7 @@ impl<R: Read + Seek> DataReader<R> {
                 (&self.moved_page, target.offset, target.length)
             }
         };
-        if offset + length > page.len() {
-            return Err(Error::BufferOutOfBounds { offset, length });
-        }
-        let raw_bytes = &page[offset..offset + length];
+        let raw_bytes = slice(page, offset, length)?;
         if let Some(declared) = declared_length {
             // The pointer's length is corrupt. Decode from the row's start until the row is
             // full, ignoring what follows, as SAS does (SAS reports "an internal error has
@@ -271,10 +269,7 @@ impl<R: Read + Seek> DataReader<R> {
                         "moved row in an uncompressed file".into(),
                     ));
                 };
-                if offset + length > self.page_reader.page_buffer().len() {
-                    return Err(Error::BufferOutOfBounds { offset, length });
-                }
-                buf.extend_from_slice(&self.page_reader.page_buffer()[offset..offset + length]);
+                buf.extend_from_slice(slice(self.page_reader.page_buffer(), offset, length)?);
             }
             self.advance_row();
             count += 1;
@@ -720,8 +715,9 @@ pub(crate) fn live_rows_on_flagged_page(
         };
         unused = (unused << 8) | byte as u64;
     }
-    let bitmap_start = (data_start as u64)
-        .checked_add(row_count as u64 * row_length as u64)
+    let bitmap_start = (row_count as u64)
+        .checked_mul(row_length as u64)
+        .and_then(|v| v.checked_add(data_start as u64))
         .and_then(|v| v.checked_add(unused))
         .filter(|&v| v <= page.len() as u64)
         .ok_or_else(|| Error::ParseError("deleted-row bitmap lies outside its page".into()))?

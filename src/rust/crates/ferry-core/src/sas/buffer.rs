@@ -37,9 +37,7 @@ impl<'a> Buffer<'a> {
     }
 
     pub fn get_bytes(&self, offset: usize, length: usize) -> Result<&[u8]> {
-        self.data
-            .get(offset..offset + length)
-            .ok_or(Error::BufferOutOfBounds { offset, length })
+        slice(&self.data, offset, length)
     }
 
     pub fn get_u8(&self, offset: usize) -> Result<u8> {
@@ -99,6 +97,15 @@ impl<'a> Buffer<'a> {
     }
 }
 
+/// The `length` bytes of `data` at `offset`, which can be any number, as files
+/// record them.
+pub(crate) fn slice(data: &[u8], offset: usize, length: usize) -> Result<&[u8]> {
+    offset
+        .checked_add(length)
+        .and_then(|end| data.get(offset..end))
+        .ok_or(Error::BufferOutOfBounds { offset, length })
+}
+
 /// Trim SAS string (remove leading/trailing whitespace and trailing nulls)
 pub fn trim_sas_string(bytes: &[u8]) -> &[u8] {
     // Trim trailing whitespace and nulls
@@ -133,6 +140,18 @@ mod tests {
         assert_eq!(trim_sas_string(b"hello\0\0"), b"hello");
         assert_eq!(trim_sas_string(b"  hello\0\0  "), b"hello");
         assert_eq!(trim_sas_string(b""), b"");
+    }
+
+    #[test]
+    fn slices_past_the_end_are_errors() {
+        assert_eq!(slice(b"abc", 1, 2).unwrap(), b"bc");
+        assert_eq!(slice(b"abc", 3, 0).unwrap(), b"");
+        for (offset, length) in [(2, 2), (4, 0), (usize::MAX, 2), (2, usize::MAX)] {
+            assert!(
+                slice(b"abc", offset, length).is_err(),
+                "{length} at {offset}"
+            );
+        }
     }
 
     #[test]

@@ -1,4 +1,5 @@
-use crate::error::Result;
+use crate::buffer::slice;
+use crate::error::{Error, Result};
 use crate::sas::subheader::SubheaderKind;
 use crate::types::{Endian, Format, Header, PageType, PAGE_FLAG_DELETED_ROWS};
 use std::io::{Read, Seek, SeekFrom};
@@ -26,11 +27,7 @@ impl PageSubheader {
     /// Whether this subheader on page `page`, stored uncompressed, is a row
     /// rather than metadata.
     pub(crate) fn is_row(&self, page: &[u8], format: Format, endian: Endian) -> bool {
-        let bytes = self
-            .offset
-            .checked_add(self.length)
-            .and_then(|end| page.get(self.offset..end))
-            .unwrap_or_default();
+        let bytes = slice(page, self.offset, self.length).unwrap_or_default();
         // One that is shorter than a signature isn't metadata.
         matches!(
             SubheaderKind::of(bytes, format, endian),
@@ -132,8 +129,10 @@ impl<R: Read + Seek> PageReader<R> {
     /// it was. Used for rows SAS moved to another page.
     pub fn read_page_at(&mut self, index: usize, out: &mut Vec<u8>) -> Result<()> {
         let pos = self.reader.stream_position()?;
-        let start =
-            self.header.header_length as u64 + index as u64 * self.header.page_length as u64;
+        let start = (index as u64)
+            .checked_mul(self.header.page_length as u64)
+            .and_then(|at| at.checked_add(self.header.header_length as u64))
+            .ok_or_else(|| Error::ParseError(format!("no file has a page {index}")))?;
         self.reader.seek(SeekFrom::Start(start))?;
         out.resize(self.header.page_length, 0);
         let read = self.reader.read_exact(out);
@@ -145,15 +144,14 @@ impl<R: Read + Seek> PageReader<R> {
     /// Subheader pointer `index` of `page` (any page buffer, not only the current one), with
     /// empty pointers included.
     pub fn subheader_pointer(&self, page: &[u8], index: usize) -> Result<PageSubheader> {
-        let at = self.page_bit_offset + 8 + index * self.subheader_size;
-        let int = |o: usize| -> Result<u64> {
+        let at = index
+            .checked_mul(self.subheader_size)
+            .and_then(|at| at.checked_add(self.page_bit_offset + 8))
+            .ok_or_else(|| Error::ParseError(format!("no page has a subheader {index}")))?;
+        let pointer = slice(page, at, self.subheader_size)?;
+        let int = |o: usize| {
             let n = self.integer_size;
-            let b = page
-                .get(o..o + n)
-                .ok_or(crate::error::Error::BufferOutOfBounds {
-                    offset: o,
-                    length: n,
-                })?;
+            let b = &pointer[o..o + n];
             let mut v = 0u64;
             for k in 0..n {
                 let byte = match self.endian {
@@ -162,20 +160,13 @@ impl<R: Read + Seek> PageReader<R> {
                 };
                 v = (v << 8) | byte as u64;
             }
-            Ok(v)
+            v as usize
         };
-        let flags = at + 2 * self.integer_size;
-        let bytes = page
-            .get(flags..flags + 2)
-            .ok_or(crate::error::Error::BufferOutOfBounds {
-                offset: flags,
-                length: 2,
-            })?;
         Ok(PageSubheader {
-            offset: int(at)? as usize,
-            length: int(at + self.integer_size)? as usize,
-            compression: bytes[0],
-            subheader_type: bytes[1],
+            offset: int(0),
+            length: int(self.integer_size),
+            compression: pointer[2 * self.integer_size],
+            subheader_type: pointer[2 * self.integer_size + 1],
         })
     }
 
@@ -194,7 +185,7 @@ impl<R: Read + Seek> PageReader<R> {
         self.page_buffer
             .get(offset)
             .copied()
-            .ok_or(crate::error::Error::BufferOutOfBounds { offset, length: 1 })
+            .ok_or(Error::BufferOutOfBounds { offset, length: 1 })
     }
 
     #[inline(always)]
@@ -203,7 +194,7 @@ impl<R: Read + Seek> PageReader<R> {
             .page_buffer
             .get(offset..offset + 2)
             .and_then(|s| s.try_into().ok())
-            .ok_or(crate::error::Error::BufferOutOfBounds { offset, length: 2 })?;
+            .ok_or(Error::BufferOutOfBounds { offset, length: 2 })?;
         Ok(match self.endian {
             Endian::Little => u16::from_le_bytes(bytes),
             Endian::Big => u16::from_be_bytes(bytes),
@@ -216,7 +207,7 @@ impl<R: Read + Seek> PageReader<R> {
             .page_buffer
             .get(offset..offset + 4)
             .and_then(|s| s.try_into().ok())
-            .ok_or(crate::error::Error::BufferOutOfBounds { offset, length: 4 })?;
+            .ok_or(Error::BufferOutOfBounds { offset, length: 4 })?;
         Ok(match self.endian {
             Endian::Little => u32::from_le_bytes(bytes),
             Endian::Big => u32::from_be_bytes(bytes),
@@ -229,7 +220,7 @@ impl<R: Read + Seek> PageReader<R> {
             .page_buffer
             .get(offset..offset + 8)
             .and_then(|s| s.try_into().ok())
-            .ok_or(crate::error::Error::BufferOutOfBounds { offset, length: 8 })?;
+            .ok_or(Error::BufferOutOfBounds { offset, length: 8 })?;
         Ok(match self.endian {
             Endian::Little => u64::from_le_bytes(bytes),
             Endian::Big => u64::from_be_bytes(bytes),
@@ -248,6 +239,27 @@ impl<R: Read + Seek> PageReader<R> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::Cursor;
+
+    #[test]
+    fn addresses_past_what_64_bits_hold_are_errors() {
+        let header = Header {
+            format: Format::Bit64,
+            endian: Endian::Little,
+            header_length: 0,
+            page_length: 64,
+            sas_release: String::new(),
+            encoding_byte: 0,
+        };
+        let file = Cursor::new(vec![0; 128]);
+        let mut pages = PageReader::new(file, header, Endian::Little, Format::Bit64);
+        let mut page = Vec::new();
+        pages.read_page_at(1, &mut page).unwrap();
+        pages.subheader_pointer(&page, 0).unwrap();
+        // 2^58 pages of 64 bytes and 2^61 pointers of 24 are multiples of 2^64.
+        assert!(pages.read_page_at(1 << 58, &mut page).is_err());
+        assert!(pages.subheader_pointer(&page, 1 << 61).is_err());
+    }
 
     #[test]
     fn test_page_bit_offset() {

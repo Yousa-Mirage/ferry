@@ -231,3 +231,24 @@ test_that("a SAS file whose dataset name isn't ASCII is read, like in haven", {
 
   expect_equal(read_ours(path), read_haven(path))
 })
+
+test_that("a SAS row moved to a page no file can have is an error, like in haven", {
+  path <- withr::local_tempfile(fileext = ".sas7bdat")
+  df <- data.frame(x = 1:4, y = strrep("a", 200))
+  haven::write_sas(df, path, compress = "char")
+  bytes <- readBin(path, "raw", file.size(path))
+  layout <- sas_layout(bytes)
+  int <- layout$int
+  rows <- which(layout$pointers$compression == 4L)
+  # The second row was moved to where the last one is, 2^64 bytes on: its page
+  # and subheader, counted from 1, and the code of a reference.
+  at <- layout$pointers$at[[rows[[2L]]]]
+  page <- 2^64 / layout$page_length + 1
+  bytes[at + seq_len(int)] <- layout$int_bytes(int, page)
+  bytes[at + int + seq_len(int)] <- layout$int_bytes(int, rows[[4L]])
+  bytes[at + 2L * int + 1L] <- as.raw(3L)
+  writeBin(bytes, path)
+
+  expect_error(read_haven(path))
+  expect_error(read_ours(path), "no file has a page 281474976710656")
+})

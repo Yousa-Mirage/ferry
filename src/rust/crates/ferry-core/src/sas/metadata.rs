@@ -556,7 +556,7 @@ impl MetadataBuilder {
 
         // C++ code: loop starts at offset + integer_size + 8
         // loop increment is fixed 8 bytes, NOT integer_size
-        let offset_max = offset + subheader.length - 12 - integer_size;
+        let offset_max = (offset + subheader.length).saturating_sub(12 + integer_size);
         let mut entry_offset = offset + integer_size + 8;
         while entry_offset <= offset_max {
             let text_idx = buf.get_u16(entry_offset)? as usize; // Index into column_texts
@@ -590,7 +590,7 @@ impl MetadataBuilder {
 
         // C++ code: loop starts at offset + integer_size + 8
         // loop increment is integer_size + 8
-        let offset_max = offset + subheader.length - 12 - integer_size;
+        let offset_max = (offset + subheader.length).saturating_sub(12 + integer_size);
         let mut entry_offset = offset + integer_size + 8;
         while entry_offset <= offset_max {
             let col_offset = buf.get_integer(entry_offset, format)? as usize;
@@ -698,7 +698,7 @@ impl MetadataBuilder {
             return Some(count);
         }
         if let (Some(p1), Some(p2)) = (self.col_count_p1, self.col_count_p2) {
-            return Some(p1 + p2);
+            return Some(p1.saturating_add(p2));
         }
         let derived = self
             .column_name_entries
