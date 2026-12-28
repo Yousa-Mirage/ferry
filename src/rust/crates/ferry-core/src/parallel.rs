@@ -12,8 +12,8 @@
 //!   (submitted but not yet handed out). That also caps the reorder buffer.
 //! - When the consumer itself runs on a pool thread, it helps run queued pool
 //!   work while it waits instead of parking that thread.
-//! - Dropping the iterator just flags the remaining jobs to skip; nothing is
-//!   joined, so an early drop can never wait on a worker.
+//! - Dropping the iterator makes the remaining jobs skip their work, and waits
+//!   for those that are running: no thread works on a read that has returned.
 
 use crate::output::{BatchBuilder, Batches, ReadError, ReadResult, RowDecoder};
 use crate::source::{plausible_rows, ReadSource};
@@ -89,6 +89,7 @@ impl ParallelBatches {
             let cancelled = Arc::clone(&self.cancelled);
             rayon::spawn(move || {
                 if cancelled.load(Ordering::Relaxed) {
+                    let _ = tx.send((idx, Ok(Vec::new())));
                     return;
                 }
                 // A panic escaping a rayon spawn aborts the process, and a job that
@@ -190,6 +191,10 @@ impl Iterator for ParallelBatches {
 impl Drop for ParallelBatches {
     fn drop(&mut self) {
         self.cancelled.store(true, Ordering::Relaxed);
+        while self.running > 0 {
+            let message = self.wait();
+            self.accept(message);
+        }
     }
 }
 
@@ -331,6 +336,25 @@ mod tests {
         std::thread::sleep(Duration::from_millis(50));
         // At most `window` (2 × max_running) jobs submitted ahead of the consumer.
         assert!(started.load(Ordering::SeqCst) <= 9);
+    }
+
+    #[test]
+    fn no_job_runs_after_a_drop() {
+        let ended = Arc::new(AtomicUsize::new(0));
+        let started = Arc::new(AtomicUsize::new(0));
+        let (s, e) = (Arc::clone(&started), Arc::clone(&ended));
+        let job: Arc<BatchJob> = Arc::new(move |i| {
+            s.fetch_add(1, Ordering::SeqCst);
+            std::thread::sleep(Duration::from_millis(if i == 0 { 0 } else { 30 }));
+            e.fetch_add(1, Ordering::SeqCst);
+            Ok(vec![batch(i)])
+        });
+        let mut iter = ParallelBatches::new(100, 4, job);
+        iter.next().unwrap().unwrap();
+        drop(iter);
+        let started = started.load(Ordering::SeqCst);
+        assert_eq!(ended.load(Ordering::SeqCst), started);
+        assert!(started < 100);
     }
 
     #[test]

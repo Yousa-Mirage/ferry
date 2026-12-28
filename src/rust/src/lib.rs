@@ -2,6 +2,7 @@ mod columns;
 mod error;
 mod metadata;
 mod options;
+mod panics;
 mod read;
 mod warnings;
 
@@ -24,11 +25,13 @@ fn readstat_columns(
     options: ListSexp,
     warnings: &ReadWarnings,
 ) -> savvy::Result<savvy::Sexp> {
-    let format = options::parse_format(format)?;
-    let options = options::ReadOptions::try_from(options)?;
-    let diagnostics = warnings.diagnostics.clone();
-    let (batches, threads) = read::read_batches(path, format, &options, diagnostics)?;
-    columns::read_columns(batches, threads)
+    panics::as_errors(|| {
+        let format = options::parse_format(format)?;
+        let options = options::ReadOptions::try_from(options)?;
+        let diagnostics = warnings.diagnostics.clone();
+        let (batches, threads) = read::read_batches(path, format, &options, diagnostics)?;
+        columns::read_columns(batches, threads)
+    })
 }
 
 /// The warnings of a read, recorded while its data is decoded.
@@ -67,9 +70,11 @@ fn readstat_metadata(
     catalog_file: Option<&str>,
     encoding: Option<&str>,
 ) -> savvy::Result<savvy::Sexp> {
-    let format = options::parse_format(format)?;
-    let meta = metadata::read_metadata(path, format, catalog_file, encoding)?;
-    metadata::metadata_list(&meta)
+    panics::as_errors(|| {
+        let format = options::parse_format(format)?;
+        let meta = metadata::read_metadata(path, format, catalog_file, encoding)?;
+        metadata::metadata_list(&meta)
+    })
 }
 
 /// The canonical name of the encoding `label` names (e.g. `"windows-1252"`
