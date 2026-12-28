@@ -28,15 +28,18 @@ pub(crate) enum TimeKind {
 }
 
 impl TimeKind {
+    /// What `format`, e.g. `DATE9.`, `DATETIME20.3` or `BEST12.`, displays.
+    /// Its whole name has to match, as users can define formats of their own
+    /// whose names start like SAS's, e.g. `DAYSV`.
     pub(crate) fn of_format(format: &str) -> Option<Self> {
-        let format = format.to_uppercase();
-        let is_any = |names: &[&str]| names.iter().any(|name| format.starts_with(name));
-        // DATETIME before DATE, which it starts with.
-        if is_any(DATETIME_FORMATS) {
+        let format = format.trim().to_ascii_uppercase();
+        let name = format.split('.').next().unwrap_or_default();
+        let name = name.trim_end_matches(|c: char| c.is_ascii_digit());
+        if DATETIME_FORMATS.contains(&name) || name.starts_with("NLDATM") {
             Some(Self::DateTime)
-        } else if is_any(DATE_FORMATS) {
+        } else if DATE_FORMATS.contains(&name) || name.starts_with("NLDATE") {
             Some(Self::Date)
-        } else if is_any(TIME_FORMATS) {
+        } else if TIME_FORMATS.contains(&name) || name.starts_with("NLTIM") {
             Some(Self::Time)
         } else {
             None
@@ -262,6 +265,16 @@ mod tests {
         assert_eq!(TimeKind::of_format("date9."), Some(TimeKind::Date));
         assert_eq!(TimeKind::of_format("TIME8."), Some(TimeKind::Time));
         assert_eq!(TimeKind::of_format("BEST12."), None);
+        assert_eq!(TimeKind::of_format("E8601DA10."), Some(TimeKind::Date));
+        assert_eq!(TimeKind::of_format("NLDATMW30."), Some(TimeKind::DateTime));
+        assert_eq!(TimeKind::of_format("MMSS8.2"), Some(TimeKind::Time));
         assert_eq!(TimeKind::of_format(""), None);
+    }
+
+    #[test]
+    fn formats_that_only_start_like_sas_formats_say_nothing() {
+        for format in ["DAYSV", "DATEFMT5.", "TIMES2X.", "YEARS4.", "MONTHLY"] {
+            assert_eq!(TimeKind::of_format(format), None, "{format}");
+        }
     }
 }

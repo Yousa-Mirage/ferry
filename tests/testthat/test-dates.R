@@ -50,3 +50,72 @@ test_that("times of day keep their fraction of a second, like haven", {
     expect_equal(read_ours(path), read_haven(path), tolerance = 1e-9)
   }
 })
+
+test_that("SAS formats decide what is a date, a datetime or a time, like haven", {
+  formats <- c(
+    # Datetimes
+    "DATETIME20",
+    "DTDATE9",
+    "DTYYQC6",
+    "DATEAMPM22",
+    "MDYAMPM25",
+    "NLDATM30",
+    "NLDATMW30",
+    "E8601DT19",
+    "B8601DZ20",
+    "IS8601DT19",
+    # Dates
+    "DATE9",
+    "DAY2",
+    "DDMMYYD10",
+    "DOWNAME9",
+    "E8601DA10",
+    "IS8601DA10",
+    "JULIAN7",
+    "MONNAME9",
+    "MONYY7",
+    "NLDATE20",
+    "NLDATEW20",
+    "PDJULG4",
+    "QTRR3",
+    "WEEKDATX29",
+    "WEEKV5",
+    "WORDDATE18",
+    "YEAR4",
+    "YYMMDDN8",
+    "YYQRS6",
+    "YYWEEKU5",
+    # Times
+    "TIME8",
+    "TIMEAMPM11",
+    "TOD8",
+    "HHMM5",
+    "HOUR2",
+    "MMSS5",
+    "NLTIME20",
+    "E8601TM8",
+    "B8601LZ14",
+    # Neither
+    "BEST12",
+    "COMMA12",
+    "F8",
+    "DAYSV"
+  )
+  columns <- lapply(formats, \(format) structure(19000, format.sas = format))
+  df <- tibble::new_tibble(rlang::set_names(columns, tolower(formats)))
+
+  for (ext in c("sas7bdat", "xpt")) {
+    path <- local_written(df, ext)
+    expect_equal(read_ours(path), read_haven(path))
+  }
+})
+
+test_that("user-defined SAS formats named like SAS's leave numbers as they are", {
+  df <- tibble::tibble(
+    a = structure(19000, format.sas = "DATEFMT"),
+    b = structure(19000, format.sas = "TIMESX"),
+    c = structure(19000, format.sas = "DTGROUP")
+  )
+  path <- local_written(df, "sas7bdat")
+  expect_equal(read_ours(path), tibble::tibble(a = 19000, b = 19000, c = 19000))
+})

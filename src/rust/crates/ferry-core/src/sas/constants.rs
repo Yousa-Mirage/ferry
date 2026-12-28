@@ -19,21 +19,30 @@ pub const COMPRESSION_SIGNATURE_RLE: &str = "SASYZCRL";
 /// Compression signature for RDC (Ross Data Compression)
 pub const COMPRESSION_SIGNATURE_RDC: &str = "SASYZCR2";
 
-/// Date and time format names for column type detection
+/// SAS's formats for datetimes, by name. Those of the `NL` families
+/// (`NLDATMW`, …) are recognised by their prefix.
 pub const DATETIME_FORMATS: &[&str] = &[
-    "DATETIME", "DTWKDATX", "B8601DN", "B8601DT", "B8601DX", "B8601DZ", "B8601LX", "E8601DN",
-    "E8601DT", "E8601DX", "E8601DZ", "E8601LX", "DATEAMPM", "DTDATE", "DTMONYY", "DTMONYY",
-    "DTWKDATX", "DTYEAR", "TOD", "MDYAMPM",
+    "B8601DN", "B8601DT", "B8601DX", "B8601DZ", "B8601LX", "DATEAMPM", "DATETIME", "DTDATE",
+    "DTMONYY", "DTWKDATX", "DTYEAR", "DTYYQC", "E8601DN", "E8601DT", "E8601DX", "E8601DZ",
+    "E8601LX", "EURDFDT", "IS8601DN", "IS8601DT", "IS8601DZ", "MDYAMPM",
 ];
 
+/// SAS's formats for dates, by name.
 pub const DATE_FORMATS: &[&str] = &[
-    "DATE", "DAY", "DDMMYY", "DDMMYYB", "DDMMYYC", "DDMMYYD", "DDMMYYN", "DDMMYYP", "DDMMYYS",
-    "JULDAY", "JULIAN", "MMDDYY", "MMDDYYB", "MMDDYYC", "MMDDYYD", "MMDDYYN", "MMDDYYP", "MMDDYYS",
-    "MMYY", "MMYYC", "MMYYD", "MMYYN", "MMYYP", "MMYYS", "MONNAME", "MONTH", "MONYY", "QTR",
-    "QTRR", "NENGO", "WEEKDATE", "WEEKDATX", "WEEKDAY", "WEEKV", "WORDDATE", "WORDDATX", "YEAR",
-    "YYMM", "YYMMC", "YYMMD", "YYMMN", "YYMMP", "YYMMS", "YYMMDD", "YYMMDDB", "YYMMDDC", "YYMMDDD",
-    "YYMMDDN", "YYMMDDP", "YYMMDDS", "YYMON", "YYQ", "YYQC", "YYQD", "YYQN", "YYQP", "YYQS",
-    "YYQR", "YYQRC", "YYQRD", "YYQRN", "YYQRP", "YYQRS", "YYMMDDP", "YYMMDDS",
+    "B8601DA", "DATE", "DAY", "DDMMYY", "DDMMYYB", "DDMMYYC", "DDMMYYD", "DDMMYYN", "DDMMYYP",
+    "DDMMYYS", "DOWNAME", "E8601DA", "EURDFDD", "EURDFDE", "EURDFDN", "EURDFDWN", "EURDFMN",
+    "EURDFMY", "EURDFWDX", "EURDFWKX", "HDATE", "HEBDATE", "IS8601DA", "JULDAY", "JULIAN",
+    "MINGUO", "MMDDYY", "MMDDYYB", "MMDDYYC", "MMDDYYD", "MMDDYYN", "MMDDYYP", "MMDDYYS", "MMYY",
+    "MMYYC", "MMYYD", "MMYYN", "MMYYP", "MMYYS", "MON", "MONNAME", "MONTH", "MONYY", "NENGO",
+    "PDJULG", "PDJULI", "QTR", "QTRR", "WEEKDATE", "WEEKDATX", "WEEKDAY", "WEEKU", "WEEKV",
+    "WEEKW", "WORDDATE", "WORDDATX", "YEAR", "YYMM", "YYMMC", "YYMMD", "YYMMDD", "YYMMDDB",
+    "YYMMDDC", "YYMMDDD", "YYMMDDN", "YYMMDDP", "YYMMDDS", "YYMMN", "YYMMP", "YYMMS", "YYMON",
+    "YYQ", "YYQC", "YYQD", "YYQN", "YYQP", "YYQR", "YYQRC", "YYQRD", "YYQRN", "YYQRP", "YYQRS",
+    "YYQS", "YYQZ", "YYWEEKU", "YYWEEKV", "YYWEEKW",
 ];
 
-pub const TIME_FORMATS: &[&str] = &["TIME", "HHMM"];
+/// SAS's formats for times, by name.
+pub const TIME_FORMATS: &[&str] = &[
+    "B8601LZ", "B8601TM", "B8601TX", "B8601TZ", "E8601LZ", "E8601TM", "E8601TX", "E8601TZ", "HHMM",
+    "HOUR", "IS8601LZ", "IS8601TM", "IS8601TZ", "MMSS", "TIME", "TIMEAMPM", "TOD",
+];
