@@ -4,6 +4,7 @@ use crate::stata::error::{Error, Result};
 use crate::stata::types::{
     Endian, Header, Metadata, NumericType, ValueLabel, ValueLabelKey, VarType, Variable,
 };
+use crate::stata::value::{missing_rules, offset_to_stata_label, read_i32_tagged, MissingRules};
 use crate::variables::VariableMetadata;
 use byteorder::{BigEndian, LittleEndian, ReadBytesExt};
 use std::io::{Read, Seek, SeekFrom};
@@ -133,7 +134,7 @@ pub fn read_metadata<R: Read + Seek>(
             .as_ref()
             .and_then(|name| value_labels.iter().find(|set| &set.name == name));
         if let Some(set) = set {
-            variable.value_labels = label_pairs(set);
+            variable.value_labels = label_pairs(set, missing_rules(header.version));
         }
     }
 
@@ -145,17 +146,17 @@ pub fn read_metadata<R: Read + Seek>(
 
 /// The codes and labels of `set`, in file order. Its mapping holds each
 /// integer twice (as `Integer` and `Double`): the first is kept.
-fn label_pairs(set: &ValueLabel) -> Vec<(String, String)> {
+fn label_pairs(set: &ValueLabel, rules: MissingRules) -> Vec<(String, String)> {
     let mut seen = std::collections::HashSet::new();
     set.mapping
         .iter()
         .map(|(key, label)| {
             let code = match key {
-                ValueLabelKey::Integer(v) => value_label_code(*v),
+                ValueLabelKey::Integer(v) => value_label_code(*v, rules),
                 // Stata label keys are integers; the double copy must give
                 // the same text.
                 ValueLabelKey::Double(v) if v.fract() == 0.0 && v.abs() <= f64::from(i32::MAX) => {
-                    value_label_code(*v as i32)
+                    value_label_code(*v as i32, rules)
                 }
                 ValueLabelKey::Double(v) => v.to_string(),
                 ValueLabelKey::Str(s) => s.clone(),
@@ -688,29 +689,36 @@ fn skip_expansion_fields<R: Read + Seek>(
 }
 
 /// A value-label key as text: the number, or Stata's missing-value notation
-/// (`.`, `.a` to `.z`) for the codes that stand for missing values.
-fn value_label_code(v: i32) -> String {
-    const SYSTEM_MISSING: i32 = 2_147_483_621;
-    match v {
-        SYSTEM_MISSING => ".".to_string(),
-        v if v > SYSTEM_MISSING => {
-            let letter = u8::try_from(v - SYSTEM_MISSING - 1).map_or('?', |i| char::from(b'a' + i));
-            format!(".{letter}")
-        }
-        v => v.to_string(),
+/// (`.`, `.a` to `.z`) if the data's integers of that value are missing.
+fn value_label_code(v: i32, rules: MissingRules) -> String {
+    match read_i32_tagged(&v.to_le_bytes(), Endian::Little, rules) {
+        (Some(v), _) => v.to_string(),
+        (None, code) => offset_to_stata_label(code.unwrap_or(0)),
     }
 }
 
 #[cfg(test)]
 mod value_label_code_tests {
     use super::value_label_code;
+    use crate::stata::value::missing_rules;
+
+    fn code(v: i32, version: u16) -> String {
+        value_label_code(v, missing_rules(version))
+    }
 
     #[test]
     fn missing_value_codes_use_stata_notation() {
-        assert_eq!(value_label_code(-3), "-3");
-        assert_eq!(value_label_code(2_147_483_620), "2147483620");
-        assert_eq!(value_label_code(2_147_483_621), ".");
-        assert_eq!(value_label_code(2_147_483_622), ".a");
-        assert_eq!(value_label_code(2_147_483_647), ".z");
+        assert_eq!(code(-3, 113), "-3");
+        assert_eq!(code(2_147_483_620, 113), "2147483620");
+        assert_eq!(code(2_147_483_621, 113), ".");
+        assert_eq!(code(2_147_483_622, 113), ".a");
+        assert_eq!(code(2_147_483_647, 113), ".z");
+    }
+
+    #[test]
+    fn only_the_largest_code_is_missing_before_format_113() {
+        assert_eq!(code(2_147_483_621, 111), "2147483621");
+        assert_eq!(code(2_147_483_646, 111), "2147483646");
+        assert_eq!(code(2_147_483_647, 111), ".");
     }
 }

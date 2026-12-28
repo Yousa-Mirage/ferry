@@ -51,6 +51,27 @@ test_that("labels of Stata special missing values are keyed by their codes", {
   )
 })
 
+test_that("labels of numbers that are missing only from Stata 8 on match haven's in older files", {
+  path <- withr::local_tempfile(fileext = ".dta")
+  df <- data.frame(id = 1:2)
+  df$x <- haven::labelled(c(1L, 1234567L), c(low = 1L, high = 1234567L))
+  haven::write_dta(df, path, version = 8)
+  # Formats 113 and 111 differ only in their numbers' missing values. 2^31 - 2
+  # is `.y` in 113, a number in 111.
+  int32 <- function(x) writeBin(as.integer(x), raw(), endian = "little")
+  patch_file(path, int32(1234567), int32(2^31 - 2))
+  patch_file(path, as.raw(c(113, 2, 1, 0)), as.raw(c(111, 2, 1, 0)))
+
+  expect_equal(
+    read_readstat_metadata(path)$value_labels,
+    haven_value_labels(path)
+  )
+  expect_equal(
+    haven_value_labels(path),
+    list(x = c(low = 1, high = 2^31 - 2))
+  )
+})
+
 test_that("dataset labels match haven", {
   for (file in haven_fixtures()) {
     path <- fixture(file)
