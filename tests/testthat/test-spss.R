@@ -100,6 +100,20 @@ test_that("names and labels in SPSS files that aren't UTF-8 are read like haven"
   )
 })
 
+test_that("names keep their case in SPSS files without a record of long names", {
+  path <- withr::local_tempfile(fileext = ".sav")
+  haven::write_sav(data.frame(ABCD = 1:2, Q = c("a", "b")), path)
+  patch_file(path, "ABCD", charToRaw("abcd"))
+  bytes <- readBin(path, "raw", file.size(path))
+  # Record 7 of subtype 13 becomes one of a subtype nobody knows.
+  record <- grepRaw(as.raw(c(7, 0, 0, 0, 13, 0, 0, 0)), bytes, fixed = TRUE)
+  bytes[record + 4L] <- as.raw(99)
+  writeBin(bytes, path)
+
+  expect_equal(read_ours(path), read_haven(path))
+  expect_named(read_ours(path), c("abcd", "Q"))
+})
+
 test_that("invalid UTF-8 in SPSS strings becomes U+FFFD and the rest is kept", {
   # haven errors ("Unable to convert string to the requested encoding").
   path <- withr::local_tempfile(fileext = ".sav")

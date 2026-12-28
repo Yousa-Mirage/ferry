@@ -354,7 +354,7 @@ fn read_variable_record<R: Read + Seek>(
     let has_label = read_i32(&buf[4..8], header.endian);
     let n_missing = read_i32(&buf[8..12], header.endian);
     let print_format = read_i32(&buf[12..16], header.endian);
-    let name = decode_string(&buf[20..28], header.endian, encoding).to_ascii_uppercase();
+    let name = decode_string(&buf[20..28], header.endian, encoding);
 
     if typ < 0 {
         let idx = last_var_index.ok_or_else(|| {
