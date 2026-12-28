@@ -143,9 +143,9 @@ test_that("catalog_file labels SAS columns with no rows too", {
   path <- fixture("sas", "haven", "hadley.sas7bdat")
   catalog <- fixture("sas", "haven", "formats.sas7bcat")
 
-  expect_identical(
+  expect_equal_data(
     read_readstat(path, catalog_file = catalog, n_max = 0),
-    read_readstat(path, catalog_file = catalog) |>
+    read_haven(path, value_labels = TRUE, catalog_file = catalog) |>
       slice_rows(0)
   )
 })

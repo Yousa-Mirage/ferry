@@ -30,15 +30,6 @@ test_that("SPSS portable files with no rows read keep every column with its type
   )
 })
 
-test_that("read_por() reads like read_readstat()", {
-  path <- fixture("spss", "sample.por")
-
-  expect_equal_data(
-    read_codes(path),
-    read_por(path, value_labels = FALSE)
-  )
-})
-
 test_that("SPSS files that don't record their row count are read whole, like haven", {
   df <- data.frame(x = c(1.5, NA, 3, 4), s = c("a", "bb", "", "ccc"))
   for (compress in c("none", "byte", "zsav")) {

@@ -3,7 +3,7 @@ test_that("files are read into a tibble", {
 
   expect_identical(
     read_sav(path),
-    tibble::as_tibble(read_readstat(path))
+    tibble::as_tibble(read_haven(path, value_labels = TRUE))
   )
 })
 
@@ -37,7 +37,7 @@ test_that("n_max = 0 reads no rows but every column with its type", {
   )
 })
 
-test_that("format-specific readers read like read_readstat()", {
+test_that("format-specific readers read like haven's", {
   files <- c(
     read_dta = "stata/sample.dta",
     read_stata = "stata/sample.dta",
@@ -51,7 +51,7 @@ test_that("format-specific readers read like read_readstat()", {
 
     expect_equal_data(
       get(reader)(path, value_labels = FALSE),
-      read_codes(path)
+      read_haven(path)
     )
   }
 })
@@ -62,7 +62,7 @@ test_that("format-specific readers ignore the extension", {
 
   expect_equal_data(
     read_dta(path, value_labels = FALSE),
-    read_codes(fixture("stata", "sample.dta"))
+    read_haven(fixture("stata", "sample.dta"))
   )
 })
 
@@ -72,17 +72,17 @@ test_that("read_spss() reads .sav, .zsav and .por files", {
 
     expect_equal_data(
       read_spss(path, value_labels = FALSE),
-      read_codes(path)
+      read_haven(path)
     )
   }
 })
 
-test_that("threads = 1 reads like the default", {
+test_that("threads = 1 reads like haven", {
   path <- fixture("spss", "sample_large.sav")
 
   expect_equal_data(
     read_codes(path, threads = 1),
-    read_codes(path)
+    read_haven(path)
   )
 })
 

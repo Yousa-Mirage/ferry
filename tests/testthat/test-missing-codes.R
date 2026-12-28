@@ -91,13 +91,13 @@ test_that("missing_codes = TRUE adds no codes for SPSS columns without user-defi
 
   expect_equal_data(
     read_codes(path, col_select = c("mychar", "mydate"), missing_codes = TRUE),
-    read_codes(path, col_select = c("mychar", "mydate"))
+    read_haven(path)[c("mychar", "mydate")]
   )
 })
 
 test_that("missing_codes names the columns to add codes for", {
   path <- fixture("stata", "missing_test.dta")
-  all_codes <- read_codes(path, missing_codes = TRUE)
+  all_codes <- add_missing_codes(read_haven(path), haven_missing_codes(path))
 
   expect_equal_data(
     read_codes(path, missing_codes = c("var3", "var1")),
@@ -114,7 +114,7 @@ test_that("missing_codes names the columns to add codes for", {
 
 test_that("codes columns follow their columns in col_select's order", {
   path <- fixture("stata", "missing_test.dta")
-  all_codes <- read_codes(path, missing_codes = TRUE)
+  all_codes <- add_missing_codes(read_haven(path), haven_missing_codes(path))
 
   expect_equal_data(
     read_codes(path, col_select = c("var2", "var1"), missing_codes = TRUE),
@@ -124,7 +124,7 @@ test_that("codes columns follow their columns in col_select's order", {
 
 test_that("codes columns hold the rows skip and n_max select", {
   path <- fixture("sas", "haven", "tagged-na.sas7bdat")
-  all_rows <- read_codes(path, missing_codes = TRUE)
+  all_rows <- add_missing_codes(read_haven(path), haven_missing_codes(path))
 
   expect_equal_data(
     read_codes(path, skip = 4, n_max = 3, missing_codes = TRUE),
