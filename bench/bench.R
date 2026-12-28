@@ -5,7 +5,13 @@
 #   R CMD INSTALL -l /tmp/prs-lib .
 #   R_LIBS=/tmp/prs-lib Rscript bench/bench.R [data_dir] [out_dir]
 #
-# For each file it times, as the median of 3 to 10 runs:
+# For each file it times, as the median of 3 runs:
+#
+# * `first read`: reading the whole file, with haven and with ferry, as the
+#   first read of a new R session (loading the package isn't timed);
+#
+# and, as the median of 3 to 10 runs in the same session, where ferry's reads
+# after the first one are faster:
 #
 # * `full`: reading the whole file, with haven and with ferry;
 # * `3 columns`: reading 3 of the columns (`col_select`);
@@ -57,6 +63,25 @@ time_median <- function(...) {
   stats::setNames(as.numeric(b$median), names(list(...)))
 }
 
+# The seconds `reader`, code of a function, takes to read `path` in a new R
+# session.
+time_first_read <- function(reader, path) {
+  code <- sprintf(
+    "read <- %s; cat(system.time(read(%s))[['elapsed']])",
+    reader,
+    encodeString(path, quote = "'")
+  )
+  rscript <- file.path(R.home("bin"), "Rscript")
+  seconds <- vapply(
+    1:3,
+    \(i) {
+      as.numeric(system2(rscript, c("-e", shQuote(code)), stdout = TRUE))
+    },
+    numeric(1)
+  )
+  stats::median(seconds)
+}
+
 results <- list()
 for (path in files) {
   ext <- tools::file_ext(path)
@@ -65,6 +90,13 @@ for (path in files) {
   cols <- utils::head(meta$variables$name, 3)
   message("Timing ", basename(path))
 
+  first <- c(
+    haven = time_first_read(
+      paste0("haven::read_", switch(ext, sas7bdat = "sas", zsav = "sav", ext)),
+      path
+    ),
+    ferry = time_first_read("ferry::read_readstat", path)
+  )
   full <- time_median(
     haven = haven_read(path),
     ferry = read_readstat(path)
@@ -83,11 +115,11 @@ for (path in files) {
     columns = nrow(meta$variables),
     size_mb = round(file.size(path) / 2^20),
     task = rep(
-      c("full", "3 columns", "1 thread"),
-      c(length(full), length(subset), 1L)
+      c("first read", "full", "3 columns", "1 thread"),
+      c(length(first), length(full), length(subset), 1L)
     ),
-    reader = c(names(full), names(subset), names(one_thread)),
-    seconds = signif(c(full, subset, one_thread), 3)
+    reader = c(names(first), names(full), names(subset), names(one_thread)),
+    seconds = signif(c(first, full, subset, one_thread), 3)
   )
 }
 results <- do.call(rbind, unname(results))

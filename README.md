@@ -223,26 +223,27 @@ Where `ferry` and `haven` differ, it is on purpose:
 
 ## Benchmark
 
-Median time in seconds to read whole files written by `haven`, on Apple
-M5, with R version 4.6.2 (2026-10-29), `ferry` 0.0.0.9000 and `haven`
-2.6.1:
+Median time in seconds to read whole files written by `haven`, as the
+first read of an R session, on Apple M5, with R version 4.6.2
+(2026-10-29), `ferry` 0.0.0.9000 and `haven` 2.6.1:
 
 | File             | Size (MB) | Rows × columns | haven | ferry | Speedup |
 |:-----------------|----------:|---------------:|------:|------:|--------:|
-| mixed.dta        |       179 | 2,000,000 × 18 |  3.14 |  0.21 |     15× |
-| mixed.sas7bdat   |       260 | 2,000,000 × 18 |  3.30 |  0.14 |     23× |
-| mixed.sav        |       287 | 2,000,000 × 18 |  3.33 |  0.20 |     17× |
-| mixed.xpt        |       257 | 2,000,000 × 18 |  3.68 |  0.17 |     22× |
-| mixed.zsav       |       169 | 2,000,000 × 18 |  3.87 |  0.44 |      9× |
-| strings.dta      |       549 |  1,000,000 × 4 |  1.73 |  1.06 |      2× |
-| strings.sas7bdat |       558 |  1,000,000 × 4 |  1.82 |  0.66 |      3× |
-| strings.sav      |       538 |  1,000,000 × 4 |  2.88 |  0.53 |      5× |
-| wide.dta         |       297 | 20,000 × 2,000 |  2.40 |  0.16 |     15× |
-| wide.sas7bdat    |       313 | 20,000 × 2,000 |  2.43 |  0.13 |     19× |
-| wide.sav         |       333 | 20,000 × 2,000 |  3.10 |  0.27 |     12× |
+| mixed.dta        |       179 | 2,000,000 × 18 |  2.78 |  0.17 |     16× |
+| mixed.sas7bdat   |       260 | 2,000,000 × 18 |  2.81 |  0.17 |     17× |
+| mixed.sav        |       287 | 2,000,000 × 18 |  2.82 |  0.23 |     12× |
+| mixed.xpt        |       257 | 2,000,000 × 18 |  3.45 |  0.17 |     21× |
+| mixed.zsav       |       169 | 2,000,000 × 18 |  3.20 |  0.33 |     10× |
+| strings.dta      |       549 |  1,000,000 × 4 |  1.42 |  0.21 |      7× |
+| strings.sas7bdat |       558 |  1,000,000 × 4 |  1.45 |  0.22 |      7× |
+| strings.sav      |       538 |  1,000,000 × 4 |  2.75 |  0.29 |      9× |
+| wide.dta         |       297 | 20,000 × 2,000 |  2.18 |  0.17 |     13× |
+| wide.sas7bdat    |       313 | 20,000 × 2,000 |  2.19 |  0.17 |     13× |
+| wide.sav         |       333 | 20,000 × 2,000 |  2.22 |  0.22 |     10× |
 
-`ferry` is 2 to 23 times faster than `haven` at reading a whole file,
-and 3 to 74 times faster at reading 3 of its columns.
+`ferry` is 7 to 21 times faster than `haven` at the first read of a
+whole file. Reading a file again in the same session, it is 9 to 59
+times faster, and 4 to 70 times faster at reading 3 of the columns.
 
 `mixed` is typical survey data (numbers, integer codes, short strings, a
 date, a labelled column); `wide` has 2,000 columns; `strings` has 3 long
