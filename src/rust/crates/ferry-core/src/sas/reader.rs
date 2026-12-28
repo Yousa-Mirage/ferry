@@ -5,6 +5,7 @@ use crate::page::PageReader;
 use crate::sas::metadata::read_metadata;
 use crate::source::{InMemorySource, LocalFileSource, ReadSeek, ReadSource};
 use crate::types::{Compression, Endian, Format, Header, Metadata};
+use crate::Diagnostics;
 use std::io::{BufReader, Seek, SeekFrom};
 use std::path::Path;
 use std::sync::Arc;
@@ -14,6 +15,7 @@ pub struct Sas7bdatReader {
     source: Arc<dyn ReadSource>,
     header: Header,
     metadata: Arc<Metadata>,
+    diagnostics: Option<Arc<Diagnostics>>,
     endian: Endian,
     format: Format,
 }
@@ -44,6 +46,7 @@ impl Sas7bdatReader {
             source,
             header,
             metadata: Arc::new(metadata),
+            diagnostics: None,
             endian,
             format,
         })
@@ -61,10 +64,12 @@ impl Sas7bdatReader {
 
     /// Record the problems the reads of this reader work around in
     /// `diagnostics`, starting with those opening the file did.
-    pub fn set_diagnostics(&mut self, diagnostics: Arc<crate::Diagnostics>) {
-        let metadata = Arc::make_mut(&mut self.metadata);
-        diagnostics.merge(std::mem::take(&mut metadata.opened));
-        metadata.diagnostics = Some(diagnostics);
+    pub fn set_diagnostics(&mut self, diagnostics: Arc<Diagnostics>) {
+        diagnostics.merge(self.metadata.opened.clone());
+        self.diagnostics = Some(diagnostics);
+    }
+    pub(crate) fn diagnostics(&self) -> Option<&Arc<Diagnostics>> {
+        self.diagnostics.as_ref()
     }
     pub fn header(&self) -> &Header {
         &self.header
@@ -87,12 +92,13 @@ pub(crate) fn data_reader_at_page_range(
     format: Format,
     page_number: usize,
     page_count: usize,
+    diagnostics: Option<Arc<Diagnostics>>,
 ) -> Result<DataReader<BufReader<Box<dyn ReadSeek>>>> {
     let byte_offset = header.header_length as u64 + page_number as u64 * header.page_length as u64;
     let mut file = BufReader::new(source.open_reader()?);
     file.seek(SeekFrom::Start(byte_offset))?;
     let page_reader = PageReader::new(file, header.clone(), endian, format);
-    let mut data_reader = DataReader::new(page_reader, Arc::clone(metadata))?;
+    let mut data_reader = DataReader::new(page_reader, Arc::clone(metadata), diagnostics)?;
     // DataReader::new() consumes at least one physical page, but may consume more if the
     // first page(s) of this worker's range are non-data-bearing (e.g. AMD pages, pure-metadata
     // META pages).  Using the actual count prevents the worker from reading into the next

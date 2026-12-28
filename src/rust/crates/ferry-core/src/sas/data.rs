@@ -3,6 +3,7 @@ use crate::decompressor::Decompressor;
 use crate::error::{Error, Result};
 use crate::page::{PageHeader, PageReader, PageSubheader};
 use crate::types::{Compression, Endian, Format, Metadata, PageType};
+use crate::{Diagnostics, WarningKind};
 use std::io::{Read, Seek};
 use std::sync::Arc;
 
@@ -10,6 +11,9 @@ use std::sync::Arc;
 pub struct DataReader<R: Read + Seek> {
     page_reader: PageReader<R>,
     metadata: Arc<Metadata>,
+    /// Where problems with the rows are recorded, which are numbered from 1 on, starting
+    /// with the first that this reads.
+    diagnostics: Option<Arc<Diagnostics>>,
     decompressor: Decompressor,
     current_row: usize,
     page_state: Option<PageState>,
@@ -100,12 +104,17 @@ const SH_ROW_UNREFERENCED: u8 = 0x0D;
 const MAX_EXPANSION: usize = 2056;
 
 impl<R: Read + Seek> DataReader<R> {
-    pub fn new(page_reader: PageReader<R>, metadata: Arc<Metadata>) -> Result<Self> {
+    pub fn new(
+        page_reader: PageReader<R>,
+        metadata: Arc<Metadata>,
+        diagnostics: Option<Arc<Diagnostics>>,
+    ) -> Result<Self> {
         let mut reader = Self {
             page_reader,
             decompressor: Decompressor::new(metadata.compression),
             decompress_buf: Vec::new(),
             metadata,
+            diagnostics,
             current_row: 0,
             page_state: None,
             moved_page: Vec::new(),
@@ -116,6 +125,10 @@ impl<R: Read + Seek> DataReader<R> {
         };
         reader.advance_page()?;
         Ok(reader)
+    }
+
+    pub fn diagnostics(&self) -> Option<&Arc<Diagnostics>> {
+        self.diagnostics.as_ref()
     }
 
     /// Limit reading to the next `n` data-bearing pages (page-limited parallel mode).
@@ -220,9 +233,9 @@ impl<R: Read + Seek> DataReader<R> {
                      and the row's data decodes to only {written} bytes"
                 )));
             }
-            if let Some(diagnostics) = &self.metadata.diagnostics {
-                // `current_row` is this row's index in the file: it advances once it's read.
-                diagnostics.warn(crate::WarningKind::CorruptRowLength, self.current_row + 1);
+            if let Some(diagnostics) = &self.diagnostics {
+                // `current_row` is this row's index: it advances once it's read.
+                diagnostics.warn(WarningKind::CorruptRowLength, self.current_row + 1);
             }
         } else if length < row_length {
             // Truly compressed subheader: decompress into the reusable buffer.
@@ -352,9 +365,10 @@ impl<R: Read + Seek> DataReader<R> {
         Ok(actual)
     }
 
-    /// Skip n rows
-    pub fn skip_rows(&mut self, n: usize) -> Result<()> {
-        let mut remaining = n.min(self.metadata.row_count.saturating_sub(self.current_row));
+    /// Skip `n` rows, or as many as there are. Returns how many.
+    pub fn skip_rows(&mut self, n: usize) -> Result<usize> {
+        let n = n.min(self.metadata.row_count.saturating_sub(self.current_row));
+        let mut remaining = n;
 
         while remaining > 0 {
             let available = self.rows_remaining_in_page();
@@ -372,7 +386,7 @@ impl<R: Read + Seek> DataReader<R> {
             remaining -= to_skip;
         }
 
-        Ok(())
+        Ok(n - remaining)
     }
 
     /// Rows (or, on a block page, physical row slots) that fit in the page from `offset`.

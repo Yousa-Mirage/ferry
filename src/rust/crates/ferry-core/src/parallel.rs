@@ -27,13 +27,14 @@ use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender, TryRecvError}
 use std::sync::Arc;
 use std::time::Duration;
 
-/// Decodes job `i` into zero or more batches, in file order.
-pub(crate) type BatchJob = dyn Fn(usize) -> ReadResult<Vec<RecordBatch>> + Send + Sync;
+/// Decodes job `i` into zero or more batches (or what a reader makes of them),
+/// in file order.
+pub(crate) type BatchJob<T = RecordBatch> = dyn Fn(usize) -> ReadResult<Vec<T>> + Send + Sync;
 
-type JobResult = (usize, ReadResult<Vec<RecordBatch>>);
+type JobResult<T> = (usize, ReadResult<Vec<T>>);
 
-pub(crate) struct ParallelBatches {
-    job: Arc<BatchJob>,
+pub(crate) struct ParallelBatches<T: Send + 'static = RecordBatch> {
+    job: Arc<BatchJob<T>>,
     n_jobs: usize,
     max_running: usize,
     window: usize,
@@ -44,17 +45,17 @@ pub(crate) struct ParallelBatches {
     /// Submitted but not yet handed out (running + finished and buffered).
     outstanding: usize,
     /// Finished jobs keyed by index.
-    done: BTreeMap<usize, ReadResult<Vec<RecordBatch>>>,
-    current: VecDeque<RecordBatch>,
-    tx: Sender<JobResult>,
-    rx: Receiver<JobResult>,
+    done: BTreeMap<usize, ReadResult<Vec<T>>>,
+    current: VecDeque<T>,
+    tx: Sender<JobResult<T>>,
+    rx: Receiver<JobResult<T>>,
     cancelled: Arc<AtomicBool>,
     finished: bool,
 }
 
-impl ParallelBatches {
+impl<T: Send + 'static> ParallelBatches<T> {
     /// Run `n_jobs` jobs with at most `max_running` executing at once.
-    pub(crate) fn new(n_jobs: usize, max_running: usize, job: Arc<BatchJob>) -> Self {
+    pub(crate) fn new(n_jobs: usize, max_running: usize, job: Arc<BatchJob<T>>) -> Self {
         let max_running = max_running.max(1);
         let (tx, rx) = channel();
         Self {
@@ -109,19 +110,19 @@ impl ParallelBatches {
         }
     }
 
-    fn accept(&mut self, (idx, result): JobResult) {
+    fn accept(&mut self, (idx, result): JobResult<T>) {
         self.running -= 1;
         self.done.insert(idx, result);
     }
 
-    fn take_ready(&mut self) -> Option<ReadResult<Vec<RecordBatch>>> {
+    fn take_ready(&mut self) -> Option<ReadResult<Vec<T>>> {
         let result = self.done.remove(&self.next_yield)?;
         self.next_yield += 1;
         self.outstanding -= 1;
         Some(result)
     }
 
-    fn wait(&mut self) -> JobResult {
+    fn wait(&mut self) -> JobResult<T> {
         if rayon::current_thread_index().is_none() {
             return match self.rx.recv() {
                 Ok(msg) => msg,
@@ -148,8 +149,8 @@ impl ParallelBatches {
     }
 }
 
-impl Iterator for ParallelBatches {
-    type Item = ReadResult<RecordBatch>;
+impl<T: Send + 'static> Iterator for ParallelBatches<T> {
+    type Item = ReadResult<T>;
 
     fn next(&mut self) -> Option<Self::Item> {
         loop {
@@ -188,7 +189,7 @@ impl Iterator for ParallelBatches {
     }
 }
 
-impl Drop for ParallelBatches {
+impl<T: Send + 'static> Drop for ParallelBatches<T> {
     fn drop(&mut self) {
         self.cancelled.store(true, Ordering::Relaxed);
         while self.running > 0 {
@@ -211,11 +212,11 @@ pub(crate) fn thread_count(threads: Option<usize>) -> usize {
 
 /// The batches of `n_jobs` jobs, run by `threads` threads: with one, each job
 /// runs in the caller's when its batches are asked for.
-pub(crate) fn job_batches(
+pub(crate) fn job_batches<T: Send + 'static>(
     n_jobs: usize,
     threads: usize,
-    job: Arc<BatchJob>,
-) -> Box<dyn Iterator<Item = ReadResult<RecordBatch>> + Send> {
+    job: Arc<BatchJob<T>>,
+) -> Box<dyn Iterator<Item = ReadResult<T>> + Send> {
     if threads > 1 && n_jobs > 1 {
         return Box::new(ParallelBatches::new(n_jobs, threads, job));
     }

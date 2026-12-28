@@ -36,6 +36,65 @@ test_that("rows worked around before a read fails are warned about before the er
   expect_snapshot(read_sas(path), error = TRUE)
 })
 
+# Work in a temporary directory for the rest of the calling test, holding the
+# SAS file "pages.sas7bdat" of 9000 rows on several pages, which are read by
+# several jobs if there are threads for them. The compressed rows `rows` have a
+# corrupt length, as `corrupt_sas_row_lengths()` makes it.
+local_corrupt_sas_pages <- function(rows, cut = FALSE, env = parent.frame()) {
+  withr::local_dir(withr::local_tempdir(.local_envir = env), .local_envir = env)
+  path <- "pages.sas7bdat"
+  df <- data.frame(row = 1:9000, text = strrep("a", 2000))
+  haven::write_sas(df, path, compress = "char")
+  corrupt_sas_row_lengths(path, rows, cut = cut)
+}
+
+test_that("the corrupt row length warning names rows of the file with any threads", {
+  path <- local_corrupt_sas_pages(c(3, 5000, 8800))
+
+  expect_snapshot(df <- read_sas(path, threads = 1))
+  expect_snapshot(df <- read_sas(path, threads = 4))
+})
+
+test_that("rows that aren't read aren't warned about with any threads", {
+  path <- local_corrupt_sas_pages(c(3, 4900, 5000, 8800))
+
+  expect_snapshot(df <- read_sas(path, skip = 2000, n_max = 3000, threads = 1))
+  expect_snapshot(df <- read_sas(path, skip = 2000, n_max = 3000, threads = 4))
+})
+
+test_that("rows after one a read fails at aren't warned about with any threads", {
+  path <- local_corrupt_sas_pages(c(3, 5000, 5001, 8800), c(FALSE, TRUE, FALSE))
+
+  expect_snapshot(read_sas(path, threads = 1), error = TRUE)
+  expect_snapshot(read_sas(path, threads = 4), error = TRUE)
+})
+
+test_that("a row that can't be read is no error if it isn't asked for", {
+  path <- local_corrupt_sas_pages(5000, cut = TRUE)
+
+  df <- data.frame(row = 1:4999, text = strrep("a", 2000))
+  expect_equal(read_ours(path, n_max = 4999, threads = 4), df)
+})
+
+test_that("only text that is read is counted as invalid with any threads", {
+  withr::local_dir(withr::local_tempdir())
+  text <- rep(strrep("a", 2000), 9000)
+  text[c(1, 1999, 2001, 5000, 5001, 9000)] <- "Dxsseldorf"
+  haven::write_sas(data.frame(text = text), "text.sas7bdat")
+  patch_file("text.sas7bdat", "Dxss", charToRaw("D\xfcss"))
+
+  for (threads in c(1, 4)) {
+    expect_snapshot(
+      df <- read_sas(
+        "text.sas7bdat",
+        skip = 2000,
+        n_max = 3000,
+        threads = threads
+      )
+    )
+  }
+})
+
 test_that("an intact compressed SAS file reads without a warning", {
   path <- fixture("sas", "data_pandas", "test2.sas7bdat")
 

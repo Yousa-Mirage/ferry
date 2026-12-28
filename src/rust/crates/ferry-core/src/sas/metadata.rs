@@ -932,7 +932,6 @@ impl MetadataBuilder {
             table,
             file_label,
             encoding_byte: self.encoding_byte,
-            diagnostics: None,
             opened: self.opened.take(),
         })
     }

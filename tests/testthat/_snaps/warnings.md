@@ -32,6 +32,94 @@
       Caused by error:
       ! Decompression failed: compressed row length 12860 exceeds the row length 809, and the row's data decodes to only 0 bytes
 
+# the corrupt row length warning names rows of the file with any threads
+
+    Code
+      df <- read_sas(path, threads = 1)
+    Condition
+      Warning in `read_sas()`:
+      3 compressed rows of 'pages.sas7bdat' record a length longer than a row.
+      i They were read as SAS reads such rows, up to the end of the row, but their values may be wrong.
+      i In rows 3, 5000, and 8800 of the file.
+
+---
+
+    Code
+      df <- read_sas(path, threads = 4)
+    Condition
+      Warning in `read_sas()`:
+      3 compressed rows of 'pages.sas7bdat' record a length longer than a row.
+      i They were read as SAS reads such rows, up to the end of the row, but their values may be wrong.
+      i In rows 3, 5000, and 8800 of the file.
+
+# rows that aren't read aren't warned about with any threads
+
+    Code
+      df <- read_sas(path, skip = 2000, n_max = 3000, threads = 1)
+    Condition
+      Warning in `read_sas()`:
+      2 compressed rows of 'pages.sas7bdat' record a length longer than a row.
+      i They were read as SAS reads such rows, up to the end of the row, but their values may be wrong.
+      i In rows 4900 and 5000 of the file.
+
+---
+
+    Code
+      df <- read_sas(path, skip = 2000, n_max = 3000, threads = 4)
+    Condition
+      Warning in `read_sas()`:
+      2 compressed rows of 'pages.sas7bdat' record a length longer than a row.
+      i They were read as SAS reads such rows, up to the end of the row, but their values may be wrong.
+      i In rows 4900 and 5000 of the file.
+
+# rows after one a read fails at aren't warned about with any threads
+
+    Code
+      read_sas(path, threads = 1)
+    Condition
+      Warning in `read_sas()`:
+      1 compressed row of 'pages.sas7bdat' records a length longer than a row.
+      i It was read as SAS reads such rows, up to the end of the row, but its values may be wrong.
+      i In row 3 of the file.
+      Error in `read_sas()`:
+      ! Can't read 'pages.sas7bdat'.
+      Caused by error:
+      ! Decompression failed: compressed row length 12296 exceeds the row length 2008, and the row's data decodes to only 0 bytes
+
+---
+
+    Code
+      read_sas(path, threads = 4)
+    Condition
+      Warning in `read_sas()`:
+      1 compressed row of 'pages.sas7bdat' records a length longer than a row.
+      i It was read as SAS reads such rows, up to the end of the row, but its values may be wrong.
+      i In row 3 of the file.
+      Error in `read_sas()`:
+      ! Can't read 'pages.sas7bdat'.
+      Caused by error:
+      ! Decompression failed: compressed row length 12296 exceeds the row length 2008, and the row's data decodes to only 0 bytes
+
+# only text that is read is counted as invalid with any threads
+
+    Code
+      df <- read_sas("text.sas7bdat", skip = 2000, n_max = 3000, threads = threads)
+    Condition
+      Warning in `read_sas()`:
+      2 text values of 'text.sas7bdat' have bytes that aren't valid UTF-8.
+      i Each invalid sequence was read as the replacement character U+FFFD.
+      i In column `text` (2 values).
+
+---
+
+    Code
+      df <- read_sas("text.sas7bdat", skip = 2000, n_max = 3000, threads = threads)
+    Condition
+      Warning in `read_sas()`:
+      2 text values of 'text.sas7bdat' have bytes that aren't valid UTF-8.
+      i Each invalid sequence was read as the replacement character U+FFFD.
+      i In column `text` (2 values).
+
 # the column text warning names the columns
 
     Code

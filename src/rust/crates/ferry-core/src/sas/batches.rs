@@ -10,9 +10,11 @@ use crate::sas::page::PageReader;
 use crate::sas::reader::{data_reader_at_page_range, Sas7bdatReader};
 use crate::sas::types::{Compression, Endian, Format, Header, Metadata};
 use crate::source::{plausible_rows, ReadSeek, ReadSource, MAX_COMPRESSION};
-use crate::ScanOptions;
+use crate::{Diagnostics, ScanOptions, WarningReport};
 use arrow_array::RecordBatch;
+use std::collections::VecDeque;
 use std::io::{BufReader, Read, Seek, SeekFrom};
+use std::iter::Enumerate;
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -46,7 +48,7 @@ pub(crate) fn batches(
     let row_count = plausible_rows(rows.len(), row_len, file_len, ratio);
     let batch_rows = opts.batch_rows(row_len);
     // No more threads than batches in the file, or in the rows if read alone.
-    let (header_rows, end) = (metadata.row_count, rows.end);
+    let (header_rows, expected) = (metadata.row_count, rows.len());
     let threads = opts.thread_count().min(header_rows.div_ceil(batch_rows));
     let scan = Scan {
         reader,
@@ -55,33 +57,23 @@ pub(crate) fn batches(
         decoder: Arc::new(decoder),
         batch_rows,
     };
-    let checked = |inner: BatchIter, expected: usize| RowCountChecked {
-        inner,
+
+    // Pages hold varying numbers of rows, so nothing says where row `start`
+    // is: a parallel read starts at the first row and drops those before it.
+    // That is only worth it if it keeps most of what it reads.
+    let batches = if threads <= 1 || rows.len() < rows.start {
+        Box::new(scan.serial(rows)?)
+    } else {
+        scan.parallel(rows, threads)?
+    };
+    let checked = RowCountChecked {
+        inner: batches,
         expected,
         seen: 0,
         done: false,
         header_rows,
     };
-
-    // Pages hold varying numbers of rows, so nothing says where row `start`
-    // is: a parallel read starts at the first row and drops those before it.
-    // That is only worth it if it keeps most of what it reads.
-    if threads <= 1 || rows.len() < rows.start {
-        let expected = rows.len();
-        let batches = scan.serial(rows)?;
-        let batches = checked(Box::new(batches), expected);
-        return Ok(Batches::new(schema, row_count, batches));
-    }
-    let from_first = checked(scan.parallel(end, threads)?, end);
-    if rows.start == 0 {
-        return Ok(Batches::new(schema, row_count, from_first));
-    }
-    let sliced = Sliced {
-        inner: Box::new(from_first),
-        skip: rows.start,
-        remaining: rows.len(),
-    };
-    Ok(Batches::new(schema, row_count, sliced))
+    Ok(Batches::new(schema, row_count, checked))
 }
 
 /// A read of a file's rows.
@@ -101,7 +93,11 @@ impl Scan<'_> {
         let mut file = BufReader::new(self.source.open_reader()?);
         file.seek(SeekFrom::Start(header.header_length as u64))?;
         let pages = PageReader::new(file, header, reader.endian(), reader.format());
-        let mut data = DataReader::new(pages, Arc::clone(&self.metadata))?;
+        let mut data = DataReader::new(
+            pages,
+            Arc::clone(&self.metadata),
+            reader.diagnostics().cloned(),
+        )?;
         if rows.start > 0 {
             data.skip_rows(rows.start)?;
         }
@@ -114,18 +110,18 @@ impl Scan<'_> {
         })
     }
 
-    /// The first `end` rows: those on MIX pages, which come first, read one
-    /// after another, then those on the pages after them, a range of pages per
-    /// job. Each page's place in the file is known whatever its type, and each
-    /// row is uncompressed on its own, so jobs share nothing.
-    fn parallel(&self, end: usize, threads: usize) -> ReadResult<BatchIter> {
+    /// The rows `rows`: those on MIX pages, which come first, read one after
+    /// another, then those on the pages after them, a range of pages per job.
+    /// Each page's place in the file is known whatever its type, and each row
+    /// is uncompressed on its own, so jobs share nothing.
+    fn parallel(&self, rows: Range<usize>, threads: usize) -> ReadResult<BatchIter> {
         let Self {
             reader, batch_rows, ..
         } = self;
         let (header, metadata) = (reader.header(), &self.metadata);
-        let mix_rows = metadata.mix_data_rows.min(end);
-        let on_mix_pages: BatchIter = if mix_rows > 0 {
-            Box::new(self.serial(0..mix_rows)?)
+        let mix_rows = metadata.mix_data_rows.min(rows.end);
+        let on_mix_pages: BatchIter = if rows.start < mix_rows {
+            Box::new(self.serial(rows.start..mix_rows)?)
         } else {
             Box::new(std::iter::empty())
         };
@@ -137,7 +133,7 @@ impl Scan<'_> {
         let total_pages = (data_len / header.page_length as u64) as usize;
         let first_page = metadata.first_data_page;
         let pages = total_pages.saturating_sub(first_page);
-        let remaining = end - mix_rows;
+        let remaining = rows.end - mix_rows;
         if pages == 0 || remaining == 0 {
             return Ok(on_mix_pages);
         }
@@ -153,7 +149,7 @@ impl Scan<'_> {
             pages,
         );
         let job_pages = (batch_rows / page_rows).max(1);
-        let job = PageJob {
+        let job = Arc::new(PageJob {
             source: Arc::clone(&self.source),
             header: header.clone(),
             metadata: Arc::clone(metadata),
@@ -161,14 +157,12 @@ impl Scan<'_> {
             format: reader.format(),
             decoder: Arc::clone(&self.decoder),
             batch_rows: *batch_rows,
-        };
-        let job: Arc<BatchJob> = Arc::new(move |i| {
-            let start = first_page + i * job_pages;
-            job.run(start, job_pages.min(total_pages - start))
+            pages: first_page..total_pages,
+            job_pages,
         });
         let n_jobs = pages.div_ceil(job_pages);
 
-        let whole_file = end == metadata.row_count;
+        let whole_file = rows.end == metadata.row_count;
         let threads = if whole_file {
             threads
         } else {
@@ -176,21 +170,32 @@ impl Scan<'_> {
             // it takes to get to `end`, so a few rows don't start them all.
             threads.min(remaining.div_ceil(page_rows * job_pages) + 1)
         };
-        let on_data_pages = job_batches(n_jobs, threads, job);
+        let run: Arc<BatchJob<PageRows>> = {
+            let job = Arc::clone(&job);
+            Arc::new(move |i| Ok(vec![job.run(i, 0..usize::MAX)]))
+        };
         // The pages of a compressed file can hold more rows than the file has.
-        if whole_file && metadata.compression == Compression::None {
-            return Ok(Box::new(on_mix_pages.chain(on_data_pages)));
-        }
-        Ok(Box::new(on_mix_pages.chain(Sliced {
-            inner: on_data_pages,
-            skip: 0,
-            remaining,
+        let end = if whole_file && metadata.compression == Compression::None {
+            usize::MAX
+        } else {
+            rows.end
+        };
+        Ok(Box::new(on_mix_pages.chain(DataPages {
+            jobs: job_batches(n_jobs, threads, run).enumerate(),
+            job,
+            diagnostics: reader.diagnostics().cloned(),
+            wanted: rows.start..end,
+            row: mix_rows,
+            batches: VecDeque::new(),
+            error: None,
         })))
     }
 }
 
 /// Decode the next `rows` rows of `data`, fewer at its end: `None` if there
-/// are none. `block` is a buffer reused between calls.
+/// are none. `block` is a buffer reused between calls. If a row can't be read,
+/// those before it are still decoded, so that their warnings are the same
+/// however the rows are split into batches.
 fn next_batch(
     data: &mut RowReader,
     decoder: &RowDecoder,
@@ -202,11 +207,16 @@ fn next_batch(
     let mut remaining = rows;
     while remaining > 0 {
         block.clear();
-        let n = data.read_rows_bulk(block_rows.min(remaining), block)?;
+        let read = data.read_rows_bulk(block_rows.min(remaining), block);
+        if !block.is_empty() {
+            batch
+                .get_or_insert_with(|| decoder.reporting_batch(rows, data.diagnostics()))
+                .push(block);
+        }
+        let n = read?;
         if n == 0 {
             break;
         }
-        batch.get_or_insert_with(|| decoder.batch(rows)).push(block);
         remaining -= n;
     }
     batch.map(BatchBuilder::finish).transpose()
@@ -233,7 +243,7 @@ impl Iterator for SerialBatches {
     }
 }
 
-/// Decodes ranges of a file's pages.
+/// Decodes the pages `pages` of a file, `job_pages` per job.
 struct PageJob {
     source: Arc<dyn ReadSource>,
     header: Header,
@@ -242,10 +252,62 @@ struct PageJob {
     format: Format,
     decoder: Arc<RowDecoder>,
     batch_rows: usize,
+    pages: Range<usize>,
+    job_pages: usize,
+}
+
+/// What a job read of its pages.
+#[derive(Default)]
+struct PageRows {
+    /// Rows skipped before `batches`.
+    skipped: usize,
+    batches: Vec<RecordBatch>,
+    /// Why it couldn't read the rows after `batches`.
+    error: Option<ReadError>,
+    /// Those of the rows in `batches` and before the `error`, numbered from the
+    /// first row on the pages.
+    warnings: Vec<WarningReport>,
+}
+
+impl PageRows {
+    fn len(&self) -> usize {
+        self.batches.iter().map(RecordBatch::num_rows).sum()
+    }
+
+    /// Skip the rows that aren't in `rows`, whose start is one of them.
+    fn keep(&mut self, rows: Range<usize>) {
+        self.skipped = rows.start;
+        let mut end = 0;
+        self.batches.retain_mut(|batch| {
+            let start = end;
+            end += batch.num_rows();
+            let kept = rows.start.max(start)..rows.end.min(end);
+            if !kept.is_empty() {
+                *batch = batch.slice(kept.start - start, kept.len());
+            }
+            !kept.is_empty()
+        });
+    }
 }
 
 impl PageJob {
-    fn run(&self, first_page: usize, pages: usize) -> ReadResult<Vec<RecordBatch>> {
+    /// Read the rows `rows` of those on the pages of job `i`.
+    fn run(&self, i: usize, rows: Range<usize>) -> PageRows {
+        let mut read = PageRows::default();
+        let diagnostics = Arc::new(Diagnostics::new());
+        read.error = self.read(i, rows, &diagnostics, &mut read).err();
+        read.warnings = diagnostics.take();
+        read
+    }
+
+    fn read(
+        &self,
+        i: usize,
+        rows: Range<usize>,
+        diagnostics: &Arc<Diagnostics>,
+        read: &mut PageRows,
+    ) -> ReadResult<()> {
+        let first_page = self.pages.start + i * self.job_pages;
         let mut data = data_reader_at_page_range(
             self.source.as_ref(),
             &self.header,
@@ -253,14 +315,84 @@ impl PageJob {
             self.endian,
             self.format,
             first_page,
-            pages,
+            self.job_pages.min(self.pages.end - first_page),
+            Some(Arc::clone(diagnostics)),
         )?;
-        let mut batches = Vec::new();
+        read.skipped = data.skip_rows(rows.start)?;
+        let mut remaining = rows.len();
         let mut block = Vec::new();
-        while let Some(batch) = next_batch(&mut data, &self.decoder, self.batch_rows, &mut block)? {
-            batches.push(batch);
+        while remaining > 0 {
+            let batch_rows = self.batch_rows.min(remaining);
+            let Some(batch) = next_batch(&mut data, &self.decoder, batch_rows, &mut block)? else {
+                break;
+            };
+            remaining -= batch.num_rows();
+            read.batches.push(batch);
         }
-        Ok(batches)
+        Ok(())
+    }
+}
+
+/// The rows `wanted` of a file, from the jobs that read its pages in order.
+///
+/// Only once the rows of the jobs before are counted is it known which rows of
+/// the file a job has read. If some of them aren't wanted, but have warnings or
+/// an error, it is run again without them.
+struct DataPages {
+    jobs: Enumerate<Box<dyn Iterator<Item = ReadResult<PageRows>> + Send>>,
+    job: Arc<PageJob>,
+    diagnostics: Option<Arc<Diagnostics>>,
+    wanted: Range<usize>,
+    /// The rows of the file before those of the next job.
+    row: usize,
+    /// What is left to return of the last job.
+    batches: VecDeque<RecordBatch>,
+    error: Option<ReadError>,
+}
+
+impl Iterator for DataPages {
+    type Item = ReadResult<RecordBatch>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        loop {
+            if let Some(batch) = self.batches.pop_front() {
+                return Some(Ok(batch));
+            }
+            if let Some(error) = self.error.take() {
+                return Some(Err(error));
+            }
+            if self.row >= self.wanted.end {
+                return None;
+            }
+            let (i, read) = self.jobs.next()?;
+            let mut read = match read {
+                Ok(read) => read,
+                Err(error) => return Some(Err(error)),
+            };
+            let wanted = self.wanted.start.saturating_sub(self.row)..self.wanted.end - self.row;
+            if read.error.is_none() && read.len() <= wanted.start {
+                self.row += read.len();
+                continue;
+            }
+            let all = wanted.start == 0 && read.len() <= wanted.end;
+            if read.error.is_some() || (!all && !read.warnings.is_empty()) {
+                read = self.job.run(i, wanted);
+            } else if !all {
+                read.keep(wanted);
+            }
+            let rows = read.len();
+            if let Some(diagnostics) = &self.diagnostics {
+                for report in &mut read.warnings {
+                    for row in &mut report.locations {
+                        *row += self.row;
+                    }
+                }
+                diagnostics.merge(read.warnings);
+            }
+            self.row += read.skipped + rows;
+            self.batches = read.batches.into();
+            self.error = read.error;
+        }
     }
 }
 
@@ -292,34 +424,6 @@ fn estimate_page_rows(
         })
     };
     read_count().map_or(average, |count| usize::from(count).clamp(1, average))
-}
-
-/// The rows of `inner` after the first `skip`, `remaining` at most.
-struct Sliced {
-    inner: BatchIter,
-    skip: usize,
-    remaining: usize,
-}
-
-impl Iterator for Sliced {
-    type Item = ReadResult<RecordBatch>;
-
-    fn next(&mut self) -> Option<Self::Item> {
-        while self.remaining > 0 {
-            let batch = match self.inner.next()? {
-                Ok(batch) => batch,
-                Err(e) => return Some(Err(e)),
-            };
-            let skipped = self.skip.min(batch.num_rows());
-            self.skip -= skipped;
-            let rows = (batch.num_rows() - skipped).min(self.remaining);
-            if rows > 0 {
-                self.remaining -= rows;
-                return Some(Ok(batch.slice(skipped, rows)));
-            }
-        }
-        None
-    }
 }
 
 /// Errors when the batches add up to other than `expected` rows.

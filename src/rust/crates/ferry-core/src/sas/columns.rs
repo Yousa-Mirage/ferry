@@ -2,7 +2,8 @@
 
 use crate::diagnostics::TextTally;
 use crate::output::{
-    missing_code_columns, select_columns, NumberLabels, OutputColumn, ReadResult, TextDecoder,
+    missing_code_columns, select_columns, BatchDiagnostics, NumberLabels, OutputColumn, ReadResult,
+    TextDecoder,
 };
 use crate::sas::catalog::{CatalogKey, CatalogMap};
 use crate::sas::constants::{
@@ -85,10 +86,11 @@ pub(crate) fn columns(
             ColumnType::Numeric => number_column(column, endian, labels),
             ColumnType::Character => {
                 let tally = {
-                    let diagnostics = metadata.diagnostics.clone();
                     let name = column.name.clone();
                     let encoding = get_encoding(metadata.encoding_byte);
-                    move || TextTally::new(diagnostics.as_ref(), i, &name, encoding)
+                    move |diagnostics: BatchDiagnostics| {
+                        TextTally::new(diagnostics, i, &name, encoding)
+                    }
                 };
                 text_column(
                     column,
@@ -155,7 +157,7 @@ fn text_column(
     encoding_byte: u8,
     null_if_empty: bool,
     labels: Option<&[(CatalogKey, String)]>,
-    tally: impl Fn() -> TextTally + Send + Sync + 'static,
+    tally: impl Fn(BatchDiagnostics) -> TextTally + Send + Sync + 'static,
 ) -> OutputColumn {
     let labels: Option<Arc<HashMap<String, String>>> = labels.map(|labels| {
         let labels = labels.iter().filter_map(|(key, label)| match key {
@@ -164,10 +166,10 @@ fn text_column(
         });
         Arc::new(labels.collect())
     });
-    OutputColumn::text(column.name.as_str(), field(column), move || {
+    OutputColumn::reporting_text(column.name.as_str(), field(column), move |diagnostics| {
         let mut text = SasText {
             latin1: (encoding_byte == LATIN1).then(String::new),
-            decoder: TextDecoder::new(get_encoding(encoding_byte), tally()),
+            decoder: TextDecoder::new(get_encoding(encoding_byte), tally(diagnostics)),
         };
         let labels = labels.clone();
         move |cell, out| match text.decode(trim_padded_c_string(cell)) {

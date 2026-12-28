@@ -5,7 +5,7 @@
 //! bytes. A [`RowDecoder`] holds them, and both the schema of the read and
 //! its batches come from it, so the two can't disagree.
 
-use crate::diagnostics::TextTally;
+use crate::diagnostics::{Diagnostics, TextTally};
 use crate::text_utils::{decode_field_into, up_to_nul};
 use crate::times::TimeKind;
 use crate::variables::label_field;
@@ -102,11 +102,17 @@ pub(crate) trait ColumnDecoder {
     fn finish(self: Box<Self>) -> ArrayRef;
 }
 
+/// Where the decoders of a batch record their warnings, for columns that don't
+/// have a place of their own: see [`OutputColumn::reporting_text`].
+pub(crate) type BatchDiagnostics<'a> = Option<&'a Arc<Diagnostics>>;
+
+type NewDecoder = dyn Fn(usize, BatchDiagnostics) -> Box<dyn ColumnDecoder> + Send + Sync;
+
 /// A column of a read: `new_decoder` makes the decoder of a batch, given the
 /// rows it will hold.
 pub(crate) struct OutputColumn {
     field: Field,
-    new_decoder: Box<dyn Fn(usize) -> Box<dyn ColumnDecoder> + Send + Sync>,
+    new_decoder: Box<NewDecoder>,
 }
 
 impl OutputColumn {
@@ -119,7 +125,7 @@ impl OutputColumn {
     ) -> Self {
         Self {
             field: Field::new(name, T::DATA_TYPE, true),
-            new_decoder: Box::new(move |rows| {
+            new_decoder: Box::new(move |rows, _| {
                 Box::new(Values::<T, _> {
                     field: field.clone(),
                     read: read.clone(),
@@ -160,12 +166,24 @@ impl OutputColumn {
     where
         W: FnMut(&[u8], &mut StringViewBuilder) + 'static,
     {
+        Self::reporting_text(name, field, move |_| new_writer())
+    }
+
+    /// [`Self::text`] whose warnings go where the batch's do.
+    pub(crate) fn reporting_text<W>(
+        name: impl Into<String>,
+        field: Range<usize>,
+        new_writer: impl Fn(BatchDiagnostics) -> W + Send + Sync + 'static,
+    ) -> Self
+    where
+        W: FnMut(&[u8], &mut StringViewBuilder) + 'static,
+    {
         Self {
             field: Field::new(name, DataType::Utf8View, true),
-            new_decoder: Box::new(move |rows| {
+            new_decoder: Box::new(move |rows, diagnostics| {
                 Box::new(Text {
                     field: field.clone(),
-                    write: new_writer(),
+                    write: new_writer(diagnostics),
                     builder: StringViewBuilder::with_capacity(rows),
                 })
             }),
@@ -244,9 +262,19 @@ impl RowDecoder {
 
     /// Start a batch of about `rows` rows.
     pub(crate) fn batch(&self, rows: usize) -> BatchBuilder<'_> {
+        self.reporting_batch(rows, None)
+    }
+
+    /// [`Self::batch`] whose warnings are recorded in `diagnostics`.
+    pub(crate) fn reporting_batch(
+        &self,
+        rows: usize,
+        diagnostics: BatchDiagnostics,
+    ) -> BatchBuilder<'_> {
+        let new_decoder = |c: &OutputColumn| (c.new_decoder)(rows, diagnostics);
         BatchBuilder {
             decoder: self,
-            columns: self.columns.iter().map(|c| (c.new_decoder)(rows)).collect(),
+            columns: self.columns.iter().map(new_decoder).collect(),
             rows: 0,
         }
     }
