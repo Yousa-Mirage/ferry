@@ -88,6 +88,9 @@ reading the data itself.
 \code{read_readstat_metadata()} will detect the format from the file extension,
 while \code{read_dta_metadata()}, \code{read_sas_metadata()}, \code{read_xpt_metadata()},
 \code{read_sav_metadata()} and \code{read_por_metadata()} read the specified format.
+
+Problems with the metadata of a damaged SAS file or catalog are worked around
+with a warning, as by \code{\link[=read_readstat]{read_readstat()}}.
 }
 \examples{
 path <- system.file("examples", "iris.sav", package = "haven")

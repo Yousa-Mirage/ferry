@@ -8,6 +8,9 @@
 #' while `read_dta_metadata()`, `read_sas_metadata()`, `read_xpt_metadata()`,
 #' `read_sav_metadata()` and `read_por_metadata()` read the specified format.
 #'
+#' Problems with the metadata of a damaged SAS file or catalog are worked around
+#' with a warning, as by [read_readstat()].
+#'
 #' @inheritParams read_readstat
 #' @param catalog_file ***Only for SAS files.*** Path to a SAS format catalog
 #'   (`.sas7bcat`) holding the value labels of a SAS data file, or `NULL`
@@ -126,15 +129,19 @@ metadata_impl <- function(
 ) {
   file <- check_path(path, call = call)
   format <- resolve_format(format, path, suffix = "_metadata", call = call)
+  catalog_path <- catalog_file
   catalog_file <- check_catalog_file(catalog_file, format, call = call)
   encoding <- check_encoding(encoding, format, call = call)
 
+  read_warnings <- ReadWarnings$new()
   meta <- rlang::try_fetch(
-    readstat_metadata(file, format, catalog_file, encoding),
+    readstat_metadata(file, format, read_warnings, catalog_file, encoding),
     error = function(cnd) {
+      warn_read(read_warnings$take(), path, format, catalog_path, call = call)
       cli::cli_abort("Can't read {.file {path}}.", parent = cnd, call = call)
     }
   )
+  warn_read(read_warnings$take(), path, format, catalog_path, call = call)
 
   variables <- list2DF(meta$variables)
   if (!anyDuplicated(variables$name)) {

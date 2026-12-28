@@ -62,17 +62,20 @@ impl ReadWarnings {
 /// `encoding` the text encoding of a Stata file, or `NULL`. Returns a named
 /// list: the file-level fields, the variables table as a list of columns, and
 /// the value labels and SPSS missing values as named lists keyed by variable.
+/// The warnings are recorded in `warnings`, as by `readstat_columns()`.
 /// @noRd
 #[savvy]
 fn readstat_metadata(
     path: &str,
     format: &str,
+    warnings: &ReadWarnings,
     catalog_file: Option<&str>,
     encoding: Option<&str>,
 ) -> savvy::Result<savvy::Sexp> {
     panics::as_errors(|| {
         let format = options::parse_format(format)?;
-        let meta = metadata::read_metadata(path, format, catalog_file, encoding)?;
+        let diagnostics = warnings.diagnostics.clone();
+        let meta = metadata::read_metadata(path, format, catalog_file, encoding, diagnostics)?;
         metadata::metadata_list(&meta)
     })
 }

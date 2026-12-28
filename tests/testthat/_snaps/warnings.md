@@ -139,6 +139,32 @@
       1 block of the SAS catalog 'formats.sas7bcat' couldn't be read in full.
       i Value labels in it may be missing, so some values may have no label.
 
+# the metadata of a SAS file has the warnings of its catalog and column text
+
+    Code
+      meta <- read_sas_metadata("names.sas7bdat", catalog_file = "formats.sas7bcat")
+    Condition
+      Warning in `read_sas_metadata()`:
+      1 column name, format or label of 'names.sas7bdat' points past the file's column text.
+      i It was read from the last block of column text, as ReadStat does, so it may be wrong.
+      i In column 1.
+      Warning in `read_sas_metadata()`:
+      1 block of the SAS catalog 'formats.sas7bcat' couldn't be read in full.
+      i Value labels in it may be missing, so some values may have no label.
+
+# the warnings of a SAS file whose metadata can't be read come before the error
+
+    Code
+      read_sas_metadata("arabic.sas7bdat", catalog_file = "formats.sas7bcat")
+    Condition
+      Warning in `read_sas_metadata()`:
+      'arabic.sas7bdat' is in the SAS encoding MACARABIC (code 70), which can't be decoded exactly.
+      i Its text was decoded as macintosh instead, so text other than ASCII may be wrong.
+      Error in `read_sas_metadata()`:
+      ! Can't read 'arabic.sas7bdat'.
+      Caused by error:
+      ! can't read the SAS format catalog: Invalid magic number in file header
+
 # a SAS encoding decoded as another is warned about
 
     Code

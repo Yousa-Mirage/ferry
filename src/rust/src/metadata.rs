@@ -6,9 +6,10 @@
 //! apart, keyed by their codes (`.a`, `.A`, `._`).
 
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use ferry_core::{
-    ReadStatFormat, ReadStatMetadata, ScanOptions, VariableMetadata, readstat_metadata,
+    Diagnostics, ReadStatFormat, ReadStatMetadata, ScanOptions, VariableMetadata, readstat_metadata,
 };
 use savvy::{
     NotAvailableValue, OwnedIntegerSexp, OwnedListSexp, OwnedRealSexp, OwnedStringSexp, Sexp,
@@ -17,16 +18,19 @@ use savvy::{
 use crate::error::ResultExt;
 use crate::options;
 
-/// `catalog_file` and `encoding` as the read options of the same names.
+/// `catalog_file` and `encoding` as the read options of the same names. The
+/// problems it works around are recorded in `diagnostics`.
 pub fn read_metadata(
     path: &str,
     format: ReadStatFormat,
     catalog_file: Option<&str>,
     encoding: Option<&str>,
+    diagnostics: Arc<Diagnostics>,
 ) -> savvy::Result<ReadStatMetadata> {
     let opts = ScanOptions {
         sas_catalog: catalog_file.map(PathBuf::from),
         stata_encoding: options::encoding(encoding)?,
+        diagnostics: Some(diagnostics),
         ..ScanOptions::default()
     };
     readstat_metadata(path, format, &opts).r_err()

@@ -216,7 +216,7 @@ pub struct ReadStatMetadata {
 /// What a file says about its data, read without decoding any.
 ///
 /// Of `opts`, only `sas_catalog` (the value labels of a SAS file, which the
-/// data file doesn't hold) and `stata_encoding` apply.
+/// data file doesn't hold), `stata_encoding` and `diagnostics` apply.
 pub fn readstat_metadata(
     path: impl AsRef<Path>,
     format: ReadStatFormat,
@@ -226,7 +226,10 @@ pub fn readstat_metadata(
     let non_empty = |s: &str| (!s.trim().is_empty()).then(|| s.trim().to_string());
     Ok(match format {
         ReadStatFormat::Sas => {
-            let reader = Sas7bdatReader::open_source(source)?;
+            let mut reader = Sas7bdatReader::open_source(source)?;
+            if let Some(diagnostics) = &opts.diagnostics {
+                reader.set_diagnostics(Arc::clone(diagnostics));
+            }
             let meta = reader.metadata();
             let mut variables = meta.table.clone();
             if let Some(catalog) = &sas_catalog(&reader, opts)? {

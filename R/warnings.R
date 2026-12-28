@@ -1,7 +1,8 @@
 # The warnings of a read. The Rust side records the problems it works around
-# while it decodes (on worker threads, where R can't be called), and `read_impl()` raises them here once
-# the data is read: one warning per kind of problem, of class
-# `ferry_warning_<kind>` and `ferry_warning`.
+# while it decodes (on worker threads, where R can't be called), and
+# `read_impl()` and `metadata_impl()` raise them here once the file is read: one
+# warning per kind of problem, of class `ferry_warning_<kind>` and
+# `ferry_warning`.
 
 # Raise the warnings in `reports` (from `ReadWarnings$take()`: a list per
 # report of a kind with `id`, `count`, `locations` and `details`, in the order

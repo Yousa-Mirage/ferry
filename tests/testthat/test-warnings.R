@@ -154,6 +154,35 @@ test_that("the catalog warning names the catalog", {
   expect_snapshot(df <- read_sas(path, catalog_file = "formats.sas7bcat"))
 })
 
+test_that("the metadata of a SAS file has the warnings of its catalog and column text", {
+  path <- normalizePath(fixture("sas", "haven", "hadley.sas7bdat"))
+  catalog <- normalizePath(fixture("sas", "haven", "formats.sas7bcat"))
+  withr::local_dir(withr::local_tempdir())
+  file.copy(path, "names.sas7bdat")
+  corrupt_sas_column_names("names.sas7bdat", 1)
+  file.copy(catalog, "formats.sas7bcat")
+  corrupt_catalog_label_count("formats.sas7bcat", "$GENDER")
+
+  expect_snapshot(
+    meta <- read_sas_metadata(
+      "names.sas7bdat",
+      catalog_file = "formats.sas7bcat"
+    )
+  )
+})
+
+test_that("the warnings of a SAS file whose metadata can't be read come before the error", {
+  withr::local_dir(withr::local_tempdir())
+  haven::write_sas(data.frame(x = "abc"), "arabic.sas7bdat")
+  set_sas_encoding("arabic.sas7bdat", 70)
+  writeBin(raw(1000), "formats.sas7bcat")
+
+  expect_snapshot(
+    read_sas_metadata("arabic.sas7bdat", catalog_file = "formats.sas7bcat"),
+    error = TRUE
+  )
+})
+
 test_that("a SAS encoding decoded as another is warned about", {
   withr::local_dir(withr::local_tempdir())
   haven::write_sas(data.frame(x = "abc"), "arabic.sas7bdat")

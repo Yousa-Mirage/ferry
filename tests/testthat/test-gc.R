@@ -48,7 +48,7 @@ test_that("metadata is protected from the garbage collector", {
   df$text <- labelled(c("a", "b"), na_values = "z")
   df$range <- labelled(c(1, 2), na_range = c(8, 9))
   path <- local_written(df, "sav")
-  read <- function() readstat_metadata(path, "spss", NULL, NULL)
+  read <- function() readstat_metadata(path, "spss", ReadWarnings$new())
   expected <- read()
 
   expect_equal(unique(with_gc_torture(read)), list(expected))
