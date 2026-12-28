@@ -410,6 +410,24 @@ stata_period_start <- function(x, unit) {
   )
 }
 
+# The columns of `path` with a %tC format (also left-aligned), whose values
+# count leap seconds.
+stata_leap_second_columns <- function(path) {
+  formats <- vapply(
+    haven::read_dta(path, n_max = 0),
+    haven_format,
+    character(1)
+  )
+  names(formats)[grepl("^%-?tC", formats)]
+}
+
+# The datetimes that `x`, which count the leap seconds since 1972, are on a
+# clock without them, by R's own list of leap seconds: as Stata's cofC() does.
+without_leap_seconds <- function(x) {
+  ends <- as.numeric(.leap.seconds) + seq_along(.leap.seconds)
+  x - findInterval(as.numeric(x), ends)
+}
+
 # Replace every occurrence of the ASCII text `from` in the file at `path` with
 # the bytes `to`, of the same length: to write text in encodings haven doesn't
 # (e.g. Windows-1252 in a Stata 13 file, as Stata 13 itself did).

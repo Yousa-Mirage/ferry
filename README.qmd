@@ -142,6 +142,7 @@ Where `ferry` and `haven` differ, it is on purpose:
 | Special missing values | tagged `NA`s | `NA`, and a column of codes with `missing_codes` |
 | Display formats and widths | attributes of the columns | in `read_readstat_metadata()` |
 | Stata `%tw`, `%tm`, `%tq`, `%th`, `%ty` | period counts | dates (start of the period) |
+| Stata `%tC` datetimes | off by the leap seconds they count | the clock time |
 | SAS `MONNAME` and `MINGUO` formats | day counts | dates |
 | Dates with a part of a day | keep it | whole days |
 | SPSS `DTIME` durations | `hms` | `difftime` |

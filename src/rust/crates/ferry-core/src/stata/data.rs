@@ -8,7 +8,8 @@ use crate::output::{
 use crate::parallel::FixedRows;
 use crate::source::{read_bytes, ReadSource};
 use crate::stata::dates::{
-    stata_date, stata_datetime, stata_time_format_kind, StataTimeFormatKind,
+    stata_date, stata_datetime, stata_datetime_with_leap_seconds, stata_time_format_kind,
+    StataTimeFormatKind,
 };
 use crate::stata::error::{Error, Result};
 use crate::stata::reader::StataReader;
@@ -262,6 +263,11 @@ fn time_column(
         StataTimeFormatKind::DateTime => {
             OutputColumn::times(name, field, TimeKind::DateTime, move |bytes| {
                 cell.read(bytes).map(stata_datetime)
+            })
+        }
+        StataTimeFormatKind::DateTimeWithLeapSeconds => {
+            OutputColumn::times(name, field, TimeKind::DateTime, move |bytes| {
+                cell.read(bytes).map(stata_datetime_with_leap_seconds)
             })
         }
     }

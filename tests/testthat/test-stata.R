@@ -1,4 +1,5 @@
 test_that("Stata period formats are dates (haven returns the period count)", {
+  # Three of the files also have datetimes with leap seconds, tested below.
   files <- c(
     "stata13_dates",
     "stata2_113",
@@ -22,12 +23,51 @@ test_that("Stata period formats are dates (haven returns the period count)", {
     for (col in names(units)) {
       expected[[col]] <- stata_period_start(expected[[col]], units[[col]])
     }
+    for (col in stata_leap_second_columns(path)) {
+      expected[[col]] <- without_leap_seconds(expected[[col]])
+    }
 
     expect_equal(
       read_ours(path),
       expected
     )
   }
+})
+
+test_that("Stata %tC datetimes don't count leap seconds (haven's are off by them)", {
+  # 23 leap seconds were before the first one, whose value is 1479596223000
+  # milliseconds since 1960, and none before the second one.
+  path <- fixture("stata", "stata2_117.dta")
+
+  expect_equal(
+    as.numeric(read_ours(path)$datetime_big_c),
+    as.numeric(as.POSIXct(
+      c("2006-11-19 22:56:40", "1959-12-31 23:35:20.41", NA),
+      tz = "UTC"
+    )),
+    tolerance = 1e-12
+  )
+})
+
+test_that("Stata %tC datetimes around leap seconds are those R's leap seconds give", {
+  path <- withr::local_tempfile(fileext = ".dta")
+  # Around the end of every leap second, and far from any.
+  ends <- .leap.seconds + seq_along(.leap.seconds)
+  times <- c(
+    outer(as.numeric(ends), c(-86400, -1.5, -1, -0.5, 0, 0.5, 86400), `+`),
+    -1e9,
+    0,
+    4e9
+  )
+  times <- as.POSIXct(times, tz = "UTC")
+  haven::write_dta(data.frame(x = times), path)
+  patch_file(path, "%tc", charToRaw("%tC"))
+
+  expect_equal(
+    as.numeric(read_ours(path)$x),
+    as.numeric(without_leap_seconds(times)),
+    tolerance = 1e-14
+  )
 })
 
 test_that("left-aligned Stata date formats (%-td, %-tc) are dates (haven misses them)", {
