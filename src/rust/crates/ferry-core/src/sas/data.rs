@@ -1021,7 +1021,7 @@ mod corrupt_length_tests {
 
     fn read(reader: &Sas7bdatReader, opts: &ScanOptions) -> crate::ReadResult<Rows> {
         let mut rows = Vec::new();
-        for batch in batches(reader, opts)? {
+        for batch in batches(reader, None, opts)? {
             rows.extend(test_utils::batch_rows(&batch?));
         }
         Ok(rows)

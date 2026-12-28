@@ -95,6 +95,15 @@ test_that("a SAS catalog labels numeric and character columns", {
   )
 })
 
+test_that("a SAS catalog that doesn't record its encoding is read in the data file's", {
+  meta <- read_sas_metadata(
+    test_file("haven/sas/utf8-catalog.sas7bdat"),
+    catalog_file = test_file("haven/sas/utf8-catalog.sas7bcat")
+  )
+
+  expect_equal(meta$missing_labels$x, c("\u00c1ple" = ".A", Zebra = ".Z"))
+})
+
 test_that("SAS dates and times are the ones haven's tests expect", {
   df <- read_ours(test_file("haven/sas/datetime.sas7bdat"))
 

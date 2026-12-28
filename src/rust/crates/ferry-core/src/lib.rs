@@ -21,10 +21,6 @@ pub use source::{InMemorySource, LocalFileSource, ReadSeek, ReadSource};
 pub use variables::VariableMetadata;
 
 pub(crate) use sas::buffer;
-pub use sas::catalog::{
-    read_sas7bcat, read_sas7bcat_from_source, read_sas7bcat_with_diagnostics, CatalogKey,
-    CatalogMap,
-};
 pub(crate) use sas::constants;
 pub(crate) use sas::data;
 pub(crate) use sas::decompressor;
@@ -36,7 +32,7 @@ pub(crate) use sas::types;
 pub use sas::{Compression, Endian, Error, Format, Result, Sas7bdatReader};
 
 use std::ops::Range;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 /// Default rows per batch for rows of `row_bytes` raw bytes: about 4MB of row data, the
@@ -72,9 +68,9 @@ pub struct ScanOptions {
     /// Add a column with the special (Stata, SAS) or user-defined (SPSS)
     /// missing values of a column, which read as null in the column itself.
     pub missing_codes: Option<MissingCodeOptions>,
-    /// A SAS format catalog (`.sas7bcat`) holding the value labels of SAS
-    /// columns, applied when `value_labels_as_strings`.
-    pub sas_catalog: Option<Arc<CatalogMap>>,
+    /// The path of a SAS format catalog (`.sas7bcat`) holding the value
+    /// labels of SAS columns, applied when `value_labels_as_strings`.
+    pub sas_catalog: Option<PathBuf>,
     /// The text encoding of Stata files, instead of the format's default
     /// (UTF-8 from format 118, else Windows-1252, as formats before 118
     /// don't record theirs).
@@ -164,7 +160,8 @@ pub fn readstat_batches_from_source(
             if let Some(diagnostics) = &opts.diagnostics {
                 reader.set_diagnostics(Arc::clone(diagnostics));
             }
-            sas::batches::batches(&reader, opts)
+            let catalog = sas_catalog(&reader, opts)?;
+            sas::batches::batches(&reader, catalog.as_ref(), opts)
         }
         ReadStatFormat::SasXpt => sas::xpt::batches(source, opts),
         ReadStatFormat::Stata => {
@@ -184,6 +181,21 @@ pub fn readstat_batches_from_source(
         }
         ReadStatFormat::Por => spss::por::batches(source.as_ref(), opts),
     }
+}
+
+/// The format catalog `opts` gives for the SAS file `reader` has open, if any.
+fn sas_catalog(
+    reader: &Sas7bdatReader,
+    opts: &ScanOptions,
+) -> Result<Option<sas::catalog::CatalogMap>> {
+    let Some(path) = &opts.sas_catalog else {
+        return Ok(None);
+    };
+    let source = LocalFileSource::new(path);
+    let encoding = reader.metadata().encoding_byte;
+    sas::catalog::read_catalog(&source, encoding, opts.diagnostics.as_deref())
+        .map(Some)
+        .map_err(|e| Error::Catalog(Box::new(e)))
 }
 
 /// What a file says about its data.
@@ -214,7 +226,7 @@ pub fn readstat_metadata(
             let reader = Sas7bdatReader::open_source(source)?;
             let meta = reader.metadata();
             let mut variables = meta.table.clone();
-            if let Some(catalog) = opts.sas_catalog.as_deref() {
+            if let Some(catalog) = &sas_catalog(&reader, opts)? {
                 for (variable, column) in variables.iter_mut().zip(&meta.columns) {
                     variable.value_labels = sas::value_labels::catalog_labels(catalog, column);
                 }

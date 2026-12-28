@@ -4,7 +4,7 @@ use crate::diagnostics::InvalidTextTally;
 use crate::output::{
     missing_code_columns, select_columns, NumberLabels, OutputColumn, ReadResult, TextDecoder,
 };
-use crate::sas::catalog::CatalogKey;
+use crate::sas::catalog::{CatalogKey, CatalogMap};
 use crate::sas::constants::{
     DATETIME_FORMATS, DATE_FORMATS, SAS_EPOCH_OFFSET_DAYS, SECONDS_PER_DAY, TIME_FORMATS,
 };
@@ -80,6 +80,7 @@ pub(crate) fn sas_time_to_nanos(seconds: f64) -> i64 {
 pub(crate) fn columns(
     metadata: &Metadata,
     endian: Endian,
+    catalog: Option<&CatalogMap>,
     opts: &ScanOptions,
 ) -> ReadResult<Vec<OutputColumn>> {
     let names: Vec<&str> = metadata.columns.iter().map(|c| c.name.as_str()).collect();
@@ -87,10 +88,7 @@ pub(crate) fn columns(
     let codes = missing_code_columns(&names, &selected, opts, |i| {
         metadata.columns[i].col_type == ColumnType::Numeric
     })?;
-    let catalog = opts
-        .sas_catalog
-        .as_deref()
-        .filter(|_| opts.value_labels_as_strings);
+    let catalog = catalog.filter(|_| opts.value_labels_as_strings);
 
     let mut columns = Vec::with_capacity(selected.len());
     for (&i, codes_name) in selected.iter().zip(codes) {

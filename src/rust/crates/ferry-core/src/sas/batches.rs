@@ -3,6 +3,7 @@
 
 use crate::output::{BatchBuilder, BatchIter, Batches, ReadError, ReadResult, RowDecoder};
 use crate::parallel::{job_batches, BatchJob};
+use crate::sas::catalog::CatalogMap;
 use crate::sas::columns::columns;
 use crate::sas::data::DataReader;
 use crate::sas::page::PageReader;
@@ -17,14 +18,19 @@ use std::sync::Arc;
 
 type RowReader = DataReader<BufReader<Box<dyn ReadSeek>>>;
 
-/// The rows `opts` asks for of the file `reader` has open, checked against
+/// The rows `opts` asks for of the file `reader` has open, labelled with
+/// `catalog` if `opts` asks for value labels, checked against
 /// the row count its header records: a file that yields fewer rows (truncated,
 /// or rows the reader could not find) or more is an error, never a silently
 /// different result.
-pub(crate) fn batches(reader: &Sas7bdatReader, opts: &ScanOptions) -> ReadResult<Batches> {
+pub(crate) fn batches(
+    reader: &Sas7bdatReader,
+    catalog: Option<&CatalogMap>,
+    opts: &ScanOptions,
+) -> ReadResult<Batches> {
     let metadata = reader.metadata();
     let row_len = metadata.row_length;
-    let decoder = RowDecoder::new(columns(metadata, reader.endian(), opts)?, row_len);
+    let decoder = RowDecoder::new(columns(metadata, reader.endian(), catalog, opts)?, row_len);
     let schema = decoder.schema();
     let rows = opts.row_range(metadata.row_count);
     // A dataset without variables has no rows, whatever its header's count.

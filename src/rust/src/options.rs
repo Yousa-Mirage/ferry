@@ -1,13 +1,10 @@
 //! Read options passed from R.
 
-use std::path::Path;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use encoding_rs::Encoding;
-use ferry_core::{
-    CatalogMap, Diagnostics, MissingCodeOptions, ReadStatFormat, ScanOptions, read_sas7bcat,
-    read_sas7bcat_with_diagnostics,
-};
+use ferry_core::{Diagnostics, MissingCodeOptions, ReadStatFormat, ScanOptions};
 use savvy::{ListSexp, NumericScalar, Sexp, StringSexp};
 
 /// The suffix of the column that holds a column's missing codes.
@@ -94,7 +91,6 @@ impl ReadOptions {
     /// The crate's options for this read, recording its warnings in
     /// `diagnostics`.
     pub fn scan_options(&self, diagnostics: Arc<Diagnostics>) -> savvy::Result<ScanOptions> {
-        let catalog = read_catalog(self.catalog_file.as_deref(), Some(&diagnostics))?;
         Ok(ScanOptions {
             columns: self.columns.clone(),
             offset: self.skip,
@@ -103,7 +99,7 @@ impl ReadOptions {
             value_labels_as_strings: self.value_labels,
             missing_string_as_null: self.empty_string_as_null,
             keep_user_missing: self.user_na,
-            sas_catalog: catalog.map(Arc::new),
+            sas_catalog: self.catalog_file.as_ref().map(PathBuf::from),
             stata_encoding: encoding(self.encoding.as_deref())?,
             missing_codes: self.missing_codes.as_ref().map(|codes| MissingCodeOptions {
                 columns: match codes {
@@ -132,23 +128,6 @@ pub fn encoding(label: Option<&str>) -> savvy::Result<Option<&'static Encoding>>
                 .ok_or_else(|| savvy::Error::new(format!("unknown encoding {label:?}")))
         })
         .transpose()
-}
-
-/// The SAS format catalog at `path`, if one is given, recording the blocks
-/// it can't read in full in `diagnostics`, if given.
-pub fn read_catalog(
-    path: Option<&str>,
-    diagnostics: Option<&Diagnostics>,
-) -> savvy::Result<Option<CatalogMap>> {
-    path.map(|path| {
-        let path = Path::new(path);
-        match diagnostics {
-            Some(diagnostics) => read_sas7bcat_with_diagnostics(path, diagnostics),
-            None => read_sas7bcat(path),
-        }
-        .map_err(|e| savvy::Error::new(format!("can't read the SAS format catalog: {e}")))
-    })
-    .transpose()
 }
 
 /// Option `name`, or `None` if it's NULL.

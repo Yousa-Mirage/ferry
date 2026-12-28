@@ -5,6 +5,9 @@ pub enum Error {
     #[error("Invalid magic number in file header")]
     InvalidMagicNumber,
 
+    #[error("can't read the SAS format catalog: {0}")]
+    Catalog(#[source] Box<Error>),
+
     #[error("Header too short: expected at least {expected} bytes, got {actual}")]
     HeaderTooShort { expected: usize, actual: usize },
 

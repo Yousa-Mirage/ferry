@@ -5,7 +5,7 @@
 //! and SAS's special missing values, which haven puts on tagged NAs, are kept
 //! apart, keyed by their codes (`.a`, `.A`, `._`).
 
-use std::sync::Arc;
+use std::path::PathBuf;
 
 use ferry_core::{
     ReadStatFormat, ReadStatMetadata, ScanOptions, VariableMetadata, readstat_metadata,
@@ -25,7 +25,7 @@ pub fn read_metadata(
     encoding: Option<&str>,
 ) -> savvy::Result<ReadStatMetadata> {
     let opts = ScanOptions {
-        sas_catalog: options::read_catalog(catalog_file, None)?.map(Arc::new),
+        sas_catalog: catalog_file.map(PathBuf::from),
         stata_encoding: options::encoding(encoding)?,
         ..ScanOptions::default()
     };

@@ -1,11 +1,10 @@
 use std::collections::HashMap;
 use std::io::{BufReader, Read, Seek, SeekFrom};
-use std::path::Path;
 
 use crate::sas::constants::MAGIC_NUMBER;
 use crate::sas::encoding;
 use crate::sas::error::{Error, Result};
-use crate::source::{LocalFileSource, ReadSource};
+use crate::source::ReadSource;
 
 pub const CATALOG_MAGIC_NUMBER: &[u8; 32] = &[
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xc2, 0xea, 0x81, 0x63,
@@ -63,7 +62,7 @@ struct Ctx {
 // These readers never panic on truncated/corrupt input: an out-of-bounds read
 // returns 0 rather than unwrapping. Catalog blocks are already parsed
 // best-effort (a malformed block is skipped, not treated as a hard file
-// error — see `read_sas7bcat`'s `if let Ok(..)`/`if let Some(..)` guards), so
+// error — see `read_catalog`'s `if let Ok(..)`/`if let Some(..)` guards), so
 // silently degrading to 0 here — which the existing `> 0` / length sanity
 // checks throughout this file already treat as "stop" — is consistent with
 // that design and far less invasive than threading `Result` through every
@@ -431,32 +430,19 @@ fn parse_block(data: &[u8], ctx: &Ctx) -> Block {
 // Public entry point
 // ---------------------------------------------------------------------------
 
-/// Read a `.sas7bcat` file and return a map of `format_name → [(code, label)]`.
+/// Parse the SAS format catalog `source`: the labels of each of its formats.
 ///
 /// Format names are normalised: trailing `.` stripped, uppercased.
 /// Numeric codes have the SAS negation already reversed (`code * -1`).
 /// Missing-value keys are `Missing(None)` (`.`) or `Missing(Some(tag))` (`.A`-`.Z`, `._`).
-pub fn read_sas7bcat(path: &Path) -> Result<CatalogMap> {
-    read_sas7bcat_from_source(&LocalFileSource::new(path))
-}
-
-/// [`read_sas7bcat`], recording the blocks it can't read in full (which it
-/// skips, or keeps the labels read of) in `diagnostics`.
-pub fn read_sas7bcat_with_diagnostics(
-    path: &Path,
-    diagnostics: &crate::Diagnostics,
-) -> Result<CatalogMap> {
-    read_catalog(&LocalFileSource::new(path), Some(diagnostics))
-}
-
-/// Read a `.sas7bcat` catalog from any [`ReadSource`], e.g. an in-memory
-/// buffer or a caller-supplied remote-object backend.
-pub fn read_sas7bcat_from_source(source: &dyn ReadSource) -> Result<CatalogMap> {
-    read_catalog(source, None)
-}
-
-fn read_catalog(
+///
+/// A catalog that doesn't record its encoding is read in the one of the data
+/// file it goes with, `data_encoding` (a SAS encoding byte), as haven does.
+/// Blocks that can't be read in full are skipped, or the labels read of them
+/// kept, and recorded in `diagnostics`.
+pub(crate) fn read_catalog(
     source: &dyn ReadSource,
+    data_encoding: u8,
     diagnostics: Option<&crate::Diagnostics>,
 ) -> Result<CatalogMap> {
     let file = source.open_reader()?;
@@ -476,7 +462,7 @@ fn read_catalog(
     let bswap = cfg!(target_endian = "little") ^ file_le;
     let pad1: usize = if hdr[35] == b'3' { 4 } else { 0 };
     let align1 = pad1;
-    let encoding_byte = hdr[70];
+    let encoding_byte = if hdr[70] == 0 { data_encoding } else { hdr[70] };
 
     // Header size at offset 196 + align1
     let header_size = r4(&hdr, 196 + align1, bswap) as i64;
