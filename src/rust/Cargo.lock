@@ -517,9 +517,9 @@ checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
 
 [[package]]
 name = "savvy"
-version = "0.11.0"
+version = "0.11.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "72807656f15001e0fb2c1cf5e24c4726e7a056388042e85dd70ef2b0b66e6e44"
+checksum = "593b7ee797adf57220dd20549c6602ba694ab7595da63436e155835ea2d9de38"
 dependencies = [
  "cc",
  "savvy-ffi",
@@ -528,9 +528,9 @@ dependencies = [
 
 [[package]]
 name = "savvy-bindgen"
-version = "0.11.0"
+version = "0.11.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c85c4753f377ed75bb900f2115ac57ab46f8c9127b65c12e68c2a27fed019cee"
+checksum = "a3907887da2f150028d8a86bc74606bdac95293c78d67c170aa0af6eee57da0a"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -539,18 +539,18 @@ dependencies = [
 
 [[package]]
 name = "savvy-ffi"
-version = "0.11.0"
+version = "0.11.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "99f91353893b33987eb57852fa8715367902934479811238701ed25e5d137627"
+checksum = "f40d93495bbb56ae638dce1b02c804942cf72f0b4d9b9faef6783d8b8d5f581e"
 dependencies = [
  "cc",
 ]
 
 [[package]]
 name = "savvy-macro"
-version = "0.11.0"
+version = "0.11.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "23f464674ae440b84f0d2b3c72720c148aafc6d24744b76be1b7247e32044ca6"
+checksum = "0357292019aca2853ba91792c2da7966b8421188e027739ab606c980b2daafe2"
 dependencies = [
  "proc-macro2",
  "quote",
