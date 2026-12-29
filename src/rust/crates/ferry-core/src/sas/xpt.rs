@@ -6,7 +6,7 @@ use crate::output::{
 use crate::parallel::FixedRows;
 use crate::sas::columns::{sas_time, time_kind};
 use crate::source::{ReadSource, read_bytes};
-use crate::text_utils::trim_trailing_pad;
+use crate::text_utils::{first_8_bytes, trim_trailing_pad};
 use crate::variables::VariableMetadata;
 use arrow_array::types::Float64Type;
 use std::io::{BufReader, Read, Seek, SeekFrom};
@@ -374,18 +374,7 @@ pub fn read_xpt_metadata(source: &dyn ReadSource) -> ReadResult<XptMetadata> {
 /// The number of an XPORT field: its bytes, padded with zeros to 8.
 #[inline]
 fn decode_xpt_numeric(field: &[u8]) -> Option<f64> {
-    let bits = if let Some(&field) = field.first_chunk::<8>() {
-        u64::from_be_bytes(field)
-    } else if let (Some(&first), Some(&last)) = (field.first_chunk::<4>(), field.last_chunk::<4>())
-    {
-        // Of 4 to 7 bytes, those in both are the same in both.
-        let first = u64::from(u32::from_be_bytes(first)) << 32;
-        first | u64::from(u32::from_be_bytes(last)) << (8 * (8 - field.len()))
-    } else {
-        let bytes = field.iter().zip((0..8).rev());
-        bytes.fold(0, |bits, (&byte, i)| bits | u64::from(byte) << (8 * i))
-    };
-    ibm_to_f64(bits)
+    ibm_to_f64(u64::from_be_bytes(first_8_bytes(field)))
 }
 
 /// The largest number of the format, but for its sign. It is how ReadStat (and

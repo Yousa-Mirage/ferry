@@ -3,12 +3,50 @@
 use encoding_rs::Encoding;
 
 /// Trim trailing space and NUL padding from a fixed-width string field.
-pub(crate) fn trim_trailing_pad(bytes: &[u8]) -> &[u8] {
-    let mut end = bytes.len();
-    while end > 0 && (bytes[end - 1] == b' ' || bytes[end - 1] == 0) {
-        end -= 1;
+///
+/// Wide fields are mostly padding, so this looks at many bytes at a time. Those
+/// of padding, 0x20 and 0, are the ones with no bits but that of a space.
+#[inline]
+pub(crate) fn trim_trailing_pad(mut bytes: &[u8]) -> &[u8] {
+    const SPACES: u64 = u64::from_ne_bytes([b' '; 8]);
+    while let Some((before, last)) = bytes.split_last_chunk::<32>()
+        && last.iter().fold(0, |bits, byte| bits | byte) & !b' ' == 0
+    {
+        bytes = before;
     }
-    &bytes[..end]
+    loop {
+        let (before, last) = match bytes.split_last_chunk::<8>() {
+            Some((before, last)) => (before, *last),
+            None => (&[][..], first_8_bytes(bytes)),
+        };
+        let text = u64::from_le_bytes(last) & !SPACES;
+        if text != 0 {
+            let padding = text.leading_zeros() as usize / 8;
+            return &bytes[..before.len() + 8 - padding];
+        }
+        if before.is_empty() {
+            return &[];
+        }
+        bytes = before;
+    }
+}
+
+/// The first 8 bytes of `bytes`, with zeros for those it doesn't have. For
+/// short fields this is faster than copying as many bytes as they have.
+#[inline]
+pub(crate) fn first_8_bytes(bytes: &[u8]) -> [u8; 8] {
+    if let Some(&first) = bytes.first_chunk::<8>() {
+        return first;
+    }
+    let word = if let (Some(&first), Some(&last)) = (bytes.first_chunk(), bytes.last_chunk()) {
+        // Of 4 to 7 bytes, those in both are the same in both.
+        let last = u64::from(u32::from_le_bytes(last));
+        u64::from(u32::from_le_bytes(first)) | last << (8 * (bytes.len() - 4))
+    } else {
+        let bytes = bytes.iter().enumerate();
+        bytes.fold(0, |word, (i, &byte)| word | u64::from(byte) << (8 * i))
+    };
+    word.to_le_bytes()
 }
 
 /// SAS's C-string convention for fixed-width character columns: trim trailing
@@ -19,7 +57,12 @@ pub(crate) fn trim_padded_c_string(bytes: &[u8]) -> &[u8] {
 }
 
 /// `bytes` before their first NUL, all of them if they have none.
+#[inline]
 pub(crate) fn up_to_nul(bytes: &[u8]) -> &[u8] {
+    // Few have one, and this is faster than looking for its position.
+    if !bytes.contains(&0) {
+        return bytes;
+    }
     match bytes.iter().position(|&b| b == 0) {
         Some(nul) => &bytes[..nul],
         None => bytes,
@@ -68,7 +111,7 @@ pub(crate) fn decode_field(bytes: &[u8], encoding: &'static Encoding) -> String 
 
 #[cfg(test)]
 mod tests {
-    use super::{decode_field, decode_field_into, up_to_nul};
+    use super::{decode_field, decode_field_into, first_8_bytes, trim_trailing_pad, up_to_nul};
     use encoding_rs::{
         BIG5, EUC_JP, EUC_KR, Encoding, GB18030, GBK, SHIFT_JIS, UTF_8, WINDOWS_1252,
     };
@@ -78,6 +121,36 @@ mod tests {
         assert_eq!(up_to_nul(b"ab\0cd\0"), b"ab");
         assert_eq!(up_to_nul(b"ab"), b"ab");
         assert_eq!(decode_field(b"ab\0cd", UTF_8), "ab");
+    }
+
+    #[test]
+    fn missing_bytes_are_zeros() {
+        let bytes = [1, 2, 3, 4, 5, 6, 7, 8, 9];
+        for len in 0..=bytes.len() {
+            let mut expected = [0; 8];
+            for (to, from) in expected.iter_mut().zip(&bytes[..len]) {
+                *to = *from;
+            }
+            assert_eq!(first_8_bytes(&bytes[..len]), expected);
+        }
+    }
+
+    #[test]
+    fn trailing_spaces_and_nuls_are_trimmed_from_text_of_any_length() {
+        for text_len in 0..80 {
+            for padding in 0..80 {
+                // The last byte differs from a space in one bit.
+                for last in [b'a', b'!', 0x60, 0x10, 0x80, 0xFF] {
+                    let mut text = vec![b' '; text_len];
+                    if let Some(byte) = text.last_mut() {
+                        *byte = last;
+                    }
+                    let mut field = text.clone();
+                    field.extend((0..padding).map(|i| if i % 3 == 1 { 0 } else { b' ' }));
+                    assert_eq!(trim_trailing_pad(&field), text);
+                }
+            }
+        }
     }
 
     /// `text` encoded in `encoding`.
