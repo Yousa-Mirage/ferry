@@ -51,8 +51,8 @@ read_readstat(path)
 - **Formats**: SAS (`.sas7bdat`, transport `.xpt` v5/v8), Stata (`.dta`
   formats 102 to 119) and SPSS (`.sav`, compressed `.zsav`, portable
   `.por`).
-- **Reading part of a file**: a subset of columns (`col_select`) or
-  a range of rows (`skip`, `n_max`).
+- **Reading part of a file**: a subset of columns (`col_select`) or a
+  range of rows (`skip`, `n_max`).
 - **Proper types**: dates, datetimes and times become `Date`, `POSIXct`
   (UTC) and `hms`, including Stata’s weekly to yearly periods, and SPSS
   durations become `difftime`; Stata `byte`/`int`/`long` are integers.
@@ -205,14 +205,15 @@ read_dta("old_chinese.dta", encoding = "GBK")
 ## Differences from `haven`
 
 `ferry` aims to read the same data as `haven`, and the tests confirm
-this. The test files are 572 SAS, Stata and SPSS files, from
+this. The test files are 584 SAS, Stata and SPSS files, from
 [polars_readstat](https://github.com/jrothbaum/polars_readstat/tree/master/crates/polars_readstat_rs/tests),
-written by many programs and versions, from Stata 104 to 119 and from
+written by many programs and versions, from Stata 102 to 119 and from
 32-bit SAS to compressed SPSS files.
 
-563 files read the identical values column by column as `haven`. The
-other 9 differ only in the ways listed below, and their tests check that
-the rest of the file still matches. The metadata of all files is the
+564 files have the identical values column by column as `haven` reads. 8
+differ only in the ways listed below, and their tests check that the
+rest of the file still matches. `haven` can’t read the other 12, which
+are also in the list. The metadata of the files that both read is the
 same too. The files of the test suites of `haven` and
 [`ReadStat`](https://github.com/WizardMac/ReadStat) are part of the
 tests as well.
@@ -227,12 +228,15 @@ Where `ferry` and `haven` differ, it is on purpose:
 | Display formats and widths | attributes of the columns | in `read_readstat_metadata()` |
 | Stata `%tw`, `%tm`, `%tq`, `%th`, `%ty` | period counts | dates (start of the period) |
 | Stata `%tC` datetimes | off by the leap seconds they count | the clock time |
-| SAS `MONNAME` and `MINGUO` formats | day counts | dates |
+| Stata date formats aligned to the left (`%-td`, `%-tc`) | numbers | dates |
+| SAS `MINGUO` format (Taiwanese dates) | day counts | dates |
+| Empty rows at the end of SAS transport v5 files | dropped | kept, unless they can be padding |
 | Dates with a part of a day | keep it | whole days |
 | SPSS `DTIME` durations | `hms` | `difftime` |
 | Stata formats 102 and 103 | error | read |
 | SAS files with no variables | error | empty tibble |
 | Bytes that aren’t valid in the file’s encoding | an error, or invalid text | U+FFFD, with a warning |
+| Damaged files | an error, or the data that could be read | an error, or the data with a warning |
 | Empty strings | `""` | `NA` (`empty_as_na = FALSE` keeps `""`) |
 
 ## Benchmark
