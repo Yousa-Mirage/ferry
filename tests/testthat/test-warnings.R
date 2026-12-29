@@ -1,4 +1,4 @@
-test_that("compressed SAS rows with a corrupt length are read as SAS does, with a warning", {
+test_that("compressed SAS rows with a corrupt length are read up to the end of the row, with a warning", {
   expected <- read_haven(fixture("sas", "data_pandas", "test2.sas7bdat"))
   path <- local_corrupt_sas(c(2, 4))
 

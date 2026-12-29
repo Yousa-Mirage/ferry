@@ -5,7 +5,7 @@
     Condition
       Warning in `read_sas()`:
       1 compressed row of 'corrupt.sas7bdat' records a length longer than a row.
-      i It was read as SAS reads such rows, up to the end of the row, but its values may be wrong.
+      i It was read up to the end of the row, but its values may be wrong.
       i In row 2 of the file.
 
 # the corrupt row length warning lists only the first five rows
@@ -15,7 +15,7 @@
     Condition
       Warning in `read_sas()`:
       10 compressed rows of 'corrupt.sas7bdat' record a length longer than a row.
-      i They were read as SAS reads such rows, up to the end of the row, but their values may be wrong.
+      i They were read up to the end of the row, but their values may be wrong.
       i In rows 1, 2, 3, 4, 5, and 5 more of the file.
 
 # rows worked around before a read fails are warned about before the error
@@ -25,7 +25,7 @@
     Condition
       Warning in `read_sas()`:
       1 compressed row of 'corrupt.sas7bdat' records a length longer than a row.
-      i It was read as SAS reads such rows, up to the end of the row, but its values may be wrong.
+      i It was read up to the end of the row, but its values may be wrong.
       i In row 2 of the file.
       Error in `read_sas()`:
       ! Can't read 'corrupt.sas7bdat'.
@@ -39,7 +39,7 @@
     Condition
       Warning in `read_sas()`:
       3 compressed rows of 'pages.sas7bdat' record a length longer than a row.
-      i They were read as SAS reads such rows, up to the end of the row, but their values may be wrong.
+      i They were read up to the end of the row, but their values may be wrong.
       i In rows 3, 5000, and 8800 of the file.
 
 ---
@@ -49,7 +49,7 @@
     Condition
       Warning in `read_sas()`:
       3 compressed rows of 'pages.sas7bdat' record a length longer than a row.
-      i They were read as SAS reads such rows, up to the end of the row, but their values may be wrong.
+      i They were read up to the end of the row, but their values may be wrong.
       i In rows 3, 5000, and 8800 of the file.
 
 # rows that aren't read aren't warned about with any threads
@@ -59,7 +59,7 @@
     Condition
       Warning in `read_sas()`:
       2 compressed rows of 'pages.sas7bdat' record a length longer than a row.
-      i They were read as SAS reads such rows, up to the end of the row, but their values may be wrong.
+      i They were read up to the end of the row, but their values may be wrong.
       i In rows 4900 and 5000 of the file.
 
 ---
@@ -69,7 +69,7 @@
     Condition
       Warning in `read_sas()`:
       2 compressed rows of 'pages.sas7bdat' record a length longer than a row.
-      i They were read as SAS reads such rows, up to the end of the row, but their values may be wrong.
+      i They were read up to the end of the row, but their values may be wrong.
       i In rows 4900 and 5000 of the file.
 
 # rows after one a read fails at aren't warned about with any threads
@@ -79,7 +79,7 @@
     Condition
       Warning in `read_sas()`:
       1 compressed row of 'pages.sas7bdat' records a length longer than a row.
-      i It was read as SAS reads such rows, up to the end of the row, but its values may be wrong.
+      i It was read up to the end of the row, but its values may be wrong.
       i In row 3 of the file.
       Error in `read_sas()`:
       ! Can't read 'pages.sas7bdat'.
@@ -93,7 +93,7 @@
     Condition
       Warning in `read_sas()`:
       1 compressed row of 'pages.sas7bdat' records a length longer than a row.
-      i It was read as SAS reads such rows, up to the end of the row, but its values may be wrong.
+      i It was read up to the end of the row, but its values may be wrong.
       i In row 3 of the file.
       Error in `read_sas()`:
       ! Can't read 'pages.sas7bdat'.
@@ -127,7 +127,7 @@
     Condition
       Warning in `read_sas()`:
       2 column names, formats or labels of 'names.sas7bdat' point past the file's column text.
-      i They were read from the last block of column text, as ReadStat does, so they may be wrong.
+      i They were read from the last block of column text, so they may be wrong.
       i In columns 1 and 3.
 
 # the catalog warning names the catalog
@@ -146,7 +146,7 @@
     Condition
       Warning in `read_sas_metadata()`:
       1 column name, format or label of 'names.sas7bdat' points past the file's column text.
-      i It was read from the last block of column text, as ReadStat does, so it may be wrong.
+      i It was read from the last block of column text, so it may be wrong.
       i In column 1.
       Warning in `read_sas_metadata()`:
       1 block of the SAS catalog 'formats.sas7bcat' couldn't be read in full.

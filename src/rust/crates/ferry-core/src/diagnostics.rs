@@ -24,16 +24,15 @@ pub enum WarningKind {
         decoded_as: &'static str,
     },
     /// A SAS column's name, format or label, or the file label, points past
-    /// the file's column text blocks, and was read from the last one, as
-    /// ReadStat does. Counted by text, located by column (1-based; the file
-    /// label has none).
+    /// the file's column text blocks, and was read from the last one, which is
+    /// a guess (ReadStat fails). Counted by text, located by column (1-based;
+    /// the file label has none).
     ColumnTextOutOfRange,
     /// Blocks of a SAS format catalog that couldn't be read in full: their
     /// value labels are missing, or some of them. Counted by block.
     UnreadableCatalogBlocks,
     /// A compressed SAS row records a length longer than a row. It was read
-    /// as SAS reads such a row, up to the end of the row, but its values may
-    /// be wrong. Located by its row in the file (1-based, rows SAS marked
+    /// up to the end of the row (haven fails), but its values may be wrong. Located by its row in the file (1-based, rows SAS marked
     /// deleted not counted).
     CorruptRowLength,
     /// Values of the column at `column` (0-based, in the file) named `name`

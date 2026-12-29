@@ -760,8 +760,8 @@ impl MetadataBuilder {
         length: usize,
         trim_start: bool,
     ) -> Result<String> {
-        // C++ code: get_column_text_substr uses text_idx to index into column_texts,
-        // and falls back to the last block if idx is out of range.
+        // An index past the blocks is read from the last one, which is a guess, with a
+        // warning. ReadStat fails.
         if self.column_texts.is_empty() {
             return Ok(String::new());
         }

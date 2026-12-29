@@ -81,7 +81,7 @@ warn_column_text_out_of_range <- function(reports, read) {
        label{?s} of {.file {read$path}} {cli::qty(count)}point{?s/} past the
        file's column text.",
       "i" = "{cli::qty(count)}{?It was/They were} read from the last block of
-             column text, as ReadStat does, so {?it/they} may be wrong.",
+             column text, so {?it/they} may be wrong.",
       "i" = where
     ),
     class = read_warning_class("column_text_out_of_range"),
@@ -114,8 +114,8 @@ warn_corrupt_row_length <- function(reports, read) {
       "{count_text(count)}{cli::qty(count)} compressed row{?s} of
        {.file {read$path}} {cli::qty(count)}record{?s/} a length longer than
        a row.",
-      "i" = "{cli::qty(count)}{?It was/They were} read as SAS reads such rows,
-             up to the end of the row, but {?its/their} values may be wrong.",
+      "i" = "{cli::qty(count)}{?It was/They were} read up to the end of the row,
+             but {?its/their} values may be wrong.",
       "i" = "In {locations_text('row', count, report$locations)} of the file."
     ),
     class = read_warning_class("corrupt_row_length"),

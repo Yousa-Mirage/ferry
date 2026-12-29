@@ -80,7 +80,7 @@ enum RowLocation {
         length: usize,
         /// Set when the pointer recorded an impossible length for a compressed row (longer
         /// than an uncompressed row): the length it recorded. `length` then runs to the end
-        /// of the page, and the row is decoded until it is full, as SAS does.
+        /// of the page, and the row is decoded until it is full.
         declared_length: Option<usize>,
     },
     /// In a subheader of another page, as SAS moved the row. It is read at this place in the
@@ -222,8 +222,9 @@ impl<R: Read + Seek> DataReader<R> {
         }
         if let Some(declared) = declared_length {
             // The pointer's length is corrupt. Decode from the row's start until the row is
-            // full, ignoring what follows, as SAS does (SAS reports "an internal error has
-            // occurred while reading a compressed file" and keeps the row).
+            // full, ignoring what follows. SAS does too, says polars_readstat's commit e079c669,
+            // which this is from: it reports "an internal error has occurred while reading a
+            // compressed file" and keeps the row. We have no SAS to check that with.
             let written = self
                 .decompressor
                 .decompress_into(raw_bytes, &mut self.decompress_buf)?;
@@ -963,7 +964,7 @@ mod corrupt_length_tests {
     }
 
     #[test]
-    fn compressed_row_with_a_corrupt_length_is_read_as_sas_does() {
+    fn compressed_row_with_a_corrupt_length_is_read_to_its_end() {
         let Some(files) = compressed_fixtures() else {
             return;
         };

@@ -221,12 +221,12 @@ it, which text in R can't hold, read up to that byte.
 \item \code{sas_encoding}: a SAS file in an encoding that can't be decoded exactly
 (e.g. MacArabic), or an unknown one, decoded as a similar encoding.
 \item \code{column_text_out_of_range}: SAS column names, formats or labels that
-point past the file's column text, read from its last block as ReadStat
-does.
+point past the file's column text, read from its last block. They may be
+wrong, and with a format, whether the column is of dates or times.
 \item \code{unreadable_catalog_blocks}: blocks of a SAS catalog that couldn't be
 read in full, so some value labels may be missing.
 \item \code{corrupt_row_length}: compressed SAS rows that record a length longer
-than a row, read as SAS reads them.
+than a row, read up to the end of the row. Their values may be wrong.
 }
 }
 }
