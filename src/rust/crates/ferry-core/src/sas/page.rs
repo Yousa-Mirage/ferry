@@ -1,7 +1,7 @@
-use crate::buffer::slice;
-use crate::error::{Error, Result};
+use crate::sas::buffer::slice;
+use crate::sas::error::{Error, Result};
 use crate::sas::subheader::SubheaderKind;
-use crate::types::{Endian, Format, Header, PageType, PAGE_FLAG_DELETED_ROWS};
+use crate::sas::types::{Endian, Format, Header, PageType, PAGE_FLAG_DELETED_ROWS};
 use std::io::{Read, Seek, SeekFrom};
 
 /// Page header containing metadata about the page
@@ -132,7 +132,7 @@ impl<R: Read + Seek> PageReader<R> {
         let start = (index as u64)
             .checked_mul(self.header.page_length as u64)
             .and_then(|at| at.checked_add(self.header.header_length as u64))
-            .ok_or_else(|| Error::ParseError(format!("no file has a page {index}")))?;
+            .ok_or_else(|| Error::Parse(format!("no file has a page {index}")))?;
         self.reader.seek(SeekFrom::Start(start))?;
         out.resize(self.header.page_length, 0);
         let read = self.reader.read_exact(out);
@@ -147,7 +147,7 @@ impl<R: Read + Seek> PageReader<R> {
         let at = index
             .checked_mul(self.subheader_size)
             .and_then(|at| at.checked_add(self.page_bit_offset + 8))
-            .ok_or_else(|| Error::ParseError(format!("no page has a subheader {index}")))?;
+            .ok_or_else(|| Error::Parse(format!("no page has a subheader {index}")))?;
         let pointer = slice(page, at, self.subheader_size)?;
         let int = |o: usize| {
             let n = self.integer_size;

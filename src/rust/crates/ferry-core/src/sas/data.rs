@@ -1,8 +1,8 @@
-use crate::buffer::slice;
-use crate::decompressor::Decompressor;
-use crate::error::{Error, Result};
-use crate::page::{PageHeader, PageReader, PageSubheader};
-use crate::types::{Compression, Endian, Format, Metadata, PageType};
+use crate::sas::buffer::slice;
+use crate::sas::decompressor::Decompressor;
+use crate::sas::error::{Error, Result};
+use crate::sas::page::{PageHeader, PageReader, PageSubheader};
+use crate::sas::types::{Compression, Endian, Format, Metadata, PageType};
 use crate::{Diagnostics, WarningKind};
 use std::io::{Read, Seek};
 use std::sync::Arc;
@@ -201,7 +201,7 @@ impl<R: Read + Seek> DataReader<R> {
                 ) || target.length == 0
                     || target.length > row_length
                 {
-                    return Err(Error::ParseError(format!(
+                    return Err(Error::Parse(format!(
                         "moved row points to page {} subheader {}, which holds no row",
                         moved.page, moved.subheader
                     )));
@@ -214,7 +214,7 @@ impl<R: Read + Seek> DataReader<R> {
             // The length of a row can be damaged, but not limited by that of a page:
             // compressed rows can be longer.
             if row_length / MAX_EXPANSION > length {
-                return Err(Error::DecompressionError(format!(
+                return Err(Error::Decompression(format!(
                     "a compressed row of {length} bytes can't decode to {row_length}"
                 )));
             }
@@ -229,7 +229,7 @@ impl<R: Read + Seek> DataReader<R> {
                 .decompressor
                 .decompress_into(raw_bytes, &mut self.decompress_buf)?;
             if written < row_length {
-                return Err(Error::DecompressionError(format!(
+                return Err(Error::Decompression(format!(
                     "compressed row length {declared} exceeds the row length {row_length}, \
                      and the row's data decodes to only {written} bytes"
                 )));
@@ -244,7 +244,7 @@ impl<R: Read + Seek> DataReader<R> {
                 .decompressor
                 .decompress_into(raw_bytes, &mut self.decompress_buf)?;
             if written != row_length {
-                return Err(Error::DecompressionError(format!(
+                return Err(Error::Decompression(format!(
                     "a compressed row decodes to {written} bytes instead of {row_length}"
                 )));
             }
@@ -292,9 +292,7 @@ impl<R: Read + Seek> DataReader<R> {
                 buf.extend_from_slice(&self.decompress_buf[..row_length]);
             } else {
                 let RowLocation::Here { offset, length, .. } = loc else {
-                    return Err(Error::ParseError(
-                        "moved row in an uncompressed file".into(),
-                    ));
+                    return Err(Error::Parse("moved row in an uncompressed file".into()));
                 };
                 buf.extend_from_slice(slice(self.page_reader.page_buffer(), offset, length)?);
             }
@@ -316,7 +314,7 @@ impl<R: Read + Seek> DataReader<R> {
         buf: &mut Vec<u8>,
         row_length: usize,
     ) -> Result<usize> {
-        if self.metadata.compression != crate::types::Compression::None {
+        if self.metadata.compression != crate::sas::types::Compression::None {
             return Ok(0);
         }
 
@@ -647,7 +645,7 @@ impl<R: Read + Seek> DataReader<R> {
                 SH_REFERENCE => {
                     // offset holds the page index + 1, length the subheader index + 1
                     if subheader.offset == 0 || subheader.length == 0 {
-                        return Err(Error::ParseError(
+                        return Err(Error::Parse(
                             "moved-row reference with no page or subheader".into(),
                         ));
                     }
@@ -658,7 +656,7 @@ impl<R: Read + Seek> DataReader<R> {
                     continue;
                 }
                 code => {
-                    return Err(Error::ParseError(format!(
+                    return Err(Error::Parse(format!(
                         "unsupported subheader compression code {code:#04x}"
                     )));
                 }
@@ -748,11 +746,11 @@ pub(crate) fn live_rows_on_flagged_page(
         .and_then(|v| v.checked_add(data_start as u64))
         .and_then(|v| v.checked_add(unused))
         .filter(|&v| v <= page.len() as u64)
-        .ok_or_else(|| Error::ParseError("deleted-row bitmap lies outside its page".into()))?
+        .ok_or_else(|| Error::Parse("deleted-row bitmap lies outside its page".into()))?
         as usize;
     let bitmap = page
         .get(bitmap_start..bitmap_start + row_count.div_ceil(8))
-        .ok_or_else(|| Error::ParseError("deleted-row bitmap lies outside its page".into()))?;
+        .ok_or_else(|| Error::Parse("deleted-row bitmap lies outside its page".into()))?;
     Ok((0..rows.min(row_count))
         .filter(|&i| bitmap[i / 8] & (0x80 >> (i % 8)) == 0)
         .map(|i| i as u32)
@@ -826,8 +824,8 @@ mod corrupt_length_tests {
     use crate::output::test_utils;
     use crate::sas::batches::batches;
     use crate::sas::reader::Sas7bdatReader;
+    use crate::sas::types::{Compression, Endian, Format};
     use crate::source::InMemorySource;
-    use crate::types::{Compression, Endian, Format};
     use crate::ScanOptions;
     use arrow_array::ArrayRef;
     use std::path::{Path, PathBuf};

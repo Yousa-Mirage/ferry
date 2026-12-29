@@ -9,7 +9,7 @@ pub enum Error {
     Catalog(#[source] Box<Error>),
 
     #[error("Decompression failed: {0}")]
-    DecompressionError(String),
+    Decompression(String),
 
     #[error("Invalid RLE command: 0x{0:02X}")]
     InvalidRleCommand(u8),
@@ -33,7 +33,7 @@ pub enum Error {
     Encoding(String),
 
     #[error("Parse error: {0}")]
-    ParseError(String),
+    Parse(String),
 }
 
 pub type Result<T> = std::result::Result<T, Error>;

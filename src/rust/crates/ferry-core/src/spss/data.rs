@@ -88,7 +88,7 @@ fn row_len(metadata: &Metadata) -> usize {
 fn data_start(metadata: &Metadata) -> Result<u64> {
     metadata
         .data_offset
-        .ok_or_else(|| Error::ParseError("missing data offset".to_string()))
+        .ok_or_else(|| Error::Parse("missing data offset".to_string()))
 }
 
 /// The columns `opts` asks for, each followed by its column of missing codes
@@ -471,7 +471,7 @@ impl RowGroups {
         if self.rows.cut_off {
             return Err(unexpected_end());
         }
-        Err(Error::ParseError(format!(
+        Err(Error::Parse(format!(
             "expected {} rows (as the header records), found {}; the file may be truncated or \
              damaged",
             self.recorded, self.found
@@ -629,7 +629,7 @@ fn inflate_zsav_block(compressed: &[u8], size: usize) -> Result<Vec<u8>> {
         .take(size as u64 + 1)
         .read_to_end(&mut out)?;
     if out.len() != size {
-        return Err(Error::ParseError("zsav block size mismatch".to_string()));
+        return Err(Error::Parse("zsav block size mismatch".to_string()));
     }
     Ok(out)
 }
@@ -894,19 +894,19 @@ fn read_zsav_index(
     // The header's own offset, the index's, and the index's length.
     file.read_exact(&mut header)?;
     if read_u64(&header, 0, endian) != start {
-        return Err(Error::ParseError("invalid zsav header offset".to_string()));
+        return Err(Error::Parse("invalid zsav header offset".to_string()));
     }
 
     file.seek(SeekFrom::Start(read_u64(&header, 8, endian)))?;
     // The bias, a zero, the block size and the number of blocks.
     file.read_exact(&mut header)?;
     let n_blocks = usize::try_from(read_i32(&header, 20, endian))
-        .map_err(|_| Error::ParseError("negative zsav block count".to_string()))?;
+        .map_err(|_| Error::Parse("negative zsav block count".to_string()))?;
 
     let entries = read_bytes(file, n_blocks * ENTRY_LEN)?;
     let block_len = |entry: &[u8], at: usize| {
         usize::try_from(read_i32(entry, at, endian))
-            .map_err(|_| Error::ParseError("negative zsav block size".to_string()))
+            .map_err(|_| Error::Parse("negative zsav block size".to_string()))
     };
     let (entries, _) = entries.as_chunks::<ENTRY_LEN>();
     entries

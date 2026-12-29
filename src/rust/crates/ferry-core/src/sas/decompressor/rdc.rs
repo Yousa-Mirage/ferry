@@ -1,5 +1,5 @@
 // RDC (SASYZCR2) decompression
-use crate::error::{Error, Result};
+use crate::sas::error::{Error, Result};
 
 // RDC command constants
 const SHORT_RLE: u8 = 0;
@@ -172,7 +172,7 @@ impl RdcDecompressor {
         max_output_size: usize,
     ) -> Result<usize> {
         if output_pos < offset {
-            return Err(Error::DecompressionError(format!(
+            return Err(Error::Decompression(format!(
                 "RDC: Invalid offset {} with current position {}",
                 offset, output_pos
             )));

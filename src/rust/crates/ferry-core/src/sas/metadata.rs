@@ -1,12 +1,12 @@
-use crate::buffer::Buffer;
-use crate::constants::*;
-use crate::data::mix_page_data_start;
-use crate::encoding;
-use crate::error::{Error, Result};
-use crate::page::{PageHeader, PageReader, PageSubheader};
+use crate::sas::buffer::Buffer;
+use crate::sas::constants::*;
+use crate::sas::data::mix_page_data_start;
+use crate::sas::encoding;
+use crate::sas::error::{Error, Result};
+use crate::sas::page::{PageHeader, PageReader, PageSubheader};
 use crate::sas::subheader::SubheaderKind;
+use crate::sas::types::{Column, ColumnType, Compression, Endian, Format, Header, Metadata};
 use crate::source::ReadSource;
-use crate::types::{Column, ColumnType, Compression, Endian, Format, Header, Metadata};
 use crate::variables::VariableMetadata;
 use std::io::{BufReader, Read, Seek, SeekFrom};
 
@@ -22,7 +22,7 @@ pub fn read_metadata(
     // that takes.
     let file_len = source.byte_len()?;
     if header.page_length as u64 > file_len {
-        return Err(Error::ParseError(format!(
+        return Err(Error::Parse(format!(
             "page of {} bytes in a file of {file_len}",
             header.page_length
         )));
@@ -46,7 +46,7 @@ fn read_metadata_inner<R: Read + Seek>(
     format: Format,
     stop_at_first_data_page: bool,
 ) -> Result<Metadata> {
-    use crate::types::PageType;
+    use crate::sas::types::PageType;
 
     let page_bit_offset: usize = match format {
         Format::Bit64 => 32,
@@ -135,7 +135,7 @@ fn read_metadata_inner<R: Read + Seek>(
                 let bitmap_rows = mix_row_count.min(total_rows);
                 let rows = max_fit.min(bitmap_rows);
                 let added = if page_header.has_deleted_rows {
-                    crate::data::live_rows_on_flagged_page(
+                    crate::sas::data::live_rows_on_flagged_page(
                         page_buffer,
                         format,
                         endian,
@@ -196,7 +196,7 @@ fn is_fast_stop_on_mix_page(
     page_length: usize,
     sas_release: &str,
 ) -> bool {
-    use crate::types::PageType;
+    use crate::sas::types::PageType;
 
     if !matches!(page_header.page_type, PageType::Mix) {
         return false;
@@ -804,7 +804,7 @@ impl MetadataBuilder {
         let total_row_count = self.row_count.ok_or(Error::MissingMetadata)?;
         let deleted_row_count = self.deleted_row_count.unwrap_or(0);
         if deleted_row_count > total_row_count {
-            return Err(Error::ParseError(format!(
+            return Err(Error::Parse(format!(
                 "header records {deleted_row_count} deleted rows but only {total_row_count} rows"
             )));
         }
@@ -813,24 +813,24 @@ impl MetadataBuilder {
         let column_count = resolved_column_count.ok_or(Error::MissingMetadata)?;
         let described = self.column_name_entries.len();
         if column_count > described {
-            return Err(Error::ParseError(format!(
+            return Err(Error::Parse(format!(
                 "header records {column_count} columns, but the file describes {described}"
             )));
         }
         // Rows of gigabytes can only be damage, and would take that much memory.
         if i32::try_from(row_length).is_err() {
-            return Err(Error::ParseError(format!("rows of {row_length} bytes")));
+            return Err(Error::Parse(format!("rows of {row_length} bytes")));
         }
         let described = self.column_attr_entries.len();
         if column_count > described {
-            return Err(Error::ParseError(format!(
+            return Err(Error::Parse(format!(
                 "header records {column_count} columns, but the file says where {described} are"
             )));
         }
         for (i, entry) in self.column_attr_entries[..column_count].iter().enumerate() {
             entry
                 .check(row_length)
-                .map_err(|problem| Error::ParseError(format!("column {} {problem}", i + 1)))?;
+                .map_err(|problem| Error::Parse(format!("column {} {problem}", i + 1)))?;
         }
         let mix_page_row_count = self.mix_page_row_count.unwrap_or(total_row_count);
 
@@ -940,7 +940,7 @@ impl MetadataBuilder {
 #[cfg(test)]
 mod tests {
     use super::{sas_format, ColumnAttrEntry};
-    use crate::types::ColumnType;
+    use crate::sas::types::ColumnType;
 
     #[test]
     fn columns_have_to_be_in_the_row() {

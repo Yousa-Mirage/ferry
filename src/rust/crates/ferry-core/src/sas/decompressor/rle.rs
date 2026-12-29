@@ -1,5 +1,5 @@
 // RLE (SASYZCRL) decompression
-use crate::error::{Error, Result};
+use crate::sas::error::{Error, Result};
 
 // RLE command constants (from ReadStat)
 const COPY64: u8 = 0x00;

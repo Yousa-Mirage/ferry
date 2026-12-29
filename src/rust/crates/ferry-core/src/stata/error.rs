@@ -18,7 +18,7 @@ pub enum Error {
     Utf8(#[from] std::str::Utf8Error),
 
     #[error("Parse error: {0}")]
-    ParseError(String),
+    Parse(String),
 }
 
 pub type Result<T> = std::result::Result<T, Error>;

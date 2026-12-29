@@ -1,5 +1,5 @@
-use crate::error::{Error, Result};
-use crate::types::{Endian, Format};
+use crate::sas::error::{Error, Result};
+use crate::sas::types::{Endian, Format};
 use byteorder::{BigEndian, LittleEndian, ReadBytesExt};
 use std::borrow::Cow;
 use std::io::Cursor;

@@ -126,7 +126,7 @@ impl<R: Read> PorStream<R> {
             }
             let mut byte = [0u8; 1];
             if self.inner.read(&mut byte)? == 0 {
-                return Err(Error::ParseError("unexpected EOF in POR stream".into()));
+                return Err(Error::Parse("unexpected EOF in POR stream".into()));
             }
             match byte[0] {
                 b'\r' => {}
@@ -187,7 +187,7 @@ impl<R: Read> PorStream<R> {
             if c2 == b'.' {
                 return Ok(f64::NAN);
             }
-            return Err(Error::ParseError(format!(
+            return Err(Error::Parse(format!(
                 "POR: expected '.' after '*', got '{}'",
                 c2 as char
             )));
@@ -250,7 +250,7 @@ impl<R: Read> PorStream<R> {
 // Format: [-] integer_digits [. frac_digits] [+|- exp_digits]
 // Missing = "*." (handled by caller).
 fn parse_base30_double(chars: &[u8]) -> Result<f64> {
-    base30::parse(chars).map_err(|e| Error::ParseError(format!("POR: {e}")))
+    base30::parse(chars).map_err(|e| Error::Parse(format!("POR: {e}")))
 }
 
 /// `number` as a count, length or code, all of which fit in an `i32` too.
@@ -258,7 +258,7 @@ fn parse_integer(number: f64) -> Result<u32> {
     if number.fract() == 0.0 && (0.0..=f64::from(i32::MAX)).contains(&number) {
         Ok(number as u32)
     } else {
-        Err(Error::ParseError(format!("POR: invalid integer: {number}")))
+        Err(Error::Parse(format!("POR: invalid integer: {number}")))
     }
 }
 
@@ -337,7 +337,7 @@ fn read_por_header<R: Read>(stream: &mut PorStream<R>) -> Result<PorMetadata> {
         .map(|_| stream.read_char())
         .collect::<Result<Vec<u8>>>()?;
     if sig_bytes != b"SPSSPORT" {
-        return Err(Error::ParseError(format!(
+        return Err(Error::Parse(format!(
             "not a POR file: signature {:?}",
             String::from_utf8_lossy(&sig_bytes)
         )));
@@ -476,7 +476,7 @@ fn read_por_header<R: Read>(stream: &mut PorStream<R>) -> Result<PorMetadata> {
             }
             b'F' => break, // start of data
             _ => {
-                return Err(Error::ParseError(format!(
+                return Err(Error::Parse(format!(
                     "POR: unexpected tag '{}' (0x{:02x})",
                     tag as char, tag
                 )));
@@ -485,7 +485,7 @@ fn read_por_header<R: Read>(stream: &mut PorStream<R>) -> Result<PorMetadata> {
     }
 
     if variables.len() != recorded_variables as usize {
-        return Err(Error::ParseError(format!(
+        return Err(Error::Parse(format!(
             "POR: expected {recorded_variables} variables (as the header records), found {}",
             variables.len()
         )));
@@ -499,9 +499,9 @@ fn read_por_header<R: Read>(stream: &mut PorStream<R>) -> Result<PorMetadata> {
 
 /// The variable a missing-value or label record applies to: the last one.
 fn last_variable(variables: &mut [PorVariable], tag: u8) -> Result<&mut PorVariable> {
-    variables.last_mut().ok_or_else(|| {
-        Error::ParseError(format!("POR: record '{}' before any variable", tag as char))
-    })
+    variables
+        .last_mut()
+        .ok_or_else(|| Error::Parse(format!("POR: record '{}' before any variable", tag as char)))
 }
 
 /// The values of a column read so far.
@@ -645,7 +645,7 @@ fn read_por_data<R: Read>(
                 if i == 0 {
                     return Ok(row.saturating_sub(opts.offset));
                 }
-                return Err(Error::ParseError("POR: Z in middle of row".into()));
+                return Err(Error::Parse("POR: Z in middle of row".into()));
             }
         }
         row += 1;

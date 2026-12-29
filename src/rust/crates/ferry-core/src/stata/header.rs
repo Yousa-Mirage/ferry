@@ -95,7 +95,7 @@ fn read_tag<R: Read>(reader: &mut R, tag: &[u8]) -> Result<()> {
     let mut buf = vec![0u8; tag.len()];
     reader.read_exact(&mut buf)?;
     if buf != tag {
-        return Err(Error::ParseError(format!(
+        return Err(Error::Parse(format!(
             "expected tag {:?}, got {:?}",
             String::from_utf8_lossy(tag),
             String::from_utf8_lossy(&buf)

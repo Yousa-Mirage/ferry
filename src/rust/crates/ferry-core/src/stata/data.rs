@@ -365,7 +365,7 @@ fn read_tag<R: Read>(reader: &mut R, tag: &[u8]) -> Result<()> {
     let mut buf = vec![0u8; tag.len()];
     reader.read_exact(&mut buf)?;
     if buf != tag {
-        return Err(Error::ParseError(format!(
+        return Err(Error::Parse(format!(
             "expected tag {:?}, got {:?}",
             String::from_utf8_lossy(tag),
             String::from_utf8_lossy(&buf)
@@ -422,7 +422,7 @@ fn load_strls(
         if &tag == b"GSO" {
             let (key, data_type, len) = read_strl_header(reader, endian, ds_format)?;
             if len < 0 {
-                return Err(Error::ParseError("negative strl length".to_string()));
+                return Err(Error::Parse("negative strl length".to_string()));
             }
             // Text, or bytes that needn't be text, of which this reads what is
             // before the first NUL, like ReadStat.
@@ -443,7 +443,7 @@ fn load_strls(
             read_tag(reader, b"trls>")?;
             break;
         } else {
-            return Err(Error::ParseError("invalid strls tag".to_string()));
+            return Err(Error::Parse("invalid strls tag".to_string()));
         }
     }
 

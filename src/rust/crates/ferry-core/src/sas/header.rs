@@ -1,7 +1,7 @@
-use crate::buffer::Buffer;
-use crate::constants::{HEADER_SIZE, MAGIC_NUMBER};
-use crate::error::{Error, Result};
-use crate::types::{Endian, Format, Header};
+use crate::sas::buffer::Buffer;
+use crate::sas::constants::{HEADER_SIZE, MAGIC_NUMBER};
+use crate::sas::error::{Error, Result};
+use crate::sas::types::{Endian, Format, Header};
 use std::io::{Read, Seek, SeekFrom};
 
 /// Check the file header, validate magic number, and detect endian/format

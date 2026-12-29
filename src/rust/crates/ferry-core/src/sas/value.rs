@@ -1,4 +1,4 @@
-use crate::types::Endian;
+use crate::sas::types::Endian;
 
 fn decode_numeric_bits(endian: Endian, bytes: &[u8]) -> u64 {
     let width = bytes.len().min(8);

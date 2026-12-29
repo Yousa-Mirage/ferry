@@ -10,7 +10,7 @@ pub fn read_header<R: Read>(reader: &mut R) -> Result<Header> {
 
     let rec_type = &buf[0..4];
     if rec_type != b"$FL2" && rec_type != b"$FL3" {
-        return Err(Error::ParseError("invalid SPSS header".to_string()));
+        return Err(Error::Parse("invalid SPSS header".to_string()));
     }
 
     let layout_little = read_i32(&buf[64..68], Endian::Little);
@@ -21,7 +21,7 @@ pub fn read_header<R: Read>(reader: &mut R) -> Result<Header> {
     } else if matches!(layout_big, 2 | 3) {
         Endian::Big
     } else {
-        return Err(Error::ParseError("unknown SPSS layout code".to_string()));
+        return Err(Error::Parse("unknown SPSS layout code".to_string()));
     };
 
     let nominal_case_size = read_i32(&buf[68..72], endian);

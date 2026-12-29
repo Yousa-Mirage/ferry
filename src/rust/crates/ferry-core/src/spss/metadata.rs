@@ -265,7 +265,7 @@ pub fn read_metadata<R: Read + Seek>(reader: &mut R, header: &Header) -> Result<
                 break;
             }
             _ => {
-                return Err(Error::ParseError(format!(
+                return Err(Error::Parse(format!(
                     "unknown SPSS record type {}",
                     rec_type
                 )))
@@ -317,7 +317,7 @@ fn coalesce_very_long_strings(
         };
         let segments = variables.get(i..end).unwrap_or_default();
         if segments.is_empty() || !segments.iter().enumerate().all(is_segment) {
-            return Err(Error::ParseError(format!(
+            return Err(Error::Parse(format!(
                 "the variables after {} aren't the rest of a string of {string_len} bytes",
                 variables[i].name
             )));
@@ -365,7 +365,7 @@ fn read_variable_record<R: Read + Seek>(
     let has_label = read_i32(&buf[4..8], header.endian);
     let n_missing = read_i32(&buf[8..12], header.endian);
     if !(-3..=3).contains(&n_missing) {
-        return Err(Error::ParseError(format!(
+        return Err(Error::Parse(format!(
             "invalid number of missing values: {n_missing}"
         )));
     }
@@ -376,9 +376,7 @@ fn read_variable_record<R: Read + Seek>(
         let variable = variables
             .last_mut()
             .filter(|v| v.var_type == VarType::Str)
-            .ok_or_else(|| {
-                Error::ParseError("string continuation without base variable".to_string())
-            })?;
+            .ok_or_else(|| Error::Parse("string continuation without base variable".to_string()))?;
         variable.width += 1;
         *current_offset += 1;
         // Some files repeat the string's label or missing values here.
@@ -393,7 +391,7 @@ fn read_variable_record<R: Read + Seek>(
 
     // Longer strings are stored as several variables.
     if typ > 255 {
-        return Err(Error::ParseError(format!("string variable of {typ} bytes")));
+        return Err(Error::Parse(format!("string variable of {typ} bytes")));
     }
     let var_type = if typ == 0 {
         VarType::Numeric
@@ -584,7 +582,7 @@ fn read_value_label_record<R: Read + Seek>(
 
     let rec_type = read_u32(reader, header.endian)?;
     if rec_type != REC_TYPE_VALUE_LABEL_VARIABLES {
-        return Err(Error::ParseError(
+        return Err(Error::Parse(
             "invalid value label variables record".to_string(),
         ));
     }
@@ -754,7 +752,7 @@ fn parse_long_string_value_labels(
             break;
         }
         if pos + 8 > data.len() {
-            return Err(Error::ParseError(
+            return Err(Error::Parse(
                 "invalid long string value label header".to_string(),
             ));
         }
@@ -767,7 +765,7 @@ fn parse_long_string_value_labels(
             let value_len = read_u32_from(data, pos, header.endian)? as usize;
             pos += 4;
             if pos + value_len > data.len() {
-                return Err(Error::ParseError(
+                return Err(Error::Parse(
                     "invalid long string value label value".to_string(),
                 ));
             }
@@ -776,9 +774,7 @@ fn parse_long_string_value_labels(
             let label_len = read_u32_from(data, pos, header.endian)? as usize;
             pos += 4;
             if pos + label_len > data.len() {
-                return Err(Error::ParseError(
-                    "invalid long string value label".to_string(),
-                ));
+                return Err(Error::Parse("invalid long string value label".to_string()));
             }
             let label = decode_text(&data[pos..pos + label_len], encoding);
             pos += label_len;
@@ -812,19 +808,19 @@ fn parse_long_string_missing_values(
         let (name, next) = read_pascal_string(data, pos, header.endian, encoding)?;
         pos = next;
         if pos >= data.len() {
-            return Err(Error::ParseError(
+            return Err(Error::Parse(
                 "unexpected end in long string missing values".to_string(),
             ));
         }
         let n_missing = data[pos] as usize;
         pos += 1;
         if n_missing == 0 || n_missing > 3 {
-            return Err(Error::ParseError(
+            return Err(Error::Parse(
                 "invalid long string missing count".to_string(),
             ));
         }
         if pos + 4 > data.len() {
-            return Err(Error::ParseError(
+            return Err(Error::Parse(
                 "invalid long string missing value length".to_string(),
             ));
         }
@@ -838,7 +834,7 @@ fn parse_long_string_missing_values(
                 pos += 4;
             }
             if pos + len > data.len() {
-                return Err(Error::ParseError(
+                return Err(Error::Parse(
                     "invalid long string missing value".to_string(),
                 ));
             }
@@ -875,14 +871,14 @@ fn read_i32(buf: &[u8], endian: Endian) -> i32 {
 
 fn read_i32_from(data: &[u8], offset: usize, endian: Endian) -> Result<i32> {
     if offset + 4 > data.len() {
-        return Err(Error::ParseError("read_i32_from out of bounds".to_string()));
+        return Err(Error::Parse("read_i32_from out of bounds".to_string()));
     }
     Ok(read_i32(&data[offset..offset + 4], endian))
 }
 
 fn read_u32_from(data: &[u8], offset: usize, endian: Endian) -> Result<u32> {
     if offset + 4 > data.len() {
-        return Err(Error::ParseError("read_u32_from out of bounds".to_string()));
+        return Err(Error::Parse("read_u32_from out of bounds".to_string()));
     }
     let mut bytes = [0u8; 4];
     bytes.copy_from_slice(&data[offset..offset + 4]);
@@ -974,15 +970,13 @@ fn read_pascal_string(
     encoding: &'static encoding_rs::Encoding,
 ) -> Result<(String, usize)> {
     if pos + 4 > data.len() {
-        return Err(Error::ParseError("invalid pascal string".to_string()));
+        return Err(Error::Parse("invalid pascal string".to_string()));
     }
     let len = read_u32_from(data, pos, endian)? as usize;
     let start = pos + 4;
     let end = start + len;
     if end > data.len() {
-        return Err(Error::ParseError(
-            "invalid pascal string length".to_string(),
-        ));
+        return Err(Error::Parse("invalid pascal string length".to_string()));
     }
     let s = decode_field(&data[start..end], encoding);
     Ok((s, end))

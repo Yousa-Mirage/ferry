@@ -1,14 +1,12 @@
-pub(crate) mod data;
-pub(crate) mod dates;
-pub(crate) mod encoding;
-pub(crate) mod error;
-pub(crate) mod header;
-pub(crate) mod metadata;
-pub(crate) mod types;
-pub(crate) mod value;
+pub mod data;
+mod dates;
+mod encoding;
+mod error;
+mod header;
+mod metadata;
+mod reader;
+mod types;
+mod value;
 
-pub mod reader;
-
-pub use error::{Error, Result};
+pub use error::Error;
 pub use reader::StataReader;
-pub use types::{Endian, Header, Metadata, NumericType, VarType};

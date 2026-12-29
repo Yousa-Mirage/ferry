@@ -116,6 +116,6 @@ pub struct Metadata {
     pub file_label: String,
     pub encoding_byte: u8,
     /// What opening the file worked around: see
-    /// [`crate::Sas7bdatReader::set_diagnostics`].
+    /// [`crate::sas::Sas7bdatReader::set_diagnostics`].
     pub opened: Vec<crate::WarningReport>,
 }

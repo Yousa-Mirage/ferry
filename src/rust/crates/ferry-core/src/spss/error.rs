@@ -5,7 +5,7 @@ pub enum Error {
     #[error("IO error: {0}")]
     Io(#[from] std::io::Error),
     #[error("Parse error: {0}")]
-    ParseError(String),
+    Parse(String),
     #[error("Unsupported: {0}")]
     Unsupported(String),
 }

@@ -5,35 +5,24 @@
 //! [`readstat_batches`] reads the data of a file of any of the formats,
 //! [`readstat_metadata`] what it says about it.
 
-pub mod diagnostics;
+mod diagnostics;
 #[cfg(test)]
 mod fixtures;
-pub(crate) mod output;
-pub(crate) mod parallel;
-pub mod sas;
-pub mod source;
-pub mod spss;
-pub mod stata;
-pub(crate) mod text_utils;
-pub mod times;
-pub mod variables;
+mod output;
+mod parallel;
+mod sas;
+mod source;
+mod spss;
+mod stata;
+mod text_utils;
+mod times;
+mod variables;
 
 pub use diagnostics::{Diagnostics, WarningKind, WarningReport};
 pub use output::{Batches, ReadError, ReadResult};
 pub use source::{LocalFileSource, ReadSeek, ReadSource};
 pub use times::TimeKind;
 pub use variables::{label_of_field, VariableMetadata};
-
-pub(crate) use sas::buffer;
-pub(crate) use sas::constants;
-pub(crate) use sas::data;
-pub(crate) use sas::decompressor;
-pub(crate) use sas::encoding;
-pub(crate) use sas::error;
-pub(crate) use sas::header;
-pub(crate) use sas::page;
-pub(crate) use sas::types;
-pub use sas::{Compression, Endian, Error, Format, Result, Sas7bdatReader};
 
 use std::ops::Range;
 use std::path::{Path, PathBuf};
@@ -80,7 +69,7 @@ pub struct ScanOptions {
     /// don't record theirs).
     pub stata_encoding: Option<&'static encoding_rs::Encoding>,
     /// Where the read records the problems it works around (see
-    /// [`diagnostics`]); none are recorded without one.
+    /// [`Diagnostics`]); none are recorded without one.
     pub diagnostics: Option<Arc<Diagnostics>>,
 }
 
@@ -152,7 +141,7 @@ pub fn readstat_batches(
 ) -> ReadResult<Batches> {
     match format {
         ReadStatFormat::Sas => {
-            let mut reader = Sas7bdatReader::open(source)?;
+            let mut reader = sas::Sas7bdatReader::open(source)?;
             if let Some(diagnostics) = &opts.diagnostics {
                 reader.set_diagnostics(Arc::clone(diagnostics));
             }
@@ -180,9 +169,9 @@ pub fn readstat_batches(
 
 /// The format catalog `opts` gives for the SAS file `reader` has open, if any.
 fn sas_catalog(
-    reader: &Sas7bdatReader,
+    reader: &sas::Sas7bdatReader,
     opts: &ScanOptions,
-) -> Result<Option<sas::catalog::CatalogMap>> {
+) -> sas::Result<Option<sas::catalog::CatalogMap>> {
     let Some(path) = &opts.sas_catalog else {
         return Ok(None);
     };
@@ -190,7 +179,7 @@ fn sas_catalog(
     let encoding = reader.metadata().encoding_byte;
     sas::catalog::read_catalog(&source, encoding, opts.diagnostics.as_deref())
         .map(Some)
-        .map_err(|e| Error::Catalog(Box::new(e)))
+        .map_err(|e| sas::Error::Catalog(Box::new(e)))
 }
 
 /// What a file says about its data.
@@ -218,7 +207,7 @@ pub fn readstat_metadata(
     let non_empty = |s: &str| (!s.trim().is_empty()).then(|| s.trim().to_string());
     Ok(match format {
         ReadStatFormat::Sas => {
-            let mut reader = Sas7bdatReader::open(source)?;
+            let mut reader = sas::Sas7bdatReader::open(source)?;
             if let Some(diagnostics) = &opts.diagnostics {
                 reader.set_diagnostics(Arc::clone(diagnostics));
             }
@@ -232,12 +221,12 @@ pub fn readstat_metadata(
             ReadStatMetadata {
                 row_count: Some(meta.row_count as u64),
                 file_label: non_empty(&meta.file_label),
-                encoding: Some(encoding::get_encoding_name(meta.encoding_byte).to_string()),
+                encoding: Some(sas::encoding::get_encoding_name(meta.encoding_byte).to_string()),
                 variables,
             }
         }
         ReadStatFormat::SasXpt => {
-            let meta = sas::read_xpt_metadata(source.as_ref())?;
+            let meta = sas::xpt::read_xpt_metadata(source.as_ref())?;
             ReadStatMetadata {
                 row_count: meta.row_count.map(|count| count as u64),
                 file_label: non_empty(&meta.file_label),

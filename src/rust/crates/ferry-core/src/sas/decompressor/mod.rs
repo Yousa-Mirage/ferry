@@ -5,8 +5,8 @@ mod rle;
 pub use rdc::RdcDecompressor;
 pub use rle::RleDecompressor;
 
-use crate::error::Result;
-use crate::types::Compression;
+use crate::sas::error::Result;
+use crate::sas::types::Compression;
 
 pub enum Decompressor {
     None,

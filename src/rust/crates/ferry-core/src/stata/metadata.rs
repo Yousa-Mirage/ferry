@@ -118,7 +118,7 @@ pub fn read_metadata<R: Read + Seek>(
             let record_len: u64 = metadata.storage_widths.iter().map(|v| *v as u64).sum();
             let data_bytes = record_len
                 .checked_mul(metadata.row_count)
-                .ok_or_else(|| Error::ParseError("data size overflow".to_string()))?;
+                .ok_or_else(|| Error::Parse("data size overflow".to_string()))?;
             metadata.value_labels_offset = Some(data_offset.saturating_add(data_bytes));
         }
     }
@@ -420,7 +420,7 @@ fn read_tag<R: Read>(reader: &mut R, tag: &[u8]) -> Result<()> {
     let mut buf = vec![0u8; tag.len()];
     reader.read_exact(&mut buf)?;
     if buf != tag {
-        return Err(Error::ParseError(format!(
+        return Err(Error::Parse(format!(
             "expected tag {:?}, got {:?}",
             String::from_utf8_lossy(tag),
             String::from_utf8_lossy(&buf)
@@ -490,7 +490,7 @@ fn starts_value_label_set<R: Read>(reader: &mut R) -> Result<bool> {
     match &tag {
         b"<lbl>" => Ok(true),
         b"</val" => read_tag(reader, b"ue_labels>").map(|()| false),
-        _ => Err(Error::ParseError("invalid value labels tag".to_string())),
+        _ => Err(Error::Parse("invalid value labels tag".to_string())),
     }
 }
 
@@ -521,7 +521,7 @@ fn read_value_label_set<R: Read + Seek>(
         old_value_labels(&table, endian, encoding)
     } else {
         value_labels(&table, endian, encoding)
-            .ok_or_else(|| Error::ParseError(format!("the value labels {name} are damaged")))?
+            .ok_or_else(|| Error::Parse(format!("the value labels {name} are damaged")))?
     };
     Ok((name, labels))
 }
@@ -601,7 +601,7 @@ fn skip_expansion_fields<R: Read + Seek>(
         }
 
         if data_type[0] != 1 || len > (1 << 20) {
-            return Err(Error::ParseError("invalid expansion field".to_string()));
+            return Err(Error::Parse("invalid expansion field".to_string()));
         }
 
         reader.seek(SeekFrom::Current(len as i64))?;

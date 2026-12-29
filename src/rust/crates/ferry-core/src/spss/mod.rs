@@ -1,15 +1,14 @@
 mod base30;
-pub(crate) mod data;
-pub(crate) mod error;
-pub(crate) mod header;
-pub(crate) mod metadata;
-pub(crate) mod por;
-pub(crate) mod reader;
-pub(crate) mod types;
+pub mod data;
+mod error;
+mod header;
+mod metadata;
+pub mod por;
+mod reader;
+mod types;
 
-pub use error::{Error, Result};
+pub use error::Error;
 pub use reader::SpssReader;
-pub use types::{Endian, Header, Metadata, VarType};
 
 use crate::times::{since_1970, TimeKind};
 
