@@ -22,10 +22,7 @@ pub fn read_metadata(
     // that takes.
     let file_len = source.byte_len()?;
     if header.page_length as u64 > file_len {
-        return Err(Error::Parse(format!(
-            "page of {} bytes in a file of {file_len}",
-            header.page_length
-        )));
+        return Err(Error::Io(std::io::ErrorKind::UnexpectedEof.into()));
     }
     let mut file = BufReader::new(source.open_reader()?);
     file.seek(SeekFrom::Start(header.header_length as u64))?;

@@ -11,7 +11,7 @@ pub enum Error {
     #[error("Missing required metadata")]
     MissingMetadata,
 
-    #[error("IO error: {0}")]
+    #[error("{}", crate::source::reason(.0))]
     Io(#[from] std::io::Error),
 
     #[error("UTF-8 conversion error: {0}")]

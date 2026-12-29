@@ -239,3 +239,25 @@ test_that("missing_codes is an R error when the file has a column named like a c
     error = TRUE
   )
 })
+
+test_that("a file that is cut off says that it may be truncated, in every format", {
+  env <- environment()
+  written <- vapply(
+    written_formats,
+    function(format) {
+      do.call(local_written, c(list(data.frame(x = 1.5)), format, env = env))
+    },
+    character(1)
+  )
+
+  for (path in c(written, test_file("haven", "spss", "sample.por"))) {
+    # All of these are in the header.
+    for (size in c(0, 20, 200)) {
+      cut <- withr::local_tempfile(fileext = paste0(".", tools::file_ext(path)))
+      writeBin(readBin(path, "raw", size), cut)
+
+      expect_error(read_readstat(cut), "may be truncated or damaged")
+      expect_error(read_readstat_metadata(cut), "may be truncated or damaged")
+    }
+  }
+})

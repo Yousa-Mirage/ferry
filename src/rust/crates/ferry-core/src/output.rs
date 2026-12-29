@@ -27,7 +27,7 @@ pub enum ReadError {
     Message(String),
     #[error("not found: {0}")]
     ColumnNotFound(String),
-    #[error("IO error: {0}")]
+    #[error("{}", crate::source::reason(.0))]
     Io(#[from] std::io::Error),
     #[error(transparent)]
     Sas(#[from] crate::sas::Error),

@@ -20,10 +20,10 @@ pub enum Error {
     #[error("Buffer access out of bounds: offset={offset}, length={length}")]
     BufferOutOfBounds { offset: usize, length: usize },
 
-    #[error("Missing required metadata")]
+    #[error("no description of the data found; the file may be truncated or damaged")]
     MissingMetadata,
 
-    #[error("IO error: {0}")]
+    #[error("{}", crate::source::reason(.0))]
     Io(#[from] std::io::Error),
 
     #[error("UTF-8 conversion error: {0}")]

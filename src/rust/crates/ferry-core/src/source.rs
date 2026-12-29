@@ -21,6 +21,16 @@ pub trait ReadSource: Send + Sync + 'static {
     fn byte_len(&self) -> std::io::Result<u64>;
 }
 
+/// Why a file couldn't be read, for its user.
+pub(crate) fn reason(error: &std::io::Error) -> String {
+    match error.kind() {
+        std::io::ErrorKind::UnexpectedEof => {
+            "the file ends too early; it may be truncated or damaged".to_string()
+        }
+        _ => format!("IO error: {error}"),
+    }
+}
+
 /// The next `n` bytes of `reader`. A length that a file records may be damaged:
 /// this only allocates what the file has bytes for, where a buffer of `n` bytes
 /// could be too large to allocate, which aborts the whole process.
@@ -28,10 +38,7 @@ pub(crate) fn read_bytes(reader: &mut impl Read, n: usize) -> std::io::Result<Ve
     let mut bytes = Vec::with_capacity(capacity(n));
     reader.by_ref().take(n as u64).read_to_end(&mut bytes)?;
     if bytes.len() < n {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::UnexpectedEof,
-            "failed to fill whole buffer",
-        ));
+        return Err(std::io::ErrorKind::UnexpectedEof.into());
     }
     Ok(bytes)
 }

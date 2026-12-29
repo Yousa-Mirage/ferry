@@ -68,9 +68,7 @@ fn bytes_to_string(bytes: &[u8]) -> String {
 
 fn read_line(reader: &mut impl Read) -> ReadResult<[u8; LINE_LEN]> {
     let mut buf = [0u8; LINE_LEN];
-    reader
-        .read_exact(&mut buf)
-        .map_err(|e| ReadError::Message(format!("XPT read error: {e}")))?;
+    reader.read_exact(&mut buf)?;
     Ok(buf)
 }
 
@@ -194,17 +192,13 @@ fn read_labels_v8(
 ) -> ReadResult<()> {
     for _ in 0..label_count {
         let mut hdr = [0u8; 6];
-        reader
-            .read_exact(&mut hdr)
-            .map_err(|e| ReadError::Message(format!("XPT LABELV8 read: {e}")))?;
+        reader.read_exact(&mut hdr)?;
         let index = u16::from_be_bytes([hdr[0], hdr[1]]) as usize;
         let name_len = u16::from_be_bytes([hdr[2], hdr[3]]) as usize;
         let label_len = u16::from_be_bytes([hdr[4], hdr[5]]) as usize;
 
         let mut payload = vec![0u8; name_len + label_len];
-        reader
-            .read_exact(&mut payload)
-            .map_err(|e| ReadError::Message(format!("XPT LABELV8 payload: {e}")))?;
+        reader.read_exact(&mut payload)?;
 
         if index > 0 && index <= columns.len() {
             let col = &mut columns[index - 1];
@@ -228,9 +222,7 @@ fn read_labels_v9(
 ) -> ReadResult<()> {
     for _ in 0..label_count {
         let mut hdr = [0u8; 10];
-        reader
-            .read_exact(&mut hdr)
-            .map_err(|e| ReadError::Message(format!("XPT LABELV9 read: {e}")))?;
+        reader.read_exact(&mut hdr)?;
         let index = u16::from_be_bytes([hdr[0], hdr[1]]) as usize;
         let name_len = u16::from_be_bytes([hdr[2], hdr[3]]) as usize;
         let label_len = u16::from_be_bytes([hdr[4], hdr[5]]) as usize;
@@ -239,9 +231,7 @@ fn read_labels_v9(
 
         let total = name_len + label_len + format_len + informat_len;
         let mut payload = vec![0u8; total];
-        reader
-            .read_exact(&mut payload)
-            .map_err(|e| ReadError::Message(format!("XPT LABELV9 payload: {e}")))?;
+        reader.read_exact(&mut payload)?;
 
         if index > 0 && index <= columns.len() {
             let col = &mut columns[index - 1];
@@ -263,14 +253,10 @@ fn read_labels_v9(
 }
 
 fn align_to_record(reader: &mut (impl Read + Seek)) -> ReadResult<()> {
-    let pos = reader
-        .stream_position()
-        .map_err(|e| ReadError::Message(format!("XPT seek: {e}")))?;
+    let pos = reader.stream_position()?;
     let rem = (pos % LINE_LEN as u64) as usize;
     if rem != 0 {
-        reader
-            .seek(SeekFrom::Current((LINE_LEN - rem) as i64))
-            .map_err(|e| ReadError::Message(format!("XPT align seek: {e}")))?;
+        reader.seek(SeekFrom::Current((LINE_LEN - rem) as i64))?;
     }
     Ok(())
 }
@@ -281,9 +267,7 @@ fn align_to_record(reader: &mut (impl Read + Seek)) -> ReadResult<()> {
 
 /// What a file says about its data, without reading it.
 pub fn read_xpt_metadata(source: &dyn ReadSource) -> ReadResult<XptMetadata> {
-    let file = source
-        .open_reader()
-        .map_err(|e| ReadError::Message(format!("XPT open: {e}")))?;
+    let file = source.open_reader()?;
     let mut r = BufReader::new(file);
 
     // 1. LIBRARY/LIBV8 header
@@ -316,8 +300,7 @@ pub fn read_xpt_metadata(source: &dyn ReadSource) -> ReadResult<XptMetadata> {
     // 9. Variable namestr records (padded to 80-byte boundary)
     let namestr_bytes = var_count * NAMESTR_SIZE;
     let namestr_padded = namestr_bytes.div_ceil(LINE_LEN) * LINE_LEN;
-    let namestr_buf = read_bytes(&mut r, namestr_padded)
-        .map_err(|e| ReadError::Message(format!("XPT namestr read: {e}")))?;
+    let namestr_buf = read_bytes(&mut r, namestr_padded)?;
 
     let mut columns: Vec<XptColumn> = (0..var_count)
         .map(|i| parse_namestr(&namestr_buf[i * NAMESTR_SIZE..], version))
@@ -349,9 +332,7 @@ pub fn read_xpt_metadata(source: &dyn ReadSource) -> ReadResult<XptMetadata> {
         read_line(&mut r)?;
     }
 
-    let data_offset = r
-        .stream_position()
-        .map_err(|e| ReadError::Message(format!("XPT seek: {e}")))?;
+    let data_offset = r.stream_position()?;
 
     let row_length: usize = columns.iter().map(|c| c.storage_width).sum();
     let table = columns
@@ -496,10 +477,7 @@ pub(crate) fn batches(source: Arc<dyn ReadSource>, opts: &ScanOptions) -> ReadRe
 /// rows before are data, of spaces or not.
 fn count_rows(source: &dyn ReadSource, meta: &XptMetadata) -> ReadResult<usize> {
     let row_len = meta.row_length;
-    let data_len = source
-        .byte_len()
-        .map_err(|e| ReadError::Message(format!("XPT stat: {e}")))?
-        .saturating_sub(meta.data_offset) as usize;
+    let data_len = source.byte_len()?.saturating_sub(meta.data_offset) as usize;
     let Some(rows) = data_len.checked_div(row_len) else {
         return Ok(0);
     };

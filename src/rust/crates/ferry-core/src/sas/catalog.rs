@@ -485,10 +485,11 @@ pub(crate) fn read_catalog(
 
     let file_len = i64::try_from(source.byte_len()?).unwrap_or(i64::MAX);
     // At least what ReadStat requires.
-    if page_size < 1024 || page_size > file_len {
-        return Err(Error::Parse(format!(
-            "page of {page_size} bytes in a catalog of {file_len}"
-        )));
+    if page_size < 1024 {
+        return Err(Error::Parse(format!("page of {page_size} bytes")));
+    }
+    if page_size > file_len {
+        return Err(Error::Io(std::io::ErrorKind::UnexpectedEof.into()));
     }
     let mut page_buf = vec![0u8; page_size as usize];
 

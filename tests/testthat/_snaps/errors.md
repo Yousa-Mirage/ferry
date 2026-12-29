@@ -93,7 +93,7 @@
       Error in `read_sav()`:
       ! Can't read 'empty.dta'.
       Caused by error:
-      ! IO error: failed to fill whole buffer
+      ! the file ends too early; it may be truncated or damaged
 
 # an unknown column in col_select is an R error naming it
 
@@ -140,7 +140,7 @@
       Error in `read_sav()`:
       ! Can't read 'cut.sav'.
       Caused by error:
-      ! IO error: failed to fill whole buffer
+      ! the file ends too early; it may be truncated or damaged
 
 # metadata reader failures name the file and keep the cause
 
@@ -161,7 +161,7 @@
       Error in `read_readstat_metadata()`:
       ! Can't read 'empty.dta'.
       Caused by error:
-      ! IO error: failed to fill whole buffer
+      ! the file ends too early; it may be truncated or damaged
 
 # metadata errors name the metadata reader called and suggest the others
 
@@ -178,7 +178,7 @@
       Error in `read_sav_metadata()`:
       ! Can't read 'empty.dta'.
       Caused by error:
-      ! IO error: failed to fill whole buffer
+      ! the file ends too early; it may be truncated or damaged
     Code
       read_stata_metadata("missing.dta")
     Condition

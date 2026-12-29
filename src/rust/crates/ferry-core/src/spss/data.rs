@@ -83,8 +83,5 @@ pub(crate) fn count_rows(
 
 /// The error of a file that was cut off.
 pub(crate) fn unexpected_end() -> Error {
-    Error::Io(std::io::Error::new(
-        ErrorKind::UnexpectedEof,
-        "failed to fill whole buffer",
-    ))
+    Error::Io(ErrorKind::UnexpectedEof.into())
 }

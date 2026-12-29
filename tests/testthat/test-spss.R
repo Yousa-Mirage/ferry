@@ -64,9 +64,9 @@ test_that("an SPSS file that is cut off inside a row is an error, with or withou
     )
     for (cut in c(4L, 8L, 12L, if (compress == "byte") 16L)) {
       writeBin(utils::head(bytes, -cut), path)
-      expect_error(read_codes(path), "failed to fill whole buffer")
+      expect_error(read_codes(path), "the file ends too early")
       set_sav_row_count(path, -1L)
-      expect_error(read_codes(path), "failed to fill whole buffer")
+      expect_error(read_codes(path), "the file ends too early")
     }
   }
 })
