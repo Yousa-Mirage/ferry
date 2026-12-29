@@ -304,3 +304,22 @@ test_that("compressed SAS rows too short for the length of a row are an error", 
 
   expect_error(read_codes(path), "bytes can't decode to 411200")
 })
+
+test_that("SAS transport files have the same numbers as in haven, of any size", {
+  withr::local_seed(1)
+  n <- 20000L
+  path <- withr::local_tempfile(fileext = ".xpt")
+  haven::write_xpt(data.frame(x = rep(0, n)), path)
+  # Any sign, exponent and digits, the first of which isn't zero.
+  numbers <- matrix(as.raw(sample(0:255, 8L * n, replace = TRUE)), 8L)
+  numbers[2L, ] <- as.raw(sample(16:255, n, replace = TRUE))
+  # Numbers with few digits.
+  numbers[-(1:3), seq_len(n / 2L)] <- as.raw(0)
+  bytes <- readBin(path, "raw", file.size(path))
+  data <- length(bytes) - 8L * n
+  writeBin(c(bytes[seq_len(data)], numbers), path)
+
+  expected <- read_haven(path)
+  expect_gt(length(unique(expected$x)), n * 0.95)
+  expect_equal_data(read_readstat(path), expected)
+})
