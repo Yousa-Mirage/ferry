@@ -1,4 +1,6 @@
 mod base30;
+mod columns;
+mod compressed;
 pub mod data;
 mod error;
 mod header;
