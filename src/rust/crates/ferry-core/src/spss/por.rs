@@ -1,8 +1,10 @@
 use crate::ScanOptions;
-use crate::output::{Batches, NumberLabels, ReadResult, select_columns};
+use crate::output::{Batches, NumberLabels, ReadResult, append_number, select_columns};
 use crate::source::ReadSource;
 use crate::spss::base30;
+use crate::spss::columns::number_labels;
 use crate::spss::error::{Error, Result};
+use crate::spss::types::{ValueLabelKey, ValueLabels};
 use crate::spss::{spss_time, time_kind_of_format};
 use crate::text_utils::up_to_nul;
 use crate::times::TimeKind;
@@ -12,6 +14,7 @@ use arrow_array::{ArrayRef, RecordBatch};
 use arrow_schema::{Field, Schema};
 use std::collections::HashMap;
 use std::io::{BufReader, Read};
+use std::rc::Rc;
 use std::sync::Arc;
 
 // ─── Constants ────────────────────────────────────────────────────────────────
@@ -45,8 +48,9 @@ pub struct PorVariable {
     pub time_kind: Option<TimeKind>,
     /// User-defined missing values; read as null.
     pub missing: PorMissing,
-    /// Value labels, in file order.
-    pub value_labels: Vec<(PorLabelKey, String)>,
+    /// Value labels, in file order, shared with the other variables that have
+    /// the same.
+    pub value_labels: Arc<ValueLabels>,
 }
 
 impl PorVariable {
@@ -79,18 +83,17 @@ impl PorMissing {
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
-pub enum PorLabelKey {
-    Double(f64),
-    Str(String),
-}
-
 #[derive(Debug, Clone)]
 pub struct PorMetadata {
     pub file_label: String,
     pub variables: Vec<PorVariable>,
-    /// What the file says about each of `variables`.
-    pub table: Vec<VariableMetadata>,
+}
+
+impl PorMetadata {
+    /// What the file says about each variable.
+    pub fn described_variables(&self) -> Vec<VariableMetadata> {
+        self.variables.iter().map(describe).collect()
+    }
 }
 
 // ─── Line-aware byte stream ───────────────────────────────────────────────────
@@ -280,10 +283,18 @@ pub(crate) fn batches(source: &dyn ReadSource, opts: &ScanOptions) -> ReadResult
     let names: Vec<&str> = variables.iter().map(|v| v.name.as_str()).collect();
     let selected = select_columns(&names, opts)?;
 
+    // The labels in use, by where their set is: many variables can have one.
+    let mut sets = HashMap::new();
     // A column for each variable, if it was asked for.
     let mut columns: Vec<Option<ColumnReader>> = variables.iter().map(|_| None).collect();
     for &i in &selected {
-        columns[i] = Some(ColumnReader::new(&variables[i], opts));
+        let variable = &variables[i];
+        let set = &variable.value_labels;
+        let labels = (opts.value_labels_as_strings && !set.is_empty()).then(|| {
+            let labels = sets.entry(Arc::as_ptr(set));
+            Rc::clone(labels.or_insert_with(|| Rc::new(Labels::new(set))))
+        });
+        columns[i] = Some(ColumnReader::new(variable, labels, opts));
     }
     let rows = read_por_data(&mut stream, &variables, &mut columns, opts)?;
 
@@ -391,7 +402,7 @@ fn read_por_header<R: Read>(stream: &mut PorStream<R>) -> Result<PorMetadata> {
                     label: None,
                     time_kind,
                     missing: PorMissing::default(),
-                    value_labels: Vec::new(),
+                    value_labels: Arc::default(),
                 });
             }
             b'8' => {
@@ -453,14 +464,21 @@ fn read_por_header<R: Read>(stream: &mut PorStream<R>) -> Result<PorMetadata> {
                 let mut labels = Vec::new();
                 for _ in 0..n_labels {
                     let key = if is_string {
-                        PorLabelKey::Str(stream.read_string_field()?)
+                        ValueLabelKey::Str(stream.read_string_field()?)
                     } else {
-                        PorLabelKey::Double(stream.read_double()?)
+                        ValueLabelKey::Double(stream.read_double()?)
                     };
                     labels.push((key, stream.read_string_field()?));
                 }
+                let labels = Arc::new(labels);
                 for i in targets {
-                    variables[i].value_labels.extend(labels.iter().cloned());
+                    let all = &mut variables[i].value_labels;
+                    if all.is_empty() {
+                        *all = Arc::clone(&labels);
+                    } else {
+                        // It has some of another record.
+                        Arc::make_mut(all).extend(labels.iter().cloned());
+                    }
                 }
             }
             b'E' => {
@@ -488,7 +506,6 @@ fn read_por_header<R: Read>(stream: &mut PorStream<R>) -> Result<PorMetadata> {
     }
     Ok(PorMetadata {
         file_label,
-        table: variables.iter().map(describe).collect(),
         variables,
     })
 }
@@ -507,26 +524,39 @@ enum Values {
     Text(StringViewBuilder),
 }
 
+/// A set of value labels, to look values up in.
+struct Labels<'a> {
+    numbers: NumberLabels,
+    texts: HashMap<&'a str, &'a str>,
+}
+
+impl<'a> Labels<'a> {
+    fn new(set: &'a ValueLabels) -> Self {
+        let texts = set.iter().filter_map(|(key, label)| match key {
+            ValueLabelKey::Str(value) => Some((value.as_str(), label.as_str())),
+            ValueLabelKey::Double(_) => None,
+        });
+        Self {
+            numbers: number_labels(set),
+            texts: texts.collect(),
+        }
+    }
+}
+
 /// Reads the values of one variable into a column.
 struct ColumnReader<'a> {
     values: Values,
     /// The variable's user-defined missing values, if they read as null.
     missing: Option<&'a PorMissing>,
     null_if_empty: bool,
-    number_labels: NumberLabels,
-    text_labels: HashMap<&'a str, &'a str>,
+    labels: Option<Rc<Labels<'a>>>,
     /// Reused to write numbers out as text.
     buf: String,
 }
 
 impl<'a> ColumnReader<'a> {
-    fn new(var: &'a PorVariable, opts: &ScanOptions) -> Self {
-        let labels: &[_] = if opts.value_labels_as_strings {
-            &var.value_labels
-        } else {
-            &[]
-        };
-        let values = if var.is_string() || !labels.is_empty() {
+    fn new(var: &'a PorVariable, labels: Option<Rc<Labels<'a>>>, opts: &ScanOptions) -> Self {
+        let values = if var.is_string() || labels.is_some() {
             Values::Text(StringViewBuilder::new())
         } else {
             match var.time_kind {
@@ -538,20 +568,7 @@ impl<'a> ColumnReader<'a> {
             values,
             missing: (!opts.keep_user_missing).then_some(&var.missing),
             null_if_empty: opts.missing_string_as_null,
-            number_labels: labels
-                .iter()
-                .filter_map(|(key, label)| match key {
-                    PorLabelKey::Double(v) => Some((*v, label.clone())),
-                    PorLabelKey::Str(_) => None,
-                })
-                .collect(),
-            text_labels: labels
-                .iter()
-                .filter_map(|(key, label)| match key {
-                    PorLabelKey::Str(s) => Some((s.as_str(), label.as_str())),
-                    PorLabelKey::Double(_) => None,
-                })
-                .collect(),
+            labels,
             buf: String::new(),
         }
     }
@@ -564,7 +581,8 @@ impl<'a> ColumnReader<'a> {
         if missing || (self.null_if_empty && text.is_empty()) {
             out.append_null();
         } else {
-            out.append_value(self.text_labels.get(text).copied().unwrap_or(text));
+            let label = self.labels.as_ref().and_then(|l| l.texts.get(text));
+            out.append_value(label.copied().unwrap_or(text));
         }
     }
 
@@ -577,9 +595,10 @@ impl<'a> ColumnReader<'a> {
             Values::Time(kind, out) => {
                 out.append_option(value.map(|value| spss_time(*kind, value)))
             }
-            Values::Text(out) => match value {
-                Some(value) => self.number_labels.append(value, &mut self.buf, out),
-                None => out.append_null(),
+            Values::Text(out) => match (value, &self.labels) {
+                (Some(value), Some(labels)) => labels.numbers.append(value, &mut self.buf, out),
+                (Some(value), None) => append_number(value, &mut self.buf, out),
+                (None, _) => out.append_null(),
             },
         }
     }
@@ -652,13 +671,8 @@ fn read_por_data<R: Read>(
 /// What the file says about a variable, its missing values and value labels
 /// written as those of a .sav.
 fn describe(var: &PorVariable) -> VariableMetadata {
-    let value_labels = var.value_labels.iter().map(|(key, label)| {
-        let value = match key {
-            PorLabelKey::Double(v) => v.to_string(),
-            PorLabelKey::Str(s) => s.clone(),
-        };
-        (value, label.clone())
-    });
+    let value_labels = var.value_labels.iter();
+    let value_labels = value_labels.map(|(key, label)| (key.to_string(), label.clone()));
     VariableMetadata {
         name: var.name.clone(),
         label: var.label().map(str::to_string),

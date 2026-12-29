@@ -260,7 +260,7 @@ pub fn readstat_metadata(
                 row_count: None,
                 file_label: non_empty(&meta.file_label),
                 encoding: None,
-                variables: meta.table,
+                variables: meta.described_variables(),
             }
         }
     })

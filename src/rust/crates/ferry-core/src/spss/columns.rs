@@ -319,7 +319,7 @@ fn label_or_text<'a>(labels: Option<&'a HashMap<String, String>>, value: &'a str
         .map_or(value, String::as_str)
 }
 
-fn number_labels(set: &ValueLabels) -> NumberLabels {
+pub(crate) fn number_labels(set: &ValueLabels) -> NumberLabels {
     let labels = set.iter().filter_map(|(key, label)| match key {
         ValueLabelKey::Double(value) => Some((*value, label.clone())),
         ValueLabelKey::Str(_) => None,

@@ -320,3 +320,36 @@ test_that("SPSS variables that share a set of value labels all have them, like i
     list(x = labels, y = labels)
   )
 })
+
+# Replace the first `old` in the portable file at `path`, whose text goes on over
+# lines of 80 characters.
+patch_por <- function(path, old, new) {
+  bytes <- readBin(path, "raw", file.size(path))
+  bytes <- bytes[!bytes %in% charToRaw("\r\n")]
+  at <- grepRaw(old, bytes, fixed = TRUE)
+  after <- bytes[-seq_len(at + nchar(old) - 1L)]
+  bytes <- c(bytes[seq_len(at - 1L)], charToRaw(new), after)
+  bytes <- c(bytes, rep(charToRaw("Z"), -length(bytes) %% 80))
+  writeBin(c(rbind(matrix(bytes, 80), charToRaw("\n"))), path)
+}
+
+test_that("SPSS portable variables that share a set of value labels all have them, like in haven", {
+  path <- withr::local_tempfile(fileext = ".por")
+  file.copy(test_file("haven", "spss", "sample.por"), path)
+  # The labels of MYLABL are also those of MYNUM and, before its own, MYORD.
+  patch_por(path, "D1/6/MYLABL", "D3/6/MYLABL5/MYNUM5/MYORD")
+
+  expect_equal_data(
+    read_readstat(path),
+    read_haven(path, value_labels = TRUE)
+  )
+  sexes <- c(Male = 1, Female = 2)
+  expect_equal(
+    read_readstat_metadata(path)$value_labels,
+    list(
+      MYNUM = sexes,
+      MYLABL = sexes,
+      MYORD = c(sexes, low = 1, medium = 2, high = 3)
+    )
+  )
+})
