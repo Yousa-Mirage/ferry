@@ -14,9 +14,6 @@ pub enum Error {
     #[error("Invalid RLE command: 0x{0:02X}")]
     InvalidRleCommand(u8),
 
-    #[error("Invalid RDC command: 0x{0:02X}")]
-    InvalidRdcCommand(u8),
-
     #[error("Buffer access out of bounds: offset={offset}, length={length}")]
     BufferOutOfBounds { offset: usize, length: usize },
 
