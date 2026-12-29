@@ -371,82 +371,47 @@ pub fn read_xpt_metadata(source: &dyn ReadSource) -> ReadResult<XptMetadata> {
 //   code to read the format (technical note TS-140).
 // ────────────────────────────────────────────────────────────────
 
-fn is_xpt_missing(bytes: &[u8]) -> bool {
-    matches!(bytes, [first, rest @ ..] if *first != 0 && rest.iter().all(|&b| b == 0))
-}
-
-fn xpt_to_f64(xport: &[u8; 8]) -> Option<f64> {
-    if is_xpt_missing(xport) {
-        return None;
-    }
-
-    // The largest number of the format is how ReadStat (and haven) write
-    // infinity and what is too large for it.
-    if xport[0] & 0x7F == 0x7F && xport[1..] == [0xFF; 7] {
-        return Some(if xport[0] == 0xFF {
-            f64::NEG_INFINITY
-        } else {
-            f64::INFINITY
-        });
-    }
-
-    let sign = (xport[0] >> 7) as u64;
-    let ibm_exp = (xport[0] & 0x7F) as i32;
-
-    // 56-bit mantissa from bytes 1–7 (big-endian)
-    let mantissa: u64 = ((xport[1] as u64) << 48)
-        | ((xport[2] as u64) << 40)
-        | ((xport[3] as u64) << 32)
-        | ((xport[4] as u64) << 24)
-        | ((xport[5] as u64) << 16)
-        | ((xport[6] as u64) << 8)
-        | (xport[7] as u64);
-
-    if mantissa == 0 {
-        return Some(if sign != 0 { -0.0_f64 } else { 0.0_f64 });
-    }
-
-    // Position of leading 1 bit (0 = LSB), within a 64-bit word where
-    // the mantissa occupies bits 55-0.
-    let leading_zeros = mantissa.leading_zeros() as i32;
-    let k = 63 - leading_zeros; // 0-indexed bit position from LSB
-
-    // value = mantissa × 2^(4×ibm_exp − 312)
-    // = 2^k × (1 + frac/2^k) × 2^(4×ibm_exp − 312)
-    // → ieee_exp = k + 4×ibm_exp − 312 + 1023 = k + 4×ibm_exp + 711
-    let ieee_exp = k + 4 * ibm_exp + 711;
-
-    if ieee_exp <= 0 {
-        return Some(if sign != 0 { -0.0_f64 } else { 0.0_f64 });
-    }
-    if ieee_exp >= 2047 {
-        return Some(if sign != 0 {
-            f64::NEG_INFINITY
-        } else {
-            f64::INFINITY
-        });
-    }
-
-    // Extract 52-bit IEEE fraction from the bits below the leading 1.
-    let frac_bits = mantissa ^ (1u64 << k); // clear leading 1
-    let fraction: u64 = if k >= 52 {
-        frac_bits >> (k - 52)
-    } else {
-        frac_bits << (52 - k)
-    };
-    let fraction = fraction & 0x000F_FFFF_FFFF_FFFF;
-
-    let bits: u64 = (sign << 63) | ((ieee_exp as u64) << 52) | fraction;
-    Some(f64::from_bits(bits))
-}
-
-// Decode a numeric XPORT field of `width` bytes into an f64.
-// The field is zero-padded on the right to 8 bytes before conversion.
+/// The number of an XPORT field: its bytes, padded with zeros to 8.
+#[inline]
 fn decode_xpt_numeric(field: &[u8]) -> Option<f64> {
-    let mut padded = [0u8; 8];
-    let n = field.len().min(8);
-    padded[..n].copy_from_slice(&field[..n]);
-    xpt_to_f64(&padded)
+    let bits = if let Some(&field) = field.first_chunk::<8>() {
+        u64::from_be_bytes(field)
+    } else if let (Some(&first), Some(&last)) = (field.first_chunk::<4>(), field.last_chunk::<4>())
+    {
+        // Of 4 to 7 bytes, those in both are the same in both.
+        let first = u64::from(u32::from_be_bytes(first)) << 32;
+        first | u64::from(u32::from_be_bytes(last)) << (8 * (8 - field.len()))
+    } else {
+        let bytes = field.iter().zip((0..8).rev());
+        bytes.fold(0, |bits, (&byte, i)| bits | u64::from(byte) << (8 * i))
+    };
+    ibm_to_f64(bits)
+}
+
+/// The largest number of the format, but for its sign. It is how ReadStat (and
+/// haven) write infinity and what is too large for it.
+const LARGEST: u64 = u64::MAX >> 1;
+
+#[inline]
+fn ibm_to_f64(bits: u64) -> Option<f64> {
+    const SIGN: u64 = 1 << 63;
+    // At the top of the word, so that its leading zeros are the mantissa's.
+    let mantissa = bits << 8;
+    if mantissa == 0 {
+        return (bits == 0).then_some(0.0);
+    }
+    if bits | SIGN == LARGEST | SIGN {
+        return Some(f64::INFINITY.copysign(f64::from_bits(bits)));
+    }
+    let zeros = u64::from(mantissa.leading_zeros());
+    // The leading 1 is bit k = 55 - zeros of the 56-bit integer, so the value
+    // is 1.fraction × 2^(k + 4×exponent − 312). With f64's bias of 1023 that
+    // is an exponent from 711 to 1274, which f64 has.
+    let exponent = 4 * (bits >> 56 & 0x7F) + (55 + 1023 - 312) - zeros;
+    // The bits below the leading 1; any that f64 has no room for are cut off,
+    // as in ReadStat.
+    let fraction = mantissa << zeros << 1 >> 12;
+    Some(f64::from_bits(bits & SIGN | exponent << 52 | fraction))
 }
 
 // ────────────────────────────────────────────────────────────────
@@ -584,11 +549,14 @@ mod tests {
     #[test]
     fn a_first_byte_alone_is_a_missing_value() {
         for first in [b'.', b'_', b'A', b'Z', 0x6D, 0x80] {
-            assert_eq!(xpt_to_f64(&[first, 0, 0, 0, 0, 0, 0, 0]), None);
+            assert_eq!(decode_xpt_numeric(&[first, 0, 0, 0, 0, 0, 0, 0]), None);
             assert_eq!(decode_xpt_numeric(&[first, 0, 0]), None);
         }
-        assert_eq!(xpt_to_f64(&[0; 8]), Some(0.0));
-        assert_eq!(xpt_to_f64(&[0x41, 0x10, 0, 0, 0, 0, 0, 0]), Some(1.0));
+        assert_eq!(decode_xpt_numeric(&[0; 8]), Some(0.0));
+        assert_eq!(
+            decode_xpt_numeric(&[0x41, 0x10, 0, 0, 0, 0, 0, 0]),
+            Some(1.0)
+        );
     }
 
     #[test]
@@ -640,7 +608,7 @@ mod tests {
     #[test]
     fn numbers_are_converted_from_ibm_format() {
         // Examples of the format's specification (SAS TS-140).
-        let number = |bytes: [u8; 8]| xpt_to_f64(&bytes);
+        let number = |bytes: [u8; 8]| decode_xpt_numeric(&bytes);
         assert_eq!(number([0x41, 0x10, 0, 0, 0, 0, 0, 0]), Some(1.0));
         assert_eq!(number([0xC1, 0x10, 0, 0, 0, 0, 0, 0]), Some(-1.0));
         assert_eq!(number([0x42, 0x64, 0, 0, 0, 0, 0, 0]), Some(100.0));
@@ -648,12 +616,47 @@ mod tests {
     }
 
     #[test]
+    fn numbers_of_any_size_are_their_mantissa_times_a_power_of_16() {
+        // Mantissas with every number of leading zeros, and every exponent.
+        // f64 represents all of these exactly, once the mantissa has 53 bits.
+        let mut random = 0x2545_F491_4F6C_DD1D_u64;
+        for exponent in 0..=127_u8 {
+            for size in 1..=56 {
+                random = random
+                    .wrapping_mul(6_364_136_223_846_793_005)
+                    .wrapping_add(1);
+                let mantissa = (random >> 8 | 1 << 55) >> (56 - size);
+                let cut_off = (1 << size.max(53) >> 53) - 1;
+                let power = 4 * i32::from(exponent) - 312;
+                let expected = (mantissa & !cut_off) as f64 * 2_f64.powi(power);
+                for (sign, expected) in [(0, expected), (0x80, -expected)] {
+                    let mut bytes = mantissa.to_be_bytes();
+                    bytes[0] = sign | exponent;
+                    assert_eq!(decode_xpt_numeric(&bytes), Some(expected), "{bytes:x?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn shorter_numbers_are_padded_with_zeros() {
+        for bytes in [[0xC1, 0x23, 0x45, 0x67, 0x89, 0xAB, 0xCD, 0xEF], [0; 8]] {
+            for width in 0..=8 {
+                let mut padded = [0; 8];
+                padded[..width].copy_from_slice(&bytes[..width]);
+                let (short, padded) = (&bytes[..width], &padded);
+                assert_eq!(decode_xpt_numeric(short), decode_xpt_numeric(padded));
+            }
+        }
+    }
+
+    #[test]
     fn the_largest_numbers_stand_for_infinity() {
         let mut bytes = [0xFF; 8];
-        assert_eq!(xpt_to_f64(&bytes), Some(f64::NEG_INFINITY));
+        assert_eq!(decode_xpt_numeric(&bytes), Some(f64::NEG_INFINITY));
         bytes[0] = 0x7F;
-        assert_eq!(xpt_to_f64(&bytes), Some(f64::INFINITY));
+        assert_eq!(decode_xpt_numeric(&bytes), Some(f64::INFINITY));
         bytes[7] = 0xFE;
-        assert!(xpt_to_f64(&bytes).is_some_and(f64::is_finite));
+        assert!(decode_xpt_numeric(&bytes).is_some_and(f64::is_finite));
     }
 }
