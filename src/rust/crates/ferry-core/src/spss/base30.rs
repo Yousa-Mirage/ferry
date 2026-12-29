@@ -1,19 +1,12 @@
-//! Exact conversion between `f64` and the base-30 numbers of SPSS portable (.por) files.
+//! The base-30 numbers of SPSS portable (.por) files.
 //!
 //! A .por number is `[-] digits [. digits] [(+|-) exponent] /`, all in base 30 (`0-9`, `A-T`),
 //! where the exponent is a power of 30. SPSS writes each value rounded to the number of
 //! significant base-30 digits given in the file's precision record (IBM SPSS 25 uses 11),
 //! drops trailing zeros, and uses the exponent for large magnitudes (`G9Q+4`).
 //!
-//! Both directions here are exact. The writer rounds the double's exact value to [`PRECISION`]
-//! significant digits; the reader takes the exact value of all the digits it is given and
-//! rounds it to the nearest double once. Twelve digits are at least 30^11 > 2^54, so the
-//! written value is within half an ulp of the original and every finite double reads back
-//! bit-identical, at any magnitude, subnormals included.
-
-#[cfg(test)]
-/// Significant base-30 digits the writer emits, and declares in the precision record.
-pub(crate) const PRECISION: u32 = 12;
+//! Reading them is exact: it takes the exact value of all the digits and rounds it to the
+//! nearest double once.
 
 const LOG2_30: f64 = 4.906_890_595_608_519;
 
@@ -24,17 +17,6 @@ pub(crate) fn digit_value(c: u8) -> Option<u32> {
         _ => None,
     }
 }
-
-#[cfg(test)]
-pub(crate) fn digit_char(d: u32) -> u8 {
-    if d < 10 {
-        b'0' + d as u8
-    } else {
-        b'A' + (d - 10) as u8
-    }
-}
-
-// ─── Reading ──────────────────────────────────────────────────────────────────
 
 /// Parse a number without its '/' terminator (missing values, `*.`, are handled by the caller).
 pub(crate) fn parse(chars: &[u8]) -> Result<f64, String> {
@@ -133,7 +115,7 @@ impl Mantissa {
             Mantissa::Big(b) => b,
         };
         if q >= 0 {
-            big.mul_pow(30, q as u64);
+            big.mul_pow30(q as u64);
             big.round_to_f64(0, false)
         } else {
             // Keep at least 66 bits in the quotient, so the rounding bits are all there.
@@ -156,155 +138,6 @@ const POW30_EXACT: [f64; 14] = {
     }
     t
 };
-
-// ─── Writing ──────────────────────────────────────────────────────────────────
-
-#[cfg(test)]
-/// `abs` (finite, above zero) rounded to [`PRECISION`] significant base-30 digits (ties to
-/// even), as `(m, q)` with value `m * 30^q` and no trailing zero digits in `m`.
-pub(crate) fn decompose(abs: f64) -> (u64, i64) {
-    debug_assert!(abs.is_finite() && abs > 0.0);
-    let bits = abs.to_bits();
-    let biased = ((bits >> 52) & 0x7FF) as i64;
-    let fraction = bits & ((1u64 << 52) - 1);
-    let (mut m2, mut e2) = if biased == 0 {
-        (fraction, -1074i64)
-    } else {
-        (fraction | (1u64 << 52), biased - 1075)
-    };
-    let tz = m2.trailing_zeros();
-    m2 >>= tz;
-    e2 += tz as i64;
-
-    // abs = n * 30^q exactly; for e2 < 0, 2^e2 = 15^-e2 / 30^-e2.
-    let mut q: i64 = 0;
-    let mut n: u128;
-    if e2 >= 0 {
-        if 64 - m2.leading_zeros() as i64 + e2 <= 127 {
-            n = (m2 as u128) << e2;
-        } else {
-            let mut b = Big::from_u128(m2 as u128);
-            b.shl(e2 as u64);
-            (n, q) = b.reduce_to_u128();
-        }
-    } else {
-        q = e2;
-        let k = e2.unsigned_abs();
-        let mut small = Some(m2 as u128);
-        for _ in 0..k {
-            small = small.and_then(|x| x.checked_mul(15));
-        }
-        match small.filter(|&x| x < STICKY_FLAG) {
-            Some(x) => n = x,
-            None => {
-                let mut b = Big::from_u128(m2 as u128);
-                b.mul_pow(15, k);
-                let (x, dropped) = b.reduce_to_u128();
-                n = x;
-                q += dropped;
-            }
-        }
-    }
-
-    // Drop the digits beyond PRECISION in one division, rounding to nearest, ties to even.
-    // Digits reduce_to_u128 already dropped count as below the halfway point's last digit.
-    let sticky = n & STICKY_FLAG != 0;
-    n &= !STICKY_FLAG;
-    let mut drop = 0u32;
-    // n < 2^127 < 30^26, so this stops by PRECISION + drop = 26
-    while PRECISION + drop < 27 && n >= POW30_U128[(PRECISION + drop) as usize] {
-        drop += 1;
-    }
-    let mut m = n as u64;
-    if drop > 0 {
-        let div = POW30_U128[drop as usize];
-        let (quot, rem) = (n / div, n % div);
-        m = quot as u64;
-        let half = div / 2;
-        if rem > half || (rem == half && (sticky || m % 2 == 1)) {
-            m += 1;
-        }
-        q += drop as i64;
-    }
-    while m.is_multiple_of(30) {
-        m /= 30;
-        q += 1;
-    }
-    (m, q)
-}
-
-#[cfg(test)]
-/// 30^k for k <= 26 (30^26 < 2^128).
-const POW30_U128: [u128; 27] = {
-    let mut t = [1u128; 27];
-    let mut k = 1;
-    while k < 27 {
-        t[k] = t[k - 1] * 30;
-        k += 1;
-    }
-    t
-};
-
-#[cfg(test)]
-/// The shortest `(m, q)` of at most [`PRECISION`] digits that reads back as exactly `abs`
-/// (finite, above zero). Typical data is short in base 30: 1.1 is `1.3`, 0.01 is `0.09`.
-pub(crate) fn shortest(abs: f64) -> (u64, i64) {
-    let (m, q) = decompose(abs);
-    let n = count_digits(m);
-    // Binary search on the digit count: n digits always read back exactly. Candidates are
-    // checked with the exact reader, so the result is always right; at worst it is a digit
-    // longer than it could be.
-    let reads_back =
-        |(m, q): (u64, i64)| Mantissa::Small(m as u128).scale_to_f64(q).to_bits() == abs.to_bits();
-    // Most computed values need every digit: settle those with a single check.
-    if n <= 1 || !reads_back(round_to_digits(m, q, n, n - 1)) {
-        return (m, q);
-    }
-    let (mut lo, mut hi) = (1u32, n - 1);
-    let mut best = round_to_digits(m, q, n, n - 1);
-    while lo < hi {
-        let p = (lo + hi) / 2;
-        let cand = round_to_digits(m, q, n, p);
-        if reads_back(cand) {
-            best = cand;
-            hi = p;
-        } else {
-            lo = p + 1;
-        }
-    }
-    best
-}
-
-#[cfg(test)]
-fn count_digits(mut m: u64) -> u32 {
-    let mut n = 0;
-    while m > 0 {
-        m /= 30;
-        n += 1;
-    }
-    n
-}
-
-#[cfg(test)]
-/// `m * 30^q` (m with n digits) rounded to p digits, ties to even, trailing zeros dropped.
-fn round_to_digits(m: u64, q: i64, n: u32, p: u32) -> (u64, i64) {
-    let div = 30u64.pow(n - p);
-    let (mut r, rem) = (m / div, m % div);
-    if rem > div / 2 || (rem == div / 2 && r % 2 == 1) {
-        r += 1;
-    }
-    let mut q = q + (n - p) as i64;
-    while r % 30 == 0 {
-        r /= 30;
-        q += 1;
-    }
-    (r, q)
-}
-
-#[cfg(test)]
-/// Set in the result of `reduce_to_u128` when the digits it dropped were not all zero. The
-/// values it returns are below 2^127, so the top bit is free.
-const STICKY_FLAG: u128 = 1u128 << 127;
 
 // ─── Minimal big unsigned integer ─────────────────────────────────────────────
 
@@ -365,19 +198,14 @@ impl Big {
         }
     }
 
-    /// `self *= base^n` for base 15 or 30, in the largest powers that fit a limb.
-    fn mul_pow(&mut self, base: u32, mut n: u64) {
-        let (chunk, chunk_pow) = if base == 15 {
-            (8, 15u32.pow(8))
-        } else {
-            (6, 30u32.pow(6))
-        };
-        while n >= chunk {
-            self.mul_small(chunk_pow);
-            n -= chunk;
+    /// `self *= 30^n`, in the largest power that fits a limb.
+    fn mul_pow30(&mut self, mut n: u64) {
+        while n >= 6 {
+            self.mul_small(30u32.pow(6));
+            n -= 6;
         }
         if n > 0 {
-            self.mul_small(base.pow(n as u32));
+            self.mul_small(30u32.pow(n as u32));
         }
     }
 
@@ -427,25 +255,6 @@ impl Big {
             inexact |= self.div_small(30u32.pow(n as u32)) != 0;
         }
         inexact
-    }
-
-    /// Divide by powers of 30 until the value fits below 2^127, keeping more than
-    /// PRECISION + 1 digits. Returns the value (with STICKY_FLAG set if a dropped digit was
-    /// nonzero) and how many digits were dropped.
-    #[cfg(test)]
-    fn reduce_to_u128(mut self) -> (u128, i64) {
-        let mut dropped = 0i64;
-        let mut inexact = false;
-        // At 2^127 or more there are at least 26 digits: dropping 6 leaves 20 > PRECISION + 1.
-        while self.bit_len() > 127 {
-            inexact |= self.div_small(30u32.pow(6)) != 0;
-            dropped += 6;
-        }
-        let mut x = 0u128;
-        for &limb in self.0.iter().rev() {
-            x = (x << 32) | limb as u128;
-        }
-        (if inexact { x | STICKY_FLAG } else { x }, dropped)
     }
 
     fn bit(&self, i: u64) -> bool {
@@ -518,30 +327,6 @@ fn pow2(e: i64) -> f64 {
 mod tests {
     use super::*;
 
-    fn write(v: f64) -> String {
-        let (m, q) = shortest(v);
-        let mut digits = Vec::new();
-        let mut x = m;
-        while x > 0 {
-            digits.push(digit_char((x % 30) as u32));
-            x /= 30;
-        }
-        digits.reverse();
-        let mut s = String::from_utf8(digits).unwrap();
-        if q != 0 {
-            s.push(if q > 0 { '+' } else { '-' });
-            let mut e = q.unsigned_abs();
-            let mut ed = Vec::new();
-            while e > 0 {
-                ed.push(digit_char((e % 30) as u32));
-                e /= 30;
-            }
-            ed.reverse();
-            s.push_str(std::str::from_utf8(&ed).unwrap());
-        }
-        s
-    }
-
     #[test]
     fn parses_spss_written_values() {
         // from tests/spss/data/sample.por, written by IBM SPSS 25
@@ -560,36 +345,54 @@ mod tests {
     }
 
     #[test]
-    fn writes_significant_digits() {
-        assert_eq!(write(1.1), "13-1");
-        assert_eq!(write(0.01), "9-2");
-        assert_eq!(write(23.45), "NDF-2");
-        assert_eq!(write(0.5), "F-1");
-        assert_eq!(write(900.0), "1+2");
-        assert_eq!(write(11_903_760_000.0), "G9Q+4");
-    }
-
-    #[test]
     fn long_fractions_round_correctly() {
         // 1/29 = 0.111... in base 30; 60 digits of it must still give the nearest double
         let s = format!("0.{}", "1".repeat(60));
         assert_eq!(parse(s.as_bytes()).unwrap(), 1.0 / 29.0);
-        // and the 50-digit fractions of the old writer, with an exponent on top
+        // and with an exponent on top
         let s = format!("0.{}+2", "1".repeat(50));
         assert!((parse(s.as_bytes()).unwrap() - 900.0 / 29.0).abs() < 1e-12);
     }
 
-    fn check_roundtrip(v: f64) {
-        let s = write(v);
-        let (m, _) = decompose(v);
-        assert!(m < 30u64.pow(PRECISION));
-        let got = parse(s.as_bytes()).unwrap();
-        assert_eq!(got.to_bits(), v.to_bits(), "{v:e} -> {s} -> {got:e}");
+    /// `n * 2^e` written with all of its digits. One digit at a time, so slow,
+    /// but simple. Below 1, 2^e is 15^-e / 30^-e.
+    fn all_digits(n: u64, e: i64) -> String {
+        // The lowest digit first.
+        let mut digits = Vec::new();
+        let mut rest = n;
+        while rest > 0 {
+            digits.push((rest % 30) as u32);
+            rest /= 30;
+        }
+        let factor = if e < 0 { 15 } else { 2 };
+        for _ in 0..e.unsigned_abs() {
+            let mut carry = 0;
+            for digit in &mut digits {
+                carry += *digit * factor;
+                *digit = carry % 30;
+                carry /= 30;
+            }
+            if carry > 0 {
+                digits.push(carry);
+            }
+        }
+        let text = |digits: &[u32]| -> String {
+            let digits = digits.iter().rev();
+            digits
+                .map(|&d| char::from_digit(d, 30).unwrap().to_ascii_uppercase())
+                .collect()
+        };
+        if e >= 0 {
+            return text(&digits);
+        }
+        let exponent = e.unsigned_abs() as u32;
+        let exponent = [exponent % 30, exponent / 30 % 30, exponent / 900];
+        format!("{}-{}", text(&digits), text(&exponent))
     }
 
     #[test]
-    fn every_double_roundtrips() {
-        for v in [
+    fn numbers_are_rounded_to_the_nearest_double() {
+        let mut values = vec![
             f64::from_bits(1),
             f64::from_bits((1 << 52) - 1),
             f64::MIN_POSITIVE,
@@ -597,23 +400,57 @@ mod tests {
             f64::EPSILON,
             0.1,
             1.0 / 3.0,
-            2.5e-300,
             1e-310,
-            1e300,
-            123_456_789.123_456_79,
             (1u64 << 53) as f64 - 1.0,
             1e17,
-        ] {
-            check_roundtrip(v);
-        }
+        ];
         let mut s: u64 = 0x9E37_79B9_7F4A_7C15;
-        for _ in 0..300_000 {
+        while values.len() < 300 {
             s ^= s << 13;
             s ^= s >> 7;
             s ^= s << 17;
             let v = f64::from_bits(s & !(1 << 63));
             if v.is_finite() && v != 0.0 {
-                check_roundtrip(v);
+                values.push(v);
+            }
+        }
+        for v in values {
+            let fraction = v.to_bits() & ((1 << 52) - 1);
+            let (m, e) = match (v.to_bits() >> 52) as i64 {
+                0 => (fraction, -1074),
+                biased => (fraction | (1 << 52), biased - 1075),
+            };
+            let next = f64::from_bits(v.to_bits() + 1);
+            let read = |digits: &str| parse(digits.as_bytes()).unwrap();
+
+            assert_eq!(read(&all_digits(m, e)), v, "{v:e}");
+            // Halfway to the next double, the even one of the two.
+            let half = all_digits(2 * m + 1, e - 1);
+            assert_eq!(read(&half), if m % 2 == 0 { v } else { next }, "{v:e}");
+            // A bit below that, and above it by a digit after all the others.
+            assert_eq!(read(&all_digits(8 * m + 3, e - 3)), v, "{v:e}");
+            let above = match half.split_once('-') {
+                Some((digits, exponent)) => format!("{digits}.1-{exponent}"),
+                None => format!("{half}.1"),
+            };
+            assert_eq!(read(&above), next, "{v:e}");
+        }
+    }
+
+    #[test]
+    fn zeros_at_the_end_change_nothing() {
+        // Numbers of few digits are read in another way than those of many.
+        let zeros = "0".repeat(40);
+        for n in 1..5000u64 {
+            let digits = all_digits(n * 7919, 0);
+            for point in 0..=digits.len() {
+                let short = format!("{}.{}", &digits[..point], &digits[point..]);
+                let long = format!("{short}{zeros}");
+                assert_eq!(
+                    parse(short.as_bytes()).unwrap(),
+                    parse(long.as_bytes()).unwrap(),
+                    "{short}"
+                );
             }
         }
     }
