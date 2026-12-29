@@ -21,7 +21,7 @@
 ^tools/build-site\.R$
 ^tools/download-fixtures\.R$
 ^tools/readstat-cases$
-^polars_readstat\.xml$
+^[^/]*\.xml$
 ^tests/testthat/fixtures$
 ^tests/testthat/fixtures\.lock$
 ^\.github$
