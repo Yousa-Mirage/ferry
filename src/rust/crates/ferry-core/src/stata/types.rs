@@ -29,8 +29,6 @@ pub struct Header {
     pub endian: Endian,
     pub nvars: u32,
     pub nobs: u64,
-    pub data_label: Option<String>,
-    pub timestamp: Option<String>,
 }
 
 /// What the data reader needs to know about a variable. What users see is what
@@ -50,11 +48,8 @@ pub struct Metadata {
     pub table: Vec<VariableMetadata>,
     /// The sets of value labels, by name.
     pub value_labels: HashMap<String, ValueLabels>,
-    pub sort_order: Vec<u32>,
-    pub byte_order: Endian,
     pub row_count: u64,
     pub data_label: Option<String>,
-    pub timestamp: Option<String>,
     pub storage_widths: Vec<u16>,
     pub data_offset: Option<u64>,
     pub strls_offset: Option<u64>,
@@ -71,11 +66,8 @@ impl Default for Metadata {
             variables: Vec::new(),
             table: Vec::new(),
             value_labels: HashMap::new(),
-            sort_order: Vec::new(),
-            byte_order: Endian::Little,
             row_count: 0,
             data_label: None,
-            timestamp: None,
             storage_widths: Vec::new(),
             data_offset: None,
             strls_offset: None,

@@ -1023,7 +1023,6 @@ mod tests {
 
     fn header() -> Header {
         Header {
-            version: 2,
             endian: Endian::Little,
             compression: 0,
             nominal_case_size: 2,

@@ -46,8 +46,6 @@ fn read_binary_header<R: Read>(reader: &mut R) -> Result<Header> {
         endian,
         nvars,
         nobs,
-        data_label: None,
-        timestamp: None,
     })
 }
 
@@ -90,8 +88,6 @@ fn read_xmlish_header<R: Read>(reader: &mut R) -> Result<Header> {
         endian,
         nvars,
         nobs,
-        data_label: None,
-        timestamp: None,
     })
 }
 

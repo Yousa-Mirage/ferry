@@ -1,11 +1,10 @@
-use crate::source::{InMemorySource, LocalFileSource, ReadSource};
+use crate::source::ReadSource;
 use crate::stata::error::Result;
 use crate::stata::header::read_header;
 use crate::stata::metadata::{label_codes, read_metadata};
 use crate::stata::types::{Header, Metadata};
 use crate::stata::value::missing_rules;
 use crate::variables::VariableMetadata;
-use std::path::Path;
 use std::sync::Arc;
 
 /// Main reader for Stata .dta files
@@ -16,36 +15,9 @@ pub struct StataReader {
 }
 
 impl StataReader {
-    /// Open a Stata .dta file from a local path.
-    pub fn open(path: impl AsRef<Path>) -> Result<Self> {
-        Self::open_source(Arc::new(LocalFileSource::new(path)))
-    }
-
-    /// Open a Stata .dta file already held in memory (e.g. downloaded from
-    /// S3 or otherwise fetched by the caller).
-    pub fn open_bytes(bytes: impl Into<Arc<[u8]>>) -> Result<Self> {
-        Self::open_source(Arc::new(InMemorySource::new(bytes)))
-    }
-
-    /// Open a Stata .dta file from any [`ReadSource`], e.g. a caller-supplied
-    /// remote-object backend.
-    pub fn open_source(source: Arc<dyn ReadSource>) -> Result<Self> {
-        Self::open_source_with_encoding(source, None)
-    }
-
-    /// Open a Stata .dta file from a local path, decoding its text with
-    /// `encoding` instead of the format's default (UTF-8 from format 118,
-    /// else Windows-1252) if given.
-    pub fn open_with_encoding(
-        path: impl AsRef<Path>,
-        encoding: Option<&'static encoding_rs::Encoding>,
-    ) -> Result<Self> {
-        Self::open_source_with_encoding(Arc::new(LocalFileSource::new(path)), encoding)
-    }
-
-    /// [`Self::open_source`] with an explicit text encoding, as for
-    /// [`Self::open_with_encoding`].
-    pub fn open_source_with_encoding(
+    /// Decodes the file's text with `encoding` instead of the format's default
+    /// (UTF-8 from format 118, else Windows-1252) if given.
+    pub fn open(
         source: Arc<dyn ReadSource>,
         encoding: Option<&'static encoding_rs::Encoding>,
     ) -> Result<Self> {

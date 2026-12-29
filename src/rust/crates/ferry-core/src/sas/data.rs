@@ -826,10 +826,12 @@ mod corrupt_length_tests {
     use crate::output::test_utils;
     use crate::sas::batches::batches;
     use crate::sas::reader::Sas7bdatReader;
+    use crate::source::InMemorySource;
     use crate::types::{Compression, Endian, Format};
     use crate::ScanOptions;
     use arrow_array::ArrayRef;
     use std::path::{Path, PathBuf};
+    use std::sync::Arc;
 
     /// A compressed-row pointer (compression 4, type 1): where its offset and length fields
     /// are in the file, with the length it records.
@@ -929,9 +931,13 @@ mod corrupt_length_tests {
         }
     }
 
+    fn reader_of(bytes: Vec<u8>) -> Sas7bdatReader {
+        Sas7bdatReader::open(Arc::new(InMemorySource::new(bytes))).unwrap()
+    }
+
     /// Reads the file sequentially and in parallel.
     fn read_all_modes(bytes: &[u8]) -> Vec<(&'static str, crate::ReadResult<Rows>)> {
-        let reader = Sas7bdatReader::open_bytes(bytes.to_vec()).unwrap();
+        let reader = reader_of(bytes.to_vec());
         [("sequential", sequential()), ("parallel", parallel())]
             .into_iter()
             .map(|(mode, opts)| (mode, read(&reader, &opts)))
@@ -957,7 +963,7 @@ mod corrupt_length_tests {
     /// The file's bytes, a reader of them, and its compressed-row pointers.
     fn open(path: &Path, compression: Compression) -> (Vec<u8>, Sas7bdatReader, Ints) {
         let bytes = std::fs::read(path).unwrap();
-        let reader = Sas7bdatReader::open_bytes(bytes.clone()).unwrap();
+        let reader = reader_of(bytes.clone());
         assert_eq!(reader.metadata().compression, compression, "{path:?}");
         let ints = Ints::new(&reader);
         (bytes, reader, ints)
@@ -1000,7 +1006,7 @@ mod corrupt_length_tests {
             ints.write(&mut bytes, row.length_at, row.length + 0x3000);
 
             for (mode, opts) in [("sequential", sequential()), ("parallel", parallel())] {
-                let mut reader = Sas7bdatReader::open_bytes(bytes.clone()).unwrap();
+                let mut reader = reader_of(bytes.clone());
                 let diagnostics = std::sync::Arc::new(crate::Diagnostics::new());
                 reader.set_diagnostics(diagnostics.clone());
                 read(&reader, &opts).unwrap();

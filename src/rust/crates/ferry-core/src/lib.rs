@@ -20,7 +20,7 @@ pub mod variables;
 
 pub use diagnostics::{Diagnostics, WarningKind, WarningReport};
 pub use output::{Batches, ReadError, ReadResult};
-pub use source::{InMemorySource, LocalFileSource, ReadSeek, ReadSource};
+pub use source::{LocalFileSource, ReadSeek, ReadSource};
 pub use times::TimeKind;
 pub use variables::{label_of_field, VariableMetadata};
 
@@ -146,22 +146,13 @@ pub enum ReadStatFormat {
 
 /// The data of a file, decoded as its batches are asked for.
 pub fn readstat_batches(
-    path: impl AsRef<Path>,
-    format: ReadStatFormat,
-    opts: &ScanOptions,
-) -> ReadResult<Batches> {
-    readstat_batches_from_source(Arc::new(LocalFileSource::new(path)), format, opts)
-}
-
-/// [`readstat_batches`] of any [`ReadSource`].
-pub fn readstat_batches_from_source(
     source: Arc<dyn ReadSource>,
     format: ReadStatFormat,
     opts: &ScanOptions,
 ) -> ReadResult<Batches> {
     match format {
         ReadStatFormat::Sas => {
-            let mut reader = Sas7bdatReader::open_source(source)?;
+            let mut reader = Sas7bdatReader::open(source)?;
             if let Some(diagnostics) = &opts.diagnostics {
                 reader.set_diagnostics(Arc::clone(diagnostics));
             }
@@ -170,15 +161,14 @@ pub fn readstat_batches_from_source(
         }
         ReadStatFormat::SasXpt => sas::xpt::batches(source, opts),
         ReadStatFormat::Stata => {
-            let mut reader =
-                stata::StataReader::open_source_with_encoding(source, opts.stata_encoding)?;
+            let mut reader = stata::StataReader::open(source, opts.stata_encoding)?;
             if let Some(diagnostics) = &opts.diagnostics {
                 reader.set_diagnostics(Arc::clone(diagnostics));
             }
             stata::data::batches(&reader, opts)
         }
         ReadStatFormat::Spss => {
-            let mut reader = spss::SpssReader::open_source(source)?;
+            let mut reader = spss::SpssReader::open(source)?;
             if let Some(diagnostics) = &opts.diagnostics {
                 reader.set_diagnostics(Arc::clone(diagnostics));
             }
@@ -228,7 +218,7 @@ pub fn readstat_metadata(
     let non_empty = |s: &str| (!s.trim().is_empty()).then(|| s.trim().to_string());
     Ok(match format {
         ReadStatFormat::Sas => {
-            let mut reader = Sas7bdatReader::open_source(source)?;
+            let mut reader = Sas7bdatReader::open(source)?;
             if let Some(diagnostics) = &opts.diagnostics {
                 reader.set_diagnostics(Arc::clone(diagnostics));
             }
@@ -256,8 +246,7 @@ pub fn readstat_metadata(
             }
         }
         ReadStatFormat::Stata => {
-            let reader =
-                stata::StataReader::open_source_with_encoding(source, opts.stata_encoding)?;
+            let reader = stata::StataReader::open(source, opts.stata_encoding)?;
             let meta = reader.metadata();
             ReadStatMetadata {
                 row_count: Some(meta.row_count),
@@ -267,7 +256,7 @@ pub fn readstat_metadata(
             }
         }
         ReadStatFormat::Spss => {
-            let reader = spss::SpssReader::open_source(source)?;
+            let reader = spss::SpssReader::open(source)?;
             let meta = reader.metadata();
             ReadStatMetadata {
                 // Counted from the data when the header doesn't record it.
@@ -329,7 +318,8 @@ mod tests {
                 diagnostics: Some(Arc::clone(&diagnostics)),
                 ..ScanOptions::default()
             };
-            let batches = readstat_batches(&path, ReadStatFormat::Stata, &opts).unwrap();
+            let source = Arc::new(LocalFileSource::new(&path));
+            let batches = readstat_batches(source, ReadStatFormat::Stata, &opts).unwrap();
             let rows: usize = batches.map(|batch| batch.unwrap().num_rows()).sum();
             assert_eq!(rows, 151);
             assert_eq!(

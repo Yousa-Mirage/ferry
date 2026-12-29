@@ -30,7 +30,6 @@ impl std::fmt::Display for ValueLabelKey {
 
 #[derive(Debug, Clone)]
 pub struct Header {
-    pub version: u32,
     pub endian: Endian,
     pub compression: i32,
     pub nominal_case_size: i32,

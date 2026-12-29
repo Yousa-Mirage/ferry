@@ -3,11 +3,10 @@ use crate::error::Result;
 use crate::header::{check_header, read_header};
 use crate::page::PageReader;
 use crate::sas::metadata::read_metadata;
-use crate::source::{InMemorySource, LocalFileSource, ReadSeek, ReadSource};
+use crate::source::{ReadSeek, ReadSource};
 use crate::types::{Compression, Endian, Format, Header, Metadata};
 use crate::Diagnostics;
 use std::io::{BufReader, Seek, SeekFrom};
-use std::path::Path;
 use std::sync::Arc;
 
 /// Main reader for SAS7BDAT files
@@ -21,20 +20,7 @@ pub struct Sas7bdatReader {
 }
 
 impl Sas7bdatReader {
-    /// Open a SAS7BDAT file from a local path.
-    pub fn open(path: impl AsRef<Path>) -> Result<Self> {
-        Self::open_source(Arc::new(LocalFileSource::new(path)))
-    }
-
-    /// Open a SAS7BDAT file already held in memory (e.g. downloaded from S3
-    /// or otherwise fetched by the caller).
-    pub fn open_bytes(bytes: impl Into<Arc<[u8]>>) -> Result<Self> {
-        Self::open_source(Arc::new(InMemorySource::new(bytes)))
-    }
-
-    /// Open a SAS7BDAT file from any [`ReadSource`], e.g. a caller-supplied
-    /// remote-object backend.
-    pub fn open_source(source: Arc<dyn ReadSource>) -> Result<Self> {
+    pub fn open(source: Arc<dyn ReadSource>) -> Result<Self> {
         let mut file = source.open_reader()?;
 
         let (endian, format) = check_header(&mut file)?;

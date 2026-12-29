@@ -47,8 +47,6 @@ impl XptColumn {
 
 #[derive(Debug)]
 pub struct XptMetadata {
-    pub version: u8,
-    pub table_name: String,
     pub file_label: String,
     pub columns: Vec<XptColumn>,
     /// What the file says about each of `columns`.
@@ -304,13 +302,8 @@ pub fn read_xpt_metadata(source: &dyn ReadSource) -> ReadResult<XptMetadata> {
     // 5. DSCRPTR/DSCPTV8 header
     read_line(&mut r)?;
 
-    // 6. Table name record — name at bytes 8..16 (v5) or 8..40 (v8)
-    let rec = read_line(&mut r)?;
-    let table_name = if version >= 8 {
-        bytes_to_string(&rec[8..40])
-    } else {
-        bytes_to_string(&rec[8..16])
-    };
+    // 6. Table name record (skip)
+    read_line(&mut r)?;
 
     // 7. File label record — label at bytes 32..72
     let rec = read_line(&mut r)?;
@@ -373,8 +366,6 @@ pub fn read_xpt_metadata(source: &dyn ReadSource) -> ReadResult<XptMetadata> {
         .collect();
 
     Ok(XptMetadata {
-        version,
-        table_name,
         file_label,
         columns,
         table,
@@ -602,8 +593,6 @@ mod tests {
     /// `row_length` bytes, and whose header records `row_count` rows.
     fn count_with(data: &[u8], row_length: usize, row_count: Option<usize>) -> ReadResult<usize> {
         let meta = XptMetadata {
-            version: 5,
-            table_name: String::new(),
             file_label: String::new(),
             columns: Vec::new(),
             table: Vec::new(),

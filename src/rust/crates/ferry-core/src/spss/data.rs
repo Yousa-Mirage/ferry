@@ -948,7 +948,6 @@ mod tests {
 
     fn header(compression: i32) -> Header {
         Header {
-            version: 2,
             endian: Endian::Little,
             compression,
             nominal_case_size: 2,

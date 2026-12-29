@@ -8,12 +8,6 @@ pub enum Error {
     #[error("can't read the SAS format catalog: {0}")]
     Catalog(#[source] Box<Error>),
 
-    #[error("Header too short: expected at least {expected} bytes, got {actual}")]
-    HeaderTooShort { expected: usize, actual: usize },
-
-    #[error("Unsupported format: {0}")]
-    UnsupportedFormat(String),
-
     #[error("Decompression failed: {0}")]
     DecompressionError(String),
 
@@ -23,23 +17,8 @@ pub enum Error {
     #[error("Invalid RDC command: 0x{0:02X}")]
     InvalidRdcCommand(u8),
 
-    #[error("Invalid page type: {0}")]
-    InvalidPageType(u16),
-
     #[error("Buffer access out of bounds: offset={offset}, length={length}")]
     BufferOutOfBounds { offset: usize, length: usize },
-
-    #[error("Cannot read page")]
-    CannotReadPage,
-
-    #[error("Column count mismatch: expected {expected}, got {actual}")]
-    ColumnCountMismatch { expected: usize, actual: usize },
-
-    #[error("End of file reached")]
-    EndOfFile,
-
-    #[error("Invalid subheader signature")]
-    InvalidSubheaderSignature,
 
     #[error("Missing required metadata")]
     MissingMetadata,
@@ -55,9 +34,6 @@ pub enum Error {
 
     #[error("Parse error: {0}")]
     ParseError(String),
-
-    #[error("Arrow conversion error: {0}")]
-    ConversionError(String),
 }
 
 pub type Result<T> = std::result::Result<T, Error>;

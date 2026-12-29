@@ -32,10 +32,7 @@ pub fn read_header<R: Read>(reader: &mut R) -> Result<Header> {
     // SAV header layout: creation_date[9] at 92, creation_time[8] at 101, file_label[64] at 109
     let file_label = buf[109..173].to_vec();
 
-    let version = if rec_type == b"$FL2" { 2 } else { 3 };
-
     Ok(Header {
-        version,
         endian,
         compression,
         nominal_case_size,

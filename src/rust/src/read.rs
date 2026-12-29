@@ -2,9 +2,7 @@
 
 use std::sync::Arc;
 
-use ferry_core::{
-    Batches, Diagnostics, LocalFileSource, ReadStatFormat, readstat_batches_from_source,
-};
+use ferry_core::{Batches, Diagnostics, LocalFileSource, ReadStatFormat, readstat_batches};
 
 use crate::error::ResultExt;
 use crate::interrupts::{InterruptibleFile, Interrupts};
@@ -26,6 +24,6 @@ pub fn read_batches(
         file: LocalFileSource::new(path),
         interrupts: Arc::clone(interrupts),
     };
-    let batches = readstat_batches_from_source(Arc::new(file), format, &scan).r_err()?;
+    let batches = readstat_batches(Arc::new(file), format, &scan).r_err()?;
     Ok((batches, scan.thread_count()))
 }

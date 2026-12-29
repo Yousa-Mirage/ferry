@@ -19,12 +19,11 @@ pub fn read_metadata<R: Read + Seek>(
 
     let mut metadata = Metadata {
         row_count: header.nobs,
-        byte_order: header.endian,
         encoding: encoding.unwrap_or_else(|| encoding::default_encoding(header.version)),
         ..Metadata::default()
     };
 
-    read_label_and_timestamp(reader, header.endian, &layout, &mut metadata)?;
+    read_label_past_timestamp(reader, header.endian, &layout, &mut metadata)?;
 
     if layout.file_is_xmlish {
         read_tag(reader, b"</header>")?;
@@ -44,12 +43,13 @@ pub fn read_metadata<R: Read + Seek>(
         b"</varnames>",
         metadata.encoding,
     )?;
-    let sort_order = read_sortlist(
+    // Which variables the data is sorted by.
+    read_chunk(
         reader,
-        header.endian,
-        header.nvars as usize,
         layout.file_is_xmlish,
-        layout.srtlist_entry_len,
+        b"<sortlist>",
+        (header.nvars as usize + 1) * layout.srtlist_entry_len,
+        b"</sortlist>",
     )?;
     let formats = read_string_table(
         reader,
@@ -78,8 +78,6 @@ pub fn read_metadata<R: Read + Seek>(
         b"</variable_labels>",
         metadata.encoding,
     )?;
-
-    metadata.sort_order = sort_order;
 
     let n = header.nvars as usize;
     let mut variables = Vec::with_capacity(n);
@@ -242,7 +240,7 @@ fn layout_for_version(ds_format: u16) -> Result<Layout> {
     })
 }
 
-fn read_label_and_timestamp<R: Read>(
+fn read_label_past_timestamp<R: Read>(
     reader: &mut R,
     endian: Endian,
     layout: &Layout,
@@ -284,10 +282,6 @@ fn read_label_and_timestamp<R: Read>(
     if ts_len > 0 {
         let mut buf = vec![0u8; ts_len];
         reader.read_exact(&mut buf)?;
-        let ts = read_string(&buf, metadata.encoding);
-        if !ts.is_empty() {
-            metadata.timestamp = Some(ts);
-        }
     }
 
     if layout.file_is_xmlish {
@@ -349,35 +343,6 @@ fn read_string_table<R: Read>(
         let start = i * entry_len;
         let end = start + entry_len;
         out.push(read_string(&buf[start..end], encoding));
-    }
-    Ok(out)
-}
-
-fn read_sortlist<R: Read>(
-    reader: &mut R,
-    endian: Endian,
-    nvar: usize,
-    xmlish: bool,
-    entry_len: usize,
-) -> Result<Vec<u32>> {
-    let count = nvar + 1;
-    let size = count * entry_len;
-    let buf = read_chunk(reader, xmlish, b"<sortlist>", size, b"</sortlist>")?;
-
-    let mut out = Vec::with_capacity(count);
-    let mut cursor = std::io::Cursor::new(&buf);
-    if entry_len == 2 {
-        for _ in 0..count {
-            out.push(read_u16_endian(&mut cursor, endian)? as u32);
-        }
-    } else if entry_len == 4 {
-        for _ in 0..count {
-            out.push(read_u32_endian(&mut cursor, endian)?);
-        }
-    } else {
-        return Err(Error::ParseError(format!(
-            "invalid sortlist entry length: {entry_len}"
-        )));
     }
     Ok(out)
 }
