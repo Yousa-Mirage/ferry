@@ -48,53 +48,65 @@ case "$($CC -dumpmachine)" in
 esac
 echo "using Rust target: '${TARGET}'"
 
-# Rtools doesn't have the linker in the location that cargo expects.
-CARGO_LINKER="x86_64-w64-mingw32.static.posix-gcc.exe"
+# By default, nothing is added to the link of the DLL, and cargo uses Rtools'
+# gcc to link proc macros and build scripts. Rtools doesn't have gcc in the
+# name that cargo expects, so this needs to be specified explicitly.
 LINK_FLAGS=""
+CARGO_LINKER="x86_64-w64-mingw32.static.posix-gcc.exe"
 
-# Since Rust 1.101, thread-local variables are Windows' own on this target. GNU
-# ld before 2.44 breaks them (https://github.com/rust-lang/rust/pull/159021):
-# R crashes at the first use of the package. Rtools45 has ld 2.43.1, so link
-# with the linkers that come with Rust then.
-RUSTC_MINOR="$(echo "${RUSTC_VERSION}" | sed -n 's/^rustc 1\.\([0-9]*\).*/\1/p')"
-LD_VERSION="$($CC -Wl,--version 2>/dev/null | sed -n '1s/^GNU ld .* \([0-9]*\.[0-9]*\).*/\1/p')"
-LD_MAJOR="${LD_VERSION%%.*}"
-LD_MINOR="${LD_VERSION#*.}"
-if [ "${TARGET}" = "x86_64-pc-windows-gnu" ] &&
-  [ "${RUSTC_MINOR:-0}" -ge 101 ] && [ -n "${LD_VERSION}" ] &&
-  [ $((LD_MAJOR * 1000 + LD_MINOR)) -lt 2044 ]; then
-  RUST_HOST="$(rustc -vV | tr -d '\r' | sed -n 's/^host: //p')"
-  RUST_SYSROOT="$(rustc --print sysroot | tr -d '\r' | tr '\\' '/')"
-  RUST_BIN="${RUST_SYSROOT}/lib/rustlib/${RUST_HOST}/bin"
-  RUST_GCC="${RUST_BIN}/self-contained/x86_64-w64-mingw32-gcc.exe"
+# When the GNU toolchain is used (i.e. on CRAN), -lgcc_eh is specified for
+# building proc-macro2, but Rtools doesn't contain libgcc_eh. This isn't used
+# in actual, but we need this tweak to please the compiler.
+GCC_MOCK='mkdir -p $(LIBDIR)/libgcc_mock && touch $(LIBDIR)/libgcc_mock/libgcc_eh.a && export LIBRARY_PATH="$${LIBRARY_PATH};$(LIBDIR)/libgcc_mock" &&'
 
-  if [ ! -f "${RUST_BIN}/gcc-ld/ld.lld.exe" ]; then
+# Rust >= 1.101 doesn't work with GNU ld < 2.44 (e.g. the one of Rtools45). In
+# this case, use the linkers bundled with Rust. See the R script for the details.
+"${R_HOME}/bin/Rscript" --vanilla tools/needs-rust-linker.R "${TARGET}" "${CC}"
+
+case $? in
+  0) USE_RUST_LINKER=true ;;
+  10) USE_RUST_LINKER=false ;;
+  *)
     echo "-------------- ERROR: CONFIGURATION FAILED --------------------"
     echo ""
-    echo "${RUSTC_VERSION} needs GNU ld 2.44 or newer, but Rtools has"
-    echo "${LD_VERSION}, and Rust's own linker is not in"
-    echo "'${RUST_BIN}/gcc-ld'."
-    echo "Please install Rust with rustup, which includes it:"
-    echo ""
-    echo "https://www.rust-lang.org/tools/install"
+    echo "Failed to run tools/needs-rust-linker.R, which checks if the"
+    echo "linker of Rtools can be used with this version of Rust."
     echo ""
     echo "---------------------------------------------------------------"
 
     exit 1
-  fi
-  echo "using Rust's linker, as GNU ld ${LD_VERSION} is older than 2.44"
-  LINK_FLAGS="-fuse-ld=lld \"-B${RUST_BIN}/gcc-ld\""
+    ;;
+esac
 
-  # A rustc built for this target loads procedural macros linked for it, so
-  # they need a newer ld too.
+if [ "${USE_RUST_LINKER}" = "true" ]; then
+  # Run rustc in src/, where cargo is invoked from, because rustup can choose a
+  # different toolchain depending on the directory.
+  RUST_HOST="$(cd src && rustc --print host-tuple)"
+  RUST_SYSROOT="$(cd src && rustc --print sysroot | tr '\\' '/')"
+  RUST_BIN_DIR="${RUST_SYSROOT}/lib/rustlib/${RUST_HOST}/bin"
+
+  echo "using the LLD bundled with Rust, as GNU ld is too old"
+
+  # The package's DLL is linked by Rtools' gcc as usual, but gcc calls LLD
+  # instead of its own ld. LLD is a part of the rustc component, so it's always
+  # there if Rust is an official build (e.g. installed via rustup).
+  LINK_FLAGS="-fuse-ld=lld \"-B${RUST_BIN_DIR}/gcc-ld\""
+
+  # If rustc itself is the windows-gnu build, proc macros and build scripts have
+  # the same problem, so let cargo use the gcc bundled with Rust to link them.
+  RUST_GCC="${RUST_BIN_DIR}/self-contained/x86_64-w64-mingw32-gcc.exe"
   if [ "${RUST_HOST}" = "${TARGET}" ] && [ -f "${RUST_GCC}" ]; then
     CARGO_LINKER="${RUST_GCC}"
+
+    # We don't hit the "-lgcc_eh" problems with LLD
+    GCC_MOCK=""
   fi
 fi
 
-# Escape what is special in the replacement of sed's `s||`.
+# Escape the characters that are special in the replacement of sed, as these
+# can be contained in a path.
 escape() {
-  echo "$1" | sed 's/[\\&|]/\\&/g'
+  printf '%s' "$1" | sed 's/[\\&|]/\\&/g'
 }
 
 sed \
@@ -103,4 +115,5 @@ sed \
   -e "s/@FEATURE_FLAGS@/${FEATURE_FLAGS}/" \
   -e "s|@LINK_FLAGS@|$(escape "${LINK_FLAGS}")|" \
   -e "s|@CARGO_LINKER@|$(escape "${CARGO_LINKER}")|" \
+  -e "s|@GCC_MOCK@|$(escape "${GCC_MOCK}")|" \
   src/Makevars.win.in > src/Makevars.win

@@ -18,7 +18,9 @@
 ^air\.toml$
 ^jarl\.toml$
 ^justfile$
-^tools$
+^tools/build-site\.R$
+^tools/download-fixtures\.R$
+^tools/readstat-cases$
 ^polars_readstat\.xml$
 ^tests/testthat/fixtures$
 ^tests/testthat/fixtures\.lock$
