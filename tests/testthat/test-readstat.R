@@ -299,6 +299,8 @@ test_that("the files other software wrote for ReadStat are read like haven", {
   expected <- lapply(rlang::set_names(paths, basename), read_haven)
   # MINGUO is a date format of SAS that haven doesn't know.
   minguo <- expected$datetime.sas7bdat$Taiw
+  expect_type(minguo, "double")
+  expect_false(inherits(minguo, "Date"))
   expected$datetime.sas7bdat$Taiw <- as.Date(minguo, "1960-01-01")
 
   expect_equal_data(

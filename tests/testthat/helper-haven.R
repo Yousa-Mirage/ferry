@@ -241,7 +241,6 @@ haven_cannot_read <- c(
 # test in test-sas.R or test-stata.R, which also checks the file's other
 # columns against haven.
 differs_from_haven <- c(
-  "sas/data_pandas/productsales.sas7bdat",
   "stata/stata13_dates.dta",
   "stata/stata2_113.dta",
   "stata/stata2_114.dta",

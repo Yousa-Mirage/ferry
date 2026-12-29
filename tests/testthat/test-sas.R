@@ -18,15 +18,16 @@ test_that("skip and n_max count only rows not marked deleted, like haven", {
   )
 })
 
-test_that("SAS MONNAME columns are dates (haven returns the SAS day count)", {
-  path <- fixture("sas", "data_pandas", "productsales.sas7bdat")
-
-  expected <- read_haven(path)
-  expected$MONTH <- as.Date(expected$MONTH, origin = "1960-01-01")
+test_that("SAS MONNAME columns are dates in the year and quarter of their rows", {
+  # The file has these as columns, too.
+  df <- read_codes(fixture("sas", "data_pandas", "productsales.sas7bdat"))
 
   expect_equal_data(
-    read_codes(path),
-    expected
+    data.frame(
+      YEAR = as.numeric(format(df$MONTH, "%Y")),
+      QUARTER = as.numeric(substr(quarters(df$MONTH), 2, 2))
+    ),
+    data.frame(YEAR = as.vector(df$YEAR), QUARTER = as.vector(df$QUARTER))
   )
 })
 
