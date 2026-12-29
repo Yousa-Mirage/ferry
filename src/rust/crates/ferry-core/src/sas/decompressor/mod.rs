@@ -24,16 +24,14 @@ impl Decompressor {
     }
 
     /// Decompress into a pre-allocated buffer, avoiding allocation. Bytes past the decoded
-    /// data are zero. Decoding stops once `output` is full. Returns the length of what was
+    /// data are left as they are: whatever was there before, if it is less than a row.
+    /// Decoding stops once `output` is full. Returns the length of what was
     /// decoded, which is more than `output.len()` if the last command writes past its end.
     pub fn decompress_into(&mut self, input: &[u8], output: &mut [u8]) -> Result<usize> {
         match self {
             Self::None => {
                 let n = input.len().min(output.len());
                 output[..n].copy_from_slice(&input[..n]);
-                for b in &mut output[n..] {
-                    *b = 0;
-                }
                 Ok(n)
             }
             Self::Rle(d) => d.decompress_into(input, output),

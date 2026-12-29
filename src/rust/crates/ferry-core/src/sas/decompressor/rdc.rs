@@ -18,19 +18,10 @@ impl RdcDecompressor {
         Self {}
     }
 
-    /// Decompress into a pre-allocated buffer, without allocating.
-    pub fn decompress_into(&mut self, input: &[u8], output: &mut [u8]) -> Result<usize> {
-        let len = Self::decompress(input, output)?;
-        if let Some(rest) = output.get_mut(len..) {
-            rest.fill(0);
-        }
-        Ok(len)
-    }
-
     /// Decode `input` until `output` is full, or a command or byte is cut off.
     /// Returns the length of what was decoded, with the whole of the last
     /// command, which can be past the end of `output`.
-    fn decompress(mut input: &[u8], output: &mut [u8]) -> Result<usize> {
+    pub fn decompress_into(&mut self, mut input: &[u8], output: &mut [u8]) -> Result<usize> {
         let mut len = 0;
         // The bits of the items left in the group, from the highest.
         let mut control = 0_u16;
