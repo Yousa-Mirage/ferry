@@ -10,9 +10,9 @@ use crate::diagnostics::{Diagnostics, TextTally};
 use crate::text_utils::{decode_field_into, up_to_nul};
 use crate::times::TimeKind;
 use crate::variables::label_field;
-use arrow_array::builder::{PrimitiveBuilder, StringViewBuilder};
+use arrow_array::builder::{NullBufferBuilder, StringViewBuilder};
 use arrow_array::types::{ArrowPrimitiveType, Float64Type};
-use arrow_array::{ArrayRef, RecordBatch, RecordBatchOptions};
+use arrow_array::{ArrayRef, PrimitiveArray, RecordBatch, RecordBatchOptions};
 use arrow_schema::{ArrowError, DataType, Field, Schema, SchemaRef};
 use encoding_rs::Encoding;
 use std::collections::{HashMap, HashSet};
@@ -129,7 +129,8 @@ impl OutputColumn {
                 Box::new(Values::<T, _> {
                     field: field.clone(),
                     read: read.clone(),
-                    builder: PrimitiveBuilder::with_capacity(rows),
+                    values: Vec::with_capacity(rows),
+                    nulls: NullBufferBuilder::new(rows),
                 })
             }),
         }
@@ -194,7 +195,8 @@ impl OutputColumn {
 struct Values<T: ArrowPrimitiveType, F> {
     field: Range<usize>,
     read: F,
-    builder: PrimitiveBuilder<T>,
+    values: Vec<T::Native>,
+    nulls: NullBufferBuilder,
 }
 
 impl<T, F> ColumnDecoder for Values<T, F>
@@ -203,14 +205,22 @@ where
     F: Fn(&[u8]) -> Option<T::Native>,
 {
     fn push(&mut self, rows: &[u8], row_len: usize) {
-        for row in rows.chunks_exact(row_len) {
-            let cell = row.get(self.field.clone());
-            self.builder.append_option(cell.and_then(&self.read));
+        // As many rows at a time as a word has bits, for which are not null.
+        for rows in rows.chunks(64 * row_len) {
+            let mut valid = 0_u64;
+            let cells = rows.chunks_exact(row_len).enumerate().map(|(i, row)| {
+                let value = row.get(self.field.clone()).and_then(&self.read);
+                valid |= u64::from(value.is_some()) << i;
+                value.unwrap_or_default()
+            });
+            self.values.extend(cells);
+            self.nulls.append_word(valid, rows.len() / row_len);
         }
     }
 
     fn finish(mut self: Box<Self>) -> ArrayRef {
-        Arc::new(self.builder.finish())
+        let nulls = self.nulls.finish();
+        Arc::new(PrimitiveArray::<T>::new(self.values.into(), nulls))
     }
 }
 
