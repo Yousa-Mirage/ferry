@@ -1,12 +1,12 @@
-use crate::output::{select_columns, Batches, NumberLabels, ReadResult};
+use crate::ScanOptions;
+use crate::output::{Batches, NumberLabels, ReadResult, select_columns};
 use crate::source::ReadSource;
 use crate::spss::base30;
 use crate::spss::error::{Error, Result};
 use crate::spss::{spss_time, time_kind_of_format};
 use crate::text_utils::up_to_nul;
 use crate::times::TimeKind;
-use crate::variables::{label_field, VariableMetadata};
-use crate::ScanOptions;
+use crate::variables::{VariableMetadata, label_field};
 use arrow_array::builder::{Float64Builder, StringViewBuilder};
 use arrow_array::{ArrayRef, RecordBatch};
 use arrow_schema::{Field, Schema};
@@ -266,11 +266,7 @@ fn parse_integer(number: f64) -> Result<u32> {
 
 /// Some SPSS versions shift date/time format codes by 82.
 fn por_format_code(code: u32) -> u32 {
-    if code > 82 {
-        code - 82
-    } else {
-        code
-    }
+    if code > 82 { code - 82 } else { code }
 }
 
 // ─── Reader: parse metadata + data ───────────────────────────────────────────

@@ -103,11 +103,12 @@ impl Mantissa {
         }
 
         // Exact for both operands, so one rounding: covers integers and short numbers.
-        if let Mantissa::Small(x) = self {
-            if x < (1u128 << 53) && q.unsigned_abs() <= 13 {
-                let p = POW30_EXACT[q.unsigned_abs() as usize];
-                return if q >= 0 { x as f64 * p } else { x as f64 / p };
-            }
+        if let Mantissa::Small(x) = self
+            && x < (1u128 << 53)
+            && q.unsigned_abs() <= 13
+        {
+            let p = POW30_EXACT[q.unsigned_abs() as usize];
+            return if q >= 0 { x as f64 * p } else { x as f64 / p };
         }
 
         let mut big = match self {

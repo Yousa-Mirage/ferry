@@ -59,11 +59,7 @@ pub fn read_i8(buf: &[u8], rules: MissingRules) -> Option<i8> {
     if rules.system_missing_enabled && v >= rules.system_missing_int8 {
         return None;
     }
-    if v > rules.max_int8 {
-        None
-    } else {
-        Some(v)
-    }
+    if v > rules.max_int8 { None } else { Some(v) }
 }
 
 pub fn read_i16(buf: &[u8], endian: Endian, rules: MissingRules) -> Option<i16> {
@@ -75,11 +71,7 @@ pub fn read_i16(buf: &[u8], endian: Endian, rules: MissingRules) -> Option<i16> 
     if rules.system_missing_enabled && v >= rules.system_missing_int16 {
         return None;
     }
-    if v > rules.max_int16 {
-        None
-    } else {
-        Some(v)
-    }
+    if v > rules.max_int16 { None } else { Some(v) }
 }
 
 pub fn read_i32(buf: &[u8], endian: Endian, rules: MissingRules) -> Option<i32> {
@@ -91,11 +83,7 @@ pub fn read_i32(buf: &[u8], endian: Endian, rules: MissingRules) -> Option<i32> 
     if rules.system_missing_enabled && v >= rules.system_missing_int32 {
         return None;
     }
-    if v > rules.max_int32 {
-        None
-    } else {
-        Some(v)
-    }
+    if v > rules.max_int32 { None } else { Some(v) }
 }
 
 pub fn read_f32(buf: &[u8], endian: Endian, rules: MissingRules) -> Option<f32> {
@@ -148,11 +136,7 @@ fn int_missing_offset_i8(v: i8, rules: MissingRules) -> Option<u8> {
     }
     let offset = (v as i32 - rules.system_missing_int8 as i32) as u8;
     // 0 = system missing (.), 1-26 = .a-.z
-    if offset == 0 {
-        None
-    } else {
-        Some(offset)
-    }
+    if offset == 0 { None } else { Some(offset) }
 }
 
 #[inline]
@@ -164,11 +148,7 @@ fn int_missing_offset_i16(v: i16, rules: MissingRules) -> Option<u8> {
         return None;
     }
     let offset = (v as i32 - rules.system_missing_int16 as i32) as u8;
-    if offset == 0 {
-        None
-    } else {
-        Some(offset)
-    }
+    if offset == 0 { None } else { Some(offset) }
 }
 
 #[inline]
@@ -180,11 +160,7 @@ fn int_missing_offset_i32(v: i32, rules: MissingRules) -> Option<u8> {
         return None;
     }
     let offset = (v - rules.system_missing_int32) as u8;
-    if offset == 0 {
-        None
-    } else {
-        Some(offset)
-    }
+    if offset == 0 { None } else { Some(offset) }
 }
 
 pub fn read_i8_tagged(buf: &[u8], rules: MissingRules) -> (Option<i8>, Option<u8>) {

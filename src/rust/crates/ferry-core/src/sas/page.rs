@@ -1,7 +1,7 @@
 use crate::sas::buffer::slice;
 use crate::sas::error::{Error, Result};
 use crate::sas::subheader::SubheaderKind;
-use crate::sas::types::{Endian, Format, Header, PageType, PAGE_FLAG_DELETED_ROWS};
+use crate::sas::types::{Endian, Format, Header, PAGE_FLAG_DELETED_ROWS, PageType};
 use std::io::{Read, Seek, SeekFrom};
 
 /// Page header containing metadata about the page

@@ -12,7 +12,7 @@ mod types;
 pub use error::Error;
 pub use reader::SpssReader;
 
-use crate::times::{since_1970, TimeKind};
+use crate::times::{TimeKind, since_1970};
 
 /// SPSS display format names by format type code, as ReadStat lists them.
 const FORMAT_NAMES: [&str; 42] = [

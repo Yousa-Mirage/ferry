@@ -805,13 +805,13 @@ pub(crate) fn mix_page_data_start(
     let subheader_size = 3 * integer_size;
     let mut offset = page_bit_offset + 8 + subheader_count * subheader_size;
 
-    if offset % 8 == 4 {
-        if let Some(pad) = page_buffer.get(offset..offset + 4) {
-            let vendor_is_stat_transfer = is_stat_transfer_release(sas_release);
-            let pad_is_zero_or_space = pad == [0, 0, 0, 0] || pad == *b"    ";
-            if !vendor_is_stat_transfer || pad_is_zero_or_space {
-                offset += 4;
-            }
+    if offset % 8 == 4
+        && let Some(pad) = page_buffer.get(offset..offset + 4)
+    {
+        let vendor_is_stat_transfer = is_stat_transfer_release(sas_release);
+        let pad_is_zero_or_space = pad == [0, 0, 0, 0] || pad == *b"    ";
+        if !vendor_is_stat_transfer || pad_is_zero_or_space {
+            offset += 4;
         }
     }
 
@@ -820,13 +820,13 @@ pub(crate) fn mix_page_data_start(
 
 #[cfg(test)]
 mod corrupt_length_tests {
+    use crate::ScanOptions;
     use crate::fixtures::fixture;
     use crate::output::test_utils;
     use crate::sas::batches::batches;
     use crate::sas::reader::Sas7bdatReader;
     use crate::sas::types::{Compression, Endian, Format};
     use crate::source::InMemorySource;
-    use crate::ScanOptions;
     use arrow_array::ArrayRef;
     use std::path::{Path, PathBuf};
     use std::sync::Arc;

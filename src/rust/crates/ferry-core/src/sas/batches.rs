@@ -2,14 +2,14 @@
 //! layout allows it.
 
 use crate::output::{BatchBuilder, BatchIter, Batches, ReadError, ReadResult, RowDecoder};
-use crate::parallel::{job_batches, BatchJob};
+use crate::parallel::{BatchJob, job_batches};
 use crate::sas::catalog::CatalogMap;
 use crate::sas::columns::columns;
 use crate::sas::data::DataReader;
 use crate::sas::page::PageReader;
-use crate::sas::reader::{data_reader_at_page_range, Sas7bdatReader};
+use crate::sas::reader::{Sas7bdatReader, data_reader_at_page_range};
 use crate::sas::types::{Compression, Endian, Format, Header, Metadata};
-use crate::source::{plausible_rows, ReadSeek, ReadSource, MAX_COMPRESSION};
+use crate::source::{MAX_COMPRESSION, ReadSeek, ReadSource, plausible_rows};
 use crate::{Diagnostics, ScanOptions, WarningReport};
 use arrow_array::RecordBatch;
 use std::collections::VecDeque;

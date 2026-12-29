@@ -2,7 +2,7 @@ use crate::source::read_bytes;
 use crate::stata::encoding;
 use crate::stata::error::{Error, Result};
 use crate::stata::types::{Endian, Header, Metadata, NumericType, ValueLabels, VarType, Variable};
-use crate::stata::value::{offset_to_stata_label, read_i32_tagged, MissingRules};
+use crate::stata::value::{MissingRules, offset_to_stata_label, read_i32_tagged};
 use crate::variables::VariableMetadata;
 use byteorder::{BigEndian, LittleEndian, ReadBytesExt};
 use std::collections::HashMap;
@@ -113,14 +113,14 @@ pub fn read_metadata<R: Read + Seek>(
         metadata.data_offset = Some(data_offset);
     }
 
-    if metadata.value_labels_offset.is_none() {
-        if let Some(data_offset) = metadata.data_offset {
-            let record_len: u64 = metadata.storage_widths.iter().map(|v| *v as u64).sum();
-            let data_bytes = record_len
-                .checked_mul(metadata.row_count)
-                .ok_or_else(|| Error::Parse("data size overflow".to_string()))?;
-            metadata.value_labels_offset = Some(data_offset.saturating_add(data_bytes));
-        }
+    if metadata.value_labels_offset.is_none()
+        && let Some(data_offset) = metadata.data_offset
+    {
+        let record_len: u64 = metadata.storage_widths.iter().map(|v| *v as u64).sum();
+        let data_bytes = record_len
+            .checked_mul(metadata.row_count)
+            .ok_or_else(|| Error::Parse("data size overflow".to_string()))?;
+        metadata.value_labels_offset = Some(data_offset.saturating_add(data_bytes));
     }
 
     metadata.value_labels = read_value_labels(reader, header, &layout, &metadata)?;

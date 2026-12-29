@@ -115,41 +115,41 @@ fn read_metadata_inner<R: Read + Seek>(
         // For MIX pages, count data rows they contain (uncompressed files only).
         // Do this AFTER processing subheaders so row_length / mix_page_row_count
         // are available even when the ROW_SIZE subheader lives on this same page.
-        if matches!(page_header.page_type, PageType::Mix) {
-            if let (Some(row_length), Some(mix_row_count)) = (
+        if matches!(page_header.page_type, PageType::Mix)
+            && let (Some(row_length), Some(mix_row_count)) = (
                 metadata_builder.row_length.filter(|&v| v > 0),
                 metadata_builder.mix_page_row_count,
-            ) {
-                let data_start = mix_page_data_start(
+            )
+        {
+            let data_start = mix_page_data_start(
+                page_buffer,
+                header.sas_release.as_str(),
+                page_bit_offset,
+                page_header.subheader_count as usize,
+                integer_size,
+            );
+            let available = header.page_length.saturating_sub(data_start);
+            let max_fit = available / row_length;
+            // As the DataReader reads the page: the ROW_SIZE page row count, capped
+            // at the file's rows and at what fits, less deleted rows.
+            let total_rows = metadata_builder.row_count.unwrap_or(mix_row_count);
+            let bitmap_rows = mix_row_count.min(total_rows);
+            let rows = max_fit.min(bitmap_rows);
+            let added = if page_header.has_deleted_rows {
+                crate::sas::data::live_rows_on_flagged_page(
                     page_buffer,
-                    header.sas_release.as_str(),
-                    page_bit_offset,
-                    page_header.subheader_count as usize,
-                    integer_size,
-                );
-                let available = header.page_length.saturating_sub(data_start);
-                let max_fit = available / row_length;
-                // As the DataReader reads the page: the ROW_SIZE page row count, capped
-                // at the file's rows and at what fits, less deleted rows.
-                let total_rows = metadata_builder.row_count.unwrap_or(mix_row_count);
-                let bitmap_rows = mix_row_count.min(total_rows);
-                let rows = max_fit.min(bitmap_rows);
-                let added = if page_header.has_deleted_rows {
-                    crate::sas::data::live_rows_on_flagged_page(
-                        page_buffer,
-                        format,
-                        endian,
-                        data_start,
-                        bitmap_rows,
-                        row_length,
-                        rows,
-                    )?
-                    .len()
-                } else {
-                    rows
-                };
-                mix_data_rows += added;
-            }
+                    format,
+                    endian,
+                    data_start,
+                    bitmap_rows,
+                    row_length,
+                    rows,
+                )?
+                .len()
+            } else {
+                rows
+            };
+            mix_data_rows += added;
         }
 
         // For compressed files, first_data_page is the first META page that carries
@@ -157,17 +157,14 @@ fn read_metadata_inner<R: Read + Seek>(
         if first_data_page.is_none()
             && metadata_builder.compression != Compression::None
             && !matches!(page_header.page_type, PageType::Mix)
+            && let Some(row_length) = metadata_builder.row_length.filter(|&v| v > 0)
+            && subheaders
+                .iter()
+                .any(|sub| is_row_subheader(sub, page_buffer, row_length, format, endian))
         {
-            if let Some(row_length) = metadata_builder.row_length.filter(|&v| v > 0) {
-                if subheaders
-                    .iter()
-                    .any(|sub| is_row_subheader(sub, page_buffer, row_length, format, endian))
-                {
-                    first_data_page = Some(page_idx);
-                    if stop_at_first_data_page {
-                        break;
-                    }
-                }
+            first_data_page = Some(page_idx);
+            if stop_at_first_data_page {
+                break;
             }
         }
     }
@@ -466,18 +463,18 @@ impl MetadataBuilder {
 
         // The dataset label's text reference sits 130 bytes before the end of
         // this subheader, as ReadStat reads it.
-        if let Some(label_at) = (offset + subheader.length).checked_sub(130) {
-            if let (Ok(idx), Ok(text_offset), Ok(length)) = (
+        if let Some(label_at) = (offset + subheader.length).checked_sub(130)
+            && let (Ok(idx), Ok(text_offset), Ok(length)) = (
                 buf.get_u16(label_at),
                 buf.get_u16(label_at + 2),
                 buf.get_u16(label_at + 4),
-            ) {
-                self.file_label_ref = (length > 0).then_some(TextRef {
-                    idx: idx as usize,
-                    offset: text_offset as usize,
-                    length: length as usize,
-                });
-            }
+            )
+        {
+            self.file_label_ref = (length > 0).then_some(TextRef {
+                idx: idx as usize,
+                offset: text_offset as usize,
+                length: length as usize,
+            });
         }
 
         Ok(())
@@ -705,11 +702,7 @@ impl MetadataBuilder {
             .len()
             .max(self.column_attr_entries.len())
             .max(self.format_label_entries.len());
-        if derived > 0 {
-            Some(derived)
-        } else {
-            None
-        }
+        if derived > 0 { Some(derived) } else { None }
     }
 
     fn trim_column_text_bytes(bytes: &[u8], trim_start: bool) -> &[u8] {
@@ -939,7 +932,7 @@ impl MetadataBuilder {
 
 #[cfg(test)]
 mod tests {
-    use super::{sas_format, ColumnAttrEntry};
+    use super::{ColumnAttrEntry, sas_format};
     use crate::sas::types::ColumnType;
 
     #[test]

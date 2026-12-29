@@ -1,21 +1,21 @@
 //! The columns of a SAS7BDAT file's data, and how their cells are decoded.
 
+use crate::ScanOptions;
 use crate::diagnostics::TextTally;
 use crate::output::{
-    missing_code_columns, select_columns, BatchDiagnostics, NumberLabels, OutputColumn, ReadResult,
-    TextDecoder,
+    BatchDiagnostics, NumberLabels, OutputColumn, ReadResult, TextDecoder, missing_code_columns,
+    select_columns,
 };
 use crate::sas::catalog::{CatalogKey, CatalogMap};
 use crate::sas::constants::{
-    DATETIME_FORMATS, DATE_FORMATS, SAS_EPOCH_OFFSET_DAYS, SECONDS_PER_DAY, TIME_FORMATS,
+    DATE_FORMATS, DATETIME_FORMATS, SAS_EPOCH_OFFSET_DAYS, SECONDS_PER_DAY, TIME_FORMATS,
 };
 use crate::sas::encoding::get_encoding;
 use crate::sas::types::{Column, ColumnType, Endian, Metadata};
 use crate::sas::value::{decode_missing_tag, decode_number, sas_offset_to_label};
 use crate::sas::value_labels::catalog_format;
 use crate::text_utils::trim_padded_c_string;
-use crate::times::{since_1970, TimeKind};
-use crate::ScanOptions;
+use crate::times::{TimeKind, since_1970};
 use arrow_array::types::Float64Type;
 use std::collections::HashMap;
 use std::ops::Range;
@@ -209,7 +209,7 @@ impl SasText {
 
 #[cfg(test)]
 mod tests {
-    use super::{sas_time, time_kind, TimeKind};
+    use super::{TimeKind, sas_time, time_kind};
 
     /// Days from 1960-01-01 to 1970-01-01.
     const EPOCH: f64 = 3653.0;

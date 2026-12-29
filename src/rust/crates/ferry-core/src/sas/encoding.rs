@@ -218,10 +218,10 @@ mod tests {
     #[test]
     fn every_sas_encoding_decoded_as_itself_has_an_encoding() {
         for byte in 0..=u8::MAX {
-            if let Some(name) = sas_encoding_name(byte) {
-                if !is_substitute(name) {
-                    assert!(encoding_for_name(name).is_some(), "{name} (code {byte})");
-                }
+            if let Some(name) = sas_encoding_name(byte)
+                && !is_substitute(name)
+            {
+                assert!(encoding_for_name(name).is_some(), "{name} (code {byte})");
             }
         }
     }

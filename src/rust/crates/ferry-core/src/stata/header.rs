@@ -30,7 +30,7 @@ fn read_binary_header<R: Read>(reader: &mut R) -> Result<Header> {
         _ => {
             return Err(Error::UnsupportedFormat(format!(
                 "invalid byteorder: {byteorder}"
-            )))
+            )));
         }
     };
 

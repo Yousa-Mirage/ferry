@@ -1,26 +1,26 @@
 //! The columns of a Stata file's data, and how their cells are decoded.
 
+use crate::ScanOptions;
 use crate::diagnostics::TextTally;
 use crate::output::{
-    missing_code_columns, select_columns, Batches, NumberLabels, OutputColumn, ReadResult,
-    RowDecoder, TextDecoder,
+    Batches, NumberLabels, OutputColumn, ReadResult, RowDecoder, TextDecoder, missing_code_columns,
+    select_columns,
 };
 use crate::parallel::FixedRows;
-use crate::source::{read_bytes, ReadSource};
+use crate::source::{ReadSource, read_bytes};
 use crate::stata::dates::{
-    stata_date, stata_datetime, stata_datetime_with_leap_seconds, stata_time_format_kind,
-    StataTimeFormatKind,
+    StataTimeFormatKind, stata_date, stata_datetime, stata_datetime_with_leap_seconds,
+    stata_time_format_kind,
 };
 use crate::stata::error::{Error, Result};
 use crate::stata::reader::StataReader;
 use crate::stata::types::{Endian, Metadata, NumericType, VarType};
 use crate::stata::value::{
-    missing_rules, offset_to_stata_label, read_f32, read_f32_tagged, read_f64, read_f64_tagged,
-    read_i16, read_i16_tagged, read_i32, read_i32_tagged, read_i8, read_i8_tagged, MissingRules,
+    MissingRules, missing_rules, offset_to_stata_label, read_f32, read_f32_tagged, read_f64,
+    read_f64_tagged, read_i8, read_i8_tagged, read_i16, read_i16_tagged, read_i32, read_i32_tagged,
 };
 use crate::times::TimeKind;
-use crate::ScanOptions;
-use arrow_array::types::{Float32Type, Float64Type, Int16Type, Int32Type, Int64Type, Int8Type};
+use arrow_array::types::{Float32Type, Float64Type, Int8Type, Int16Type, Int32Type, Int64Type};
 use byteorder::ReadBytesExt;
 use std::collections::{HashMap, HashSet};
 use std::io::{BufReader, Read, Seek, SeekFrom};

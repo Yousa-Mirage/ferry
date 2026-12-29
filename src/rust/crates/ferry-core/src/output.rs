@@ -5,11 +5,11 @@
 //! bytes. A [`RowDecoder`] holds them, and both the schema of the read and
 //! its batches come from it, so the two can't disagree.
 
+use crate::ScanOptions;
 use crate::diagnostics::{Diagnostics, TextTally};
 use crate::text_utils::{decode_field_into, up_to_nul};
 use crate::times::TimeKind;
 use crate::variables::label_field;
-use crate::ScanOptions;
 use arrow_array::builder::{PrimitiveBuilder, StringViewBuilder};
 use arrow_array::types::{ArrowPrimitiveType, Float64Type};
 use arrow_array::{ArrayRef, RecordBatch, RecordBatchOptions};
@@ -470,12 +470,11 @@ impl TextDecoder {
 
     /// The text of `bytes` (see [`decode_field_into`]).
     pub(crate) fn decode<'a>(&'a mut self, bytes: &'a [u8]) -> &'a str {
-        if self.encoding == encoding_rs::UTF_8
-            || (bytes.is_ascii() && self.encoding.is_ascii_compatible())
+        if (self.encoding == encoding_rs::UTF_8
+            || (bytes.is_ascii() && self.encoding.is_ascii_compatible()))
+            && let Ok(text) = std::str::from_utf8(bytes)
         {
-            if let Ok(text) = std::str::from_utf8(bytes) {
-                return text;
-            }
+            return text;
         }
         self.buf.clear();
         let malformed = decode_field_into(bytes, self.encoding, &mut self.buf);

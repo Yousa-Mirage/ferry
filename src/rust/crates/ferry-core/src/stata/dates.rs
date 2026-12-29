@@ -193,8 +193,8 @@ pub(crate) fn stata_datetime_with_leap_seconds(value: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::{
-        days_from_civil, stata_date, stata_datetime, stata_datetime_with_leap_seconds,
-        stata_period_to_days, StataDateUnit,
+        StataDateUnit, days_from_civil, stata_date, stata_datetime,
+        stata_datetime_with_leap_seconds, stata_period_to_days,
     };
 
     fn days(y: i64, m: i64, d: i64) -> Option<i32> {
@@ -210,7 +210,7 @@ mod tests {
 
     #[test]
     fn every_tc_format_is_a_datetime() {
-        use super::{stata_time_format_kind, StataTimeFormatKind as K};
+        use super::{StataTimeFormatKind as K, stata_time_format_kind};
         use crate::stata::types::{NumericType, VarType};
         let dbl = VarType::Numeric(NumericType::Double);
         let kind = |f: &str| stata_time_format_kind(Some(f), &dbl);
@@ -229,7 +229,7 @@ mod tests {
 
     #[test]
     fn left_aligned_and_old_style_formats_are_recognised() {
-        use super::{stata_time_format_kind, StataDateUnit as U, StataTimeFormatKind as K};
+        use super::{StataDateUnit as U, StataTimeFormatKind as K, stata_time_format_kind};
         use crate::stata::types::{NumericType, VarType};
         let dbl = VarType::Numeric(NumericType::Double);
         let kind = |f: &str| stata_time_format_kind(Some(f), &dbl);

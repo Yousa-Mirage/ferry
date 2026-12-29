@@ -16,15 +16,15 @@
 //!   for those that are running: no thread works on a read that has returned.
 
 use crate::output::{BatchBuilder, Batches, ReadError, ReadResult, RowDecoder};
-use crate::source::{plausible_rows, ReadSource};
+use crate::source::{ReadSource, plausible_rows};
 use arrow_array::RecordBatch;
 use std::collections::{BTreeMap, VecDeque};
 use std::io::SeekFrom;
 use std::ops::Range;
-use std::panic::{catch_unwind, AssertUnwindSafe};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender, TryRecvError};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError, channel};
 use std::time::Duration;
 
 /// Decodes job `i` into zero or more batches (or what a reader makes of them),
@@ -282,11 +282,11 @@ impl FixedRows {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::output::{test_utils, OutputColumn};
+    use crate::output::{OutputColumn, test_utils};
     use crate::source::InMemorySource;
-    use arrow_array::cast::AsArray;
-    use arrow_array::types::{UInt32Type, UInt8Type};
     use arrow_array::UInt32Array;
+    use arrow_array::cast::AsArray;
+    use arrow_array::types::{UInt8Type, UInt32Type};
     use std::sync::atomic::AtomicUsize;
     use std::time::Duration;
 

@@ -38,11 +38,11 @@ pub(crate) fn decode_field_into(
     encoding: &'static Encoding,
     out: &mut String,
 ) -> bool {
-    if encoding == encoding_rs::UTF_8 {
-        if let Ok(s) = std::str::from_utf8(bytes) {
-            out.push_str(s);
-            return false;
-        }
+    if encoding == encoding_rs::UTF_8
+        && let Ok(s) = std::str::from_utf8(bytes)
+    {
+        out.push_str(s);
+        return false;
     }
     let mut decoder = encoding.new_decoder_without_bom_handling();
     // `decode_to_string` never grows `out`: reserve the worst case so the
@@ -70,7 +70,7 @@ pub(crate) fn decode_field(bytes: &[u8], encoding: &'static Encoding) -> String 
 mod tests {
     use super::{decode_field, decode_field_into, up_to_nul};
     use encoding_rs::{
-        Encoding, BIG5, EUC_JP, EUC_KR, GB18030, GBK, SHIFT_JIS, UTF_8, WINDOWS_1252,
+        BIG5, EUC_JP, EUC_KR, Encoding, GB18030, GBK, SHIFT_JIS, UTF_8, WINDOWS_1252,
     };
 
     #[test]

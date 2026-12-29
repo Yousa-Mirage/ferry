@@ -99,20 +99,19 @@ fn prescan_char_encoding_inner<R: Read + Seek>(
                 let data_len = size * count;
                 if subtype == SUBTYPE_CHAR_ENCODING && data_len > 0 {
                     let buf = read_bytes(reader, data_len).ok()?;
-                    if let Ok(codepage) = std::str::from_utf8(&buf) {
-                        if let Some(enc) =
+                    if let Ok(codepage) = std::str::from_utf8(&buf)
+                        && let Some(enc) =
                             encoding_rs::Encoding::for_label(codepage.trim().as_bytes())
-                        {
-                            return Some(enc);
-                        }
+                    {
+                        return Some(enc);
                     }
                 } else if subtype == SUBTYPE_INTEGER_INFO && data_len >= 8 * 4 {
                     let buf = read_bytes(reader, data_len).ok()?;
                     let character_code = read_i32_from(&buf, 28, header.endian).ok()?;
-                    if character_code > 0 {
-                        if let Some(enc) = encoding_for_code(character_code) {
-                            fallback_encoding = Some(enc);
-                        }
+                    if character_code > 0
+                        && let Some(enc) = encoding_for_code(character_code)
+                    {
+                        fallback_encoding = Some(enc);
                     }
                 } else {
                     drain(reader, data_len).ok()?;
@@ -268,7 +267,7 @@ pub fn read_metadata<R: Read + Seek>(reader: &mut R, header: &Header) -> Result<
                 return Err(Error::Parse(format!(
                     "unknown SPSS record type {}",
                     rec_type
-                )))
+                )));
             }
         }
     }
@@ -596,11 +595,11 @@ fn read_value_label_record<R: Read + Seek>(
     let mut is_string = false;
     for off in &var_offsets {
         let target = off.saturating_sub(1) as usize;
-        if let Some(&idx) = offset_to_idx.get(&target) {
-            if variables[idx].var_type == VarType::Str {
-                is_string = true;
-                break;
-            }
+        if let Some(&idx) = offset_to_idx.get(&target)
+            && variables[idx].var_type == VarType::Str
+        {
+            is_string = true;
+            break;
         }
     }
 

@@ -4,7 +4,7 @@ use std::io::{BufReader, Read, Seek, SeekFrom};
 use crate::sas::constants::MAGIC_NUMBER;
 use crate::sas::encoding;
 use crate::sas::error::{Error, Result};
-use crate::source::{read_bytes, ReadSource};
+use crate::source::{ReadSource, read_bytes};
 
 pub const CATALOG_MAGIC_NUMBER: &[u8; 32] = &[
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xc2, 0xea, 0x81, 0x63,
@@ -75,11 +75,7 @@ fn r2(data: &[u8], offset: usize, bswap: bool) -> u16 {
         .and_then(|s| s.try_into().ok())
         .map(u16::from_ne_bytes)
         .unwrap_or(0);
-    if bswap {
-        v.swap_bytes()
-    } else {
-        v
-    }
+    if bswap { v.swap_bytes() } else { v }
 }
 
 #[inline]
@@ -89,11 +85,7 @@ fn r4(data: &[u8], offset: usize, bswap: bool) -> u32 {
         .and_then(|s| s.try_into().ok())
         .map(u32::from_ne_bytes)
         .unwrap_or(0);
-    if bswap {
-        v.swap_bytes()
-    } else {
-        v
-    }
+    if bswap { v.swap_bytes() } else { v }
 }
 
 #[inline]
@@ -103,11 +95,7 @@ fn r8(data: &[u8], offset: usize, bswap: bool) -> u64 {
         .and_then(|s| s.try_into().ok())
         .map(u64::from_ne_bytes)
         .unwrap_or(0);
-    if bswap {
-        v.swap_bytes()
-    } else {
-        v
-    }
+    if bswap { v.swap_bytes() } else { v }
 }
 
 /// Doubles in SAS catalogs are always stored big-endian.

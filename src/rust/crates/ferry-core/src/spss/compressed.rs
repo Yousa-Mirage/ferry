@@ -3,7 +3,7 @@
 
 use crate::output::{Batches, ReadError, ReadResult, RowDecoder};
 use crate::parallel::MIN_PARALLEL_ROWS;
-use crate::source::{plausible_rows, read_bytes, ReadSeek, ReadSource, MAX_COMPRESSION};
+use crate::source::{MAX_COMPRESSION, ReadSeek, ReadSource, plausible_rows, read_bytes};
 use crate::spss::columns::SAV_MISSING_DOUBLE;
 use crate::spss::data::{data_start, row_len, unexpected_end};
 use crate::spss::error::{Error, Result};
@@ -296,7 +296,7 @@ impl CompressedRows {
             other => {
                 return Err(Error::Unsupported(format!(
                     "SPSS compression {other} not supported"
-                )))
+                )));
             }
         };
         Ok(Self {

@@ -1,14 +1,14 @@
 //! The columns of an SPSS file's data, and how their cells are decoded.
 
+use crate::ScanOptions;
 use crate::diagnostics::TextTally;
 use crate::output::{
-    append_number, missing_code_columns, select_columns, NumberLabels, OutputColumn, ReadResult,
-    TextDecoder,
+    NumberLabels, OutputColumn, ReadResult, TextDecoder, append_number, missing_code_columns,
+    select_columns,
 };
 use crate::spss::spss_time;
 use crate::spss::types::{ColumnPlan, Endian, Metadata, ValueLabelKey, ValueLabels, VarType};
 use crate::text_utils::trim_trailing_pad;
-use crate::ScanOptions;
 use arrow_array::builder::StringViewBuilder;
 use arrow_array::types::Float64Type;
 use std::collections::{HashMap, HashSet};

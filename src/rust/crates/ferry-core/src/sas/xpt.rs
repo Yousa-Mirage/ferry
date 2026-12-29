@@ -1,13 +1,13 @@
+use crate::ScanOptions;
 use crate::diagnostics::TextTally;
 use crate::output::{
-    select_columns, Batches, OutputColumn, ReadError, ReadResult, RowDecoder, TextDecoder,
+    Batches, OutputColumn, ReadError, ReadResult, RowDecoder, TextDecoder, select_columns,
 };
 use crate::parallel::FixedRows;
 use crate::sas::columns::{sas_time, time_kind};
-use crate::source::{read_bytes, ReadSource};
+use crate::source::{ReadSource, read_bytes};
 use crate::text_utils::trim_trailing_pad;
 use crate::variables::VariableMetadata;
-use crate::ScanOptions;
 use arrow_array::types::Float64Type;
 use std::io::{BufReader, Read, Seek, SeekFrom};
 use std::sync::Arc;

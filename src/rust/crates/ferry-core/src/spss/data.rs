@@ -1,5 +1,6 @@
 //! The rows of an SPSS .sav or .zsav file's data.
 
+use crate::ScanOptions;
 use crate::output::{Batches, ReadResult, RowDecoder};
 use crate::parallel::FixedRows;
 use crate::source::ReadSource;
@@ -8,7 +9,6 @@ use crate::spss::compressed::{self, CompressedRows};
 use crate::spss::error::{Error, Result};
 use crate::spss::reader::SpssReader;
 use crate::spss::types::{Header, Metadata};
-use crate::ScanOptions;
 use std::io::ErrorKind;
 
 /// The rows `opts` asks for of the file `reader` has open.

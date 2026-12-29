@@ -1,3 +1,4 @@
+use crate::Diagnostics;
 use crate::sas::data::DataReader;
 use crate::sas::error::Result;
 use crate::sas::header::{check_header, read_header};
@@ -5,7 +6,6 @@ use crate::sas::metadata::read_metadata;
 use crate::sas::page::PageReader;
 use crate::sas::types::{Compression, Endian, Format, Header, Metadata};
 use crate::source::{ReadSeek, ReadSource};
-use crate::Diagnostics;
 use std::io::{BufReader, Seek, SeekFrom};
 use std::sync::Arc;
 
