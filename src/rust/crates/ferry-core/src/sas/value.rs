@@ -1,22 +1,6 @@
 use crate::sas::types::Endian;
+use crate::text_utils::first_8_bytes;
 
-fn decode_numeric_bits(endian: Endian, bytes: &[u8]) -> u64 {
-    let width = bytes.len().min(8);
-    let mut bits = 0u64;
-    match endian {
-        Endian::Little => {
-            for &b in bytes[..width].iter().rev() {
-                bits = (bits << 8) | u64::from(b);
-            }
-        }
-        Endian::Big => {
-            for &b in &bytes[..width] {
-                bits = (bits << 8) | u64::from(b);
-            }
-        }
-    }
-    bits << ((8 - width) * 8)
-}
 fn sas_tag_to_offset(tag: u8) -> Option<u8> {
     if tag == 0 || tag == b'_' {
         return Some(27);
@@ -31,9 +15,19 @@ fn sas_tag_to_offset(tag: u8) -> Option<u8> {
     None
 }
 
-/// The bits of a numeric cell, unless it is empty.
+/// The bits of a numeric cell, unless it is empty. A short one has the most
+/// significant bytes of a number; the others are zeros.
+#[inline]
 fn number_bits(endian: Endian, bytes: &[u8]) -> Option<u64> {
-    (!bytes.is_empty()).then(|| decode_numeric_bits(endian, bytes))
+    let missing = 8 - bytes.len().min(8);
+    if missing == 8 {
+        return None;
+    }
+    let word = first_8_bytes(bytes);
+    Some(match endian {
+        Endian::Little => u64::from_le_bytes(word) << (8 * missing),
+        Endian::Big => u64::from_be_bytes(word),
+    })
 }
 
 /// SAS's missing values are NaNs.
@@ -98,11 +92,14 @@ mod tests {
 
     #[test]
     fn short_numbers_are_their_most_significant_bytes() {
-        for number in [1.0f64, 2.0] {
-            let little = &number.to_le_bytes()[5..];
-            assert_eq!(decode_number(Endian::Little, little), Some(number));
-            let big = &number.to_be_bytes()[..3];
-            assert_eq!(decode_number(Endian::Big, big), Some(number));
+        let number = -1234.567_f64;
+        for len in 1..=8 {
+            // The number with zeros for the bytes that are cut off.
+            let expected = f64::from_bits(number.to_bits() >> (64 - 8 * len) << (64 - 8 * len));
+            let little = &number.to_le_bytes()[8 - len..];
+            assert_eq!(decode_number(Endian::Little, little), Some(expected));
+            let big = &number.to_be_bytes()[..len];
+            assert_eq!(decode_number(Endian::Big, big), Some(expected));
         }
     }
 
