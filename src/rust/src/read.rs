@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use ferry_core::{Batches, Diagnostics, LocalFileSource, ReadStatFormat, readstat_batches};
+use ferry_core::{Batches, Diagnostics, ReadStatFormat, readstat_batches};
 
 use crate::error::ResultExt;
 use crate::interrupts::{InterruptibleFile, Interrupts};
@@ -20,10 +20,7 @@ pub fn read_batches(
     interrupts: &Arc<Interrupts>,
 ) -> savvy::Result<(Batches, usize)> {
     let scan = opts.scan_options(diagnostics)?;
-    let file = InterruptibleFile {
-        file: LocalFileSource::new(path),
-        interrupts: Arc::clone(interrupts),
-    };
+    let file = InterruptibleFile::new(path, interrupts);
     let batches = readstat_batches(Arc::new(file), format, &scan).r_err()?;
     Ok((batches, scan.thread_count()))
 }

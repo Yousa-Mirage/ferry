@@ -80,8 +80,16 @@ fn readstat_metadata(
     panics::as_errors(|| {
         let format = options::parse_format(format)?;
         let diagnostics = warnings.diagnostics.clone();
-        let meta = metadata::read_metadata(path, format, catalog_file, encoding, diagnostics)?;
-        metadata::metadata_list(&meta)
+        let interrupts = Arc::new(Interrupts::new());
+        let meta = metadata::read_metadata(
+            path,
+            format,
+            catalog_file,
+            encoding,
+            diagnostics,
+            &interrupts,
+        );
+        metadata::metadata_list(&interrupts.or(meta)?)
     })
 }
 

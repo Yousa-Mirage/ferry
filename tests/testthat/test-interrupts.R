@@ -72,15 +72,15 @@ test_that("a read of many batches can be interrupted", {
 })
 
 # An SPSS file whose first row takes long to get to: compressed data can have
-# any number of zeros, which stand for nothing.
-local_late_rows <- function(env = parent.frame()) {
+# any number of zeros, which stand for nothing. Its header says it has `n_rows`.
+local_late_rows <- function(n_rows = 1e6, env = parent.frame()) {
   path <- local_written(data.frame(x = 1), "sav", env = env)
   bytes <- readBin(path, "raw", file.size(path))
   # The code that ends the data.
   end <- max(which(bytes == as.raw(252)))
   bytes[end] <- as.raw(0)
   writeBin(bytes, path)
-  make_long(path, 5e10, offset = 80, n_rows = 1e6)
+  make_long(path, 5e10, offset = 80, n_rows = n_rows)
   path
 }
 
@@ -90,6 +90,15 @@ test_that("a read that takes long to get to its first batch can be interrupted",
   path <- local_late_rows()
 
   expect_interruptible(function() read_sav(path))
+})
+
+test_that("a read of metadata can be interrupted", {
+  skip_on_cran()
+  skip_if_not_interruptible()
+  # The rows have to be counted, as the header doesn't say how many there are.
+  path <- local_late_rows(n_rows = -1)
+
+  expect_interruptible(function() read_sav_metadata(path))
 })
 
 test_that("files can be read after an interrupt", {

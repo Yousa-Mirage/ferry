@@ -90,8 +90,17 @@ impl Interrupts {
 
 /// A file that can't be read from after an interrupt.
 pub struct InterruptibleFile {
-    pub file: LocalFileSource,
-    pub interrupts: Arc<Interrupts>,
+    file: LocalFileSource,
+    interrupts: Arc<Interrupts>,
+}
+
+impl InterruptibleFile {
+    pub fn new(path: &str, interrupts: &Arc<Interrupts>) -> Self {
+        Self {
+            file: LocalFileSource::new(path),
+            interrupts: Arc::clone(interrupts),
+        }
+    }
 }
 
 impl ReadSource for InterruptibleFile {

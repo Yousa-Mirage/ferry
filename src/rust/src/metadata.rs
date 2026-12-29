@@ -16,16 +16,19 @@ use savvy::{
 };
 
 use crate::error::ResultExt;
+use crate::interrupts::{InterruptibleFile, Interrupts};
 use crate::options;
 
 /// `catalog_file` and `encoding` as the read options of the same names. The
-/// problems it works around are recorded in `diagnostics`.
+/// problems it works around are recorded in `diagnostics`, and it ends after one
+/// of `interrupts`.
 pub fn read_metadata(
     path: &str,
     format: ReadStatFormat,
     catalog_file: Option<&str>,
     encoding: Option<&str>,
     diagnostics: Arc<Diagnostics>,
+    interrupts: &Arc<Interrupts>,
 ) -> savvy::Result<ReadStatMetadata> {
     let opts = ScanOptions {
         sas_catalog: catalog_file.map(PathBuf::from),
@@ -33,7 +36,8 @@ pub fn read_metadata(
         diagnostics: Some(diagnostics),
         ..ScanOptions::default()
     };
-    readstat_metadata(path, format, &opts).r_err()
+    let file = InterruptibleFile::new(path, interrupts);
+    readstat_metadata(Arc::new(file), format, &opts).r_err()
 }
 
 /// The metadata as a named R list: `n_rows`, `label`, `encoding`,

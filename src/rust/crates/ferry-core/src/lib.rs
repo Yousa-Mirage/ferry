@@ -25,7 +25,7 @@ pub use times::TimeKind;
 pub use variables::{VariableMetadata, label_of_field};
 
 use std::ops::Range;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 /// Default rows per batch for rows of `row_bytes` raw bytes: about 4MB of row data, the
@@ -199,11 +199,10 @@ pub struct ReadStatMetadata {
 /// Of `opts`, only `sas_catalog` (the value labels of a SAS file, which the
 /// data file doesn't hold), `stata_encoding` and `diagnostics` apply.
 pub fn readstat_metadata(
-    path: impl AsRef<Path>,
+    source: Arc<dyn ReadSource>,
     format: ReadStatFormat,
     opts: &ScanOptions,
 ) -> ReadResult<ReadStatMetadata> {
-    let source = Arc::new(LocalFileSource::new(path));
     let non_empty = |s: &str| (!s.trim().is_empty()).then(|| s.trim().to_string());
     Ok(match format {
         ReadStatFormat::Sas => {
