@@ -422,3 +422,40 @@ test_that("empty SPSS portable strings that have a label are read as the label, 
     read_haven(path, value_labels = TRUE)
   )
 })
+
+test_that("SPSS files with the bytes of numbers in the opposite order are read like haven", {
+  long <- strrep("a", 40)
+  df <- data.frame(number = c(1.5, NA, 3, 250))
+  df$values <- haven::labelled_spss(
+    c(1, 2, 98, 99),
+    c(one = 1, refused = 99),
+    na_values = c(98, 99),
+    label = "A number"
+  )
+  df$range <- haven::labelled_spss(
+    c(1, 2, 7, 9),
+    c(one = 1),
+    na_range = c(7, Inf)
+  )
+  df$text <- haven::labelled(c("a", "", "yes", "b"), c(Yes = "yes"))
+  df$long <- haven::labelled_spss(
+    c(long, "b", "", "c"),
+    stats::setNames(long, "A"),
+    na_values = "b"
+  )
+  df$very_long <- c(strrep("x", 600), "y", "", strrep("z", 256))
+  df$date <- as.Date("2020-01-01") + 0:3
+  for (compress in c("none", "byte")) {
+    path <- withr::local_tempfile(fileext = ".sav")
+    haven::write_sav(df, path, compress = compress)
+    big_endian <- withr::local_tempfile(fileext = ".sav")
+    write_big_endian_sav(path, big_endian)
+
+    expect_equal_data(read_codes(big_endian), read_haven(big_endian))
+    expect_equal_data(
+      read_sav(big_endian, user_na = TRUE),
+      read_haven(big_endian, value_labels = TRUE, user_na = TRUE)
+    )
+    expect_equal(read_sav_metadata(big_endian), read_sav_metadata(path))
+  }
+})
