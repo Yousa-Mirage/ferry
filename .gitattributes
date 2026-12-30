@@ -1,5 +1,30 @@
-# Keep generated and test code out of GitHub's language statistics.
-R/000-wrappers.R linguist-generated
-src/init.c linguist-generated
-src/rust/api.h linguist-generated
-tests/** linguist-detectable=false
+# Text has LF line ends on every system: configure and cleanup don't run
+# with others on Windows, and snapshots would differ.
+* text=auto eol=lf
+
+# Data files are never converted. Git takes .por files for text, as they are
+# ASCII with line ends of their own.
+*.dta binary
+*.por binary
+*.rds binary
+*.sas7bcat binary
+*.sas7bdat binary
+*.sav binary
+*.xpt binary
+*.xz binary
+*.zsav binary
+
+# Generated files: hidden in diffs on GitHub, and not in its language
+# statistics.
+/NAMESPACE linguist-generated
+/README.md linguist-generated
+/man/*.Rd linguist-generated
+/R/000-wrappers.R linguist-generated
+/src/init.c linguist-generated
+/src/rust/api.h linguist-generated
+
+# Not in the language statistics either: tests, the site's style, and the tool
+# that exports ReadStat's test cases.
+/tests/** linguist-detectable=false
+/pkgdown/** linguist-detectable=false
+/tools/readstat-cases/** linguist-detectable=false
