@@ -5,7 +5,9 @@
 //! [`readstat_batches`] reads the data of a file of any of the formats,
 //! [`readstat_metadata`] what it says about it.
 
+mod code_pages;
 mod diagnostics;
+mod encoding;
 mod error;
 #[cfg(test)]
 mod fixtures;
@@ -20,6 +22,7 @@ mod times;
 mod variables;
 
 pub use diagnostics::{Diagnostics, WarningKind, WarningReport};
+pub use encoding::TextEncoding;
 pub use error::{ErrorKind, ReadError, ReadResult};
 pub use output::Batches;
 pub use source::{LocalFileSource, ReadSeek, ReadSource};
@@ -69,7 +72,7 @@ pub struct ScanOptions {
     /// The text encoding of Stata files, instead of the format's default
     /// (UTF-8 from format 118, else Windows-1252, as formats before 118
     /// don't record theirs).
-    pub stata_encoding: Option<&'static encoding_rs::Encoding>,
+    pub stata_encoding: Option<TextEncoding>,
     /// Where the read records the problems it works around (see
     /// [`Diagnostics`]); none are recorded without one.
     pub diagnostics: Option<Arc<Diagnostics>>,
@@ -221,7 +224,7 @@ pub fn readstat_metadata(
             ReadStatMetadata {
                 row_count: Some(meta.row_count as u64),
                 file_label: non_empty(&meta.file_label),
-                encoding: Some(sas::encoding::get_encoding_name(meta.encoding_byte).to_string()),
+                encoding: Some(sas::encoding::encoding_name(meta.encoding_byte).to_string()),
                 variables,
             }
         }
@@ -245,7 +248,10 @@ pub fn readstat_metadata(
             }
         }
         ReadStatFormat::Spss => {
-            let reader = spss::SpssReader::open(source)?;
+            let mut reader = spss::SpssReader::open(source)?;
+            if let Some(diagnostics) = &opts.diagnostics {
+                reader.set_diagnostics(Arc::clone(diagnostics));
+            }
             let meta = reader.metadata();
             ReadStatMetadata {
                 // Counted from the data when the header doesn't record it.

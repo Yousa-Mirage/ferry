@@ -6,6 +6,7 @@
 //! data, and the caller takes them once the read is done
 //! ([`Diagnostics::take`]). Without one, nothing is collected.
 
+use crate::encoding::TextEncoding;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -15,12 +16,13 @@ use std::sync::{Arc, Mutex, PoisonError};
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[non_exhaustive]
 pub enum WarningKind {
-    /// A SAS file's encoding, `code` in its header, can't be decoded:
-    /// `name` is the SAS encoding it is, `None` if the code isn't one.
-    /// Its text was decoded as `decoded_as` (an `encoding_rs` name) instead.
-    SasEncoding {
-        code: u8,
-        name: Option<&'static str>,
+    /// The encoding the file says its text is in can't be decoded, so it was
+    /// decoded as `decoded_as` instead. A SAS file has the `code` of one of
+    /// SAS's encodings, `name` (`None` if it isn't the code of any), an SPSS
+    /// file either a `name` or a code page, `code`.
+    UnsupportedEncoding {
+        code: Option<i32>,
+        name: Option<String>,
         decoded_as: &'static str,
     },
     /// A SAS column's name, format or label, or the file label, points past
@@ -36,7 +38,7 @@ pub enum WarningKind {
     /// deleted not counted).
     CorruptRowLength,
     /// Values of the column at `column` (0-based, in the file) named `name`
-    /// had bytes that aren't valid in `encoding` (an `encoding_rs` name),
+    /// had bytes that aren't valid in `encoding`,
     /// each malformed sequence read as U+FFFD. Counted by value.
     InvalidText {
         column: usize,
@@ -62,7 +64,7 @@ impl WarningKind {
             Self::InvalidText { .. } => "invalid_text",
             Self::TextAfterNul { .. } => "text_after_nul",
             Self::MissingLongText { .. } => "missing_long_text",
-            Self::SasEncoding { .. } => "sas_encoding",
+            Self::UnsupportedEncoding { .. } => "unsupported_encoding",
             Self::ColumnTextOutOfRange => "column_text_out_of_range",
             Self::UnreadableCatalogBlocks => "unreadable_catalog_blocks",
         }
@@ -84,14 +86,17 @@ impl WarningKind {
             Self::TextAfterNul { column, name } | Self::MissingLongText { column, name } => {
                 vec![("column", (column + 1).to_string()), ("name", name.clone())]
             }
-            Self::SasEncoding {
+            Self::UnsupportedEncoding {
                 code,
                 name,
                 decoded_as,
             } => {
-                let mut details = vec![("code", code.to_string())];
+                let mut details = Vec::new();
+                if let Some(code) = code {
+                    details.push(("code", code.to_string()));
+                }
                 if let Some(name) = name {
-                    details.push(("name", (*name).to_string()));
+                    details.push(("name", name.clone()));
                 }
                 details.push(("decoded_as", (*decoded_as).to_string()));
                 details
@@ -204,7 +209,7 @@ impl TextTally {
         diagnostics: Option<&Arc<Diagnostics>>,
         column: usize,
         name: &str,
-        encoding: &'static encoding_rs::Encoding,
+        encoding: TextEncoding,
     ) -> Self {
         Self {
             target: diagnostics.map(|d| (Arc::clone(d), column, name.to_string(), encoding.name())),
@@ -260,8 +265,10 @@ impl Drop for TextTally {
 
 #[cfg(test)]
 mod tests {
-    use super::{Diagnostics, TextTally, WarningKind, WarningReport};
+    use super::{Diagnostics, TextEncoding, TextTally, WarningKind, WarningReport};
     use std::sync::Arc;
+
+    const GBK: TextEncoding = TextEncoding::web(encoding_rs::GBK);
 
     #[test]
     fn no_warnings_is_an_empty_report() {
@@ -359,12 +366,12 @@ mod tests {
             (3, "b", [true, false, true]),
             (1, "a", [false, true, false]),
         ] {
-            let mut tally = TextTally::new(Some(&diagnostics), column, name, encoding_rs::GBK);
+            let mut tally = TextTally::new(Some(&diagnostics), column, name, GBK);
             for had_errors in errors {
                 tally.record_invalid(had_errors);
             }
         }
-        let mut clean = TextTally::new(Some(&diagnostics), 0, "z", encoding_rs::GBK);
+        let mut clean = TextTally::new(Some(&diagnostics), 0, "z", GBK);
         clean.record_invalid(false);
         drop(clean);
         let report = |column: usize, name: &str, count| WarningReport {

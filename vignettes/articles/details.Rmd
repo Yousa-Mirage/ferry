@@ -79,7 +79,7 @@ class `ferry_warning`, and a second class for the kind of problem:
 | `ferry_warning_invalid_text` | Text isn't valid in the file's encoding. |
 | `ferry_warning_text_after_nul` | Text has a NUL byte, and what follows it was left out. |
 | `ferry_warning_missing_long_text` | Long strings (strLs) aren't in the Stata file. They are `NA`. |
-| `ferry_warning_sas_encoding` | The SAS file is in an unknown or unsupported encoding, so a similar one was used. |
+| `ferry_warning_unsupported_encoding` | The SAS or SPSS file is in an unknown or unsupported encoding, so another one was used. |
 | `ferry_warning_column_text_out_of_range` | Names, formats or labels of SAS columns are damaged and may be wrong. So may be whether a column is a date or time. |
 | `ferry_warning_unreadable_catalog_blocks` | Parts of the SAS catalog are damaged, so value labels may be missing. |
 | `ferry_warning_corrupt_row_length` | Compressed SAS rows are damaged, so their values may be wrong. |

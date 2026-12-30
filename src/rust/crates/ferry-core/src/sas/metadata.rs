@@ -1,3 +1,4 @@
+use crate::encoding::TextEncoding;
 use crate::sas::buffer::Buffer;
 use crate::sas::constants::*;
 use crate::sas::data::mix_page_data_start;
@@ -7,6 +8,7 @@ use crate::sas::page::{PageHeader, PageReader, PageSubheader};
 use crate::sas::subheader::SubheaderKind;
 use crate::sas::types::{Column, ColumnType, Compression, Endian, Format, Header, Metadata};
 use crate::source::ReadSource;
+use crate::text_utils::decode_field;
 use crate::variables::VariableMetadata;
 use std::io::{BufReader, Read, Seek, SeekFrom};
 
@@ -283,7 +285,7 @@ fn sas_format(name: &str, width: u16, decimals: u16) -> Option<String> {
 
 /// Helper struct for building metadata incrementally
 struct MetadataBuilder {
-    encoding: &'static encoding_rs::Encoding,
+    encoding: TextEncoding,
     encoding_byte: u8,
     row_count: Option<usize>,
     deleted_row_count: Option<usize>,
@@ -371,7 +373,7 @@ struct ColumnFormatLabelEntry {
 impl MetadataBuilder {
     fn new(encoding_byte: u8) -> Self {
         Self {
-            encoding: encoding::get_encoding(encoding_byte),
+            encoding: encoding::encoding(encoding_byte),
             encoding_byte,
             row_count: None,
             deleted_row_count: None,
@@ -785,7 +787,7 @@ impl MetadataBuilder {
         }
 
         // Decode using the file's encoding
-        let decoded = encoding::decode_string(trimmed_bytes, self.encoding_byte, self.encoding);
+        let decoded = decode_field(trimmed_bytes, self.encoding);
         Ok(decoded)
     }
 

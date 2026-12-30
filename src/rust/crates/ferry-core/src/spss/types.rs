@@ -1,3 +1,4 @@
+use crate::encoding::TextEncoding;
 use crate::spss::error::{Error, Result};
 use crate::times::TimeKind;
 use crate::variables::{Code, VariableMetadata};
@@ -72,7 +73,9 @@ pub struct Metadata {
     pub file_label: String,
     pub row_count: u64,
     pub data_offset: Option<u64>,
-    pub encoding: &'static encoding_rs::Encoding,
+    pub encoding: TextEncoding,
+    /// The warning if `encoding` isn't the one the file says.
+    pub unsupported_encoding: Option<crate::WarningKind>,
     /// The sets of value labels, each of which can be that of many variables.
     pub value_labels: Vec<ValueLabels>,
     /// Where the data readers record the problems they work around; set by
@@ -88,7 +91,8 @@ impl Default for Metadata {
             file_label: String::new(),
             row_count: 0,
             data_offset: None,
-            encoding: encoding_rs::WINDOWS_1252,
+            encoding: TextEncoding::WINDOWS_1252,
+            unsupported_encoding: None,
             value_labels: Vec::new(),
             diagnostics: None,
         }

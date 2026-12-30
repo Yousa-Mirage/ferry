@@ -5,6 +5,7 @@ use crate::sas::constants::MAGIC_NUMBER;
 use crate::sas::encoding;
 use crate::sas::error::{Error, Result};
 use crate::source::{ReadSource, read_bytes};
+use crate::text_utils::decode_field;
 
 pub const CATALOG_MAGIC_NUMBER: &[u8; 32] = &[
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xc2, 0xea, 0x81, 0x63,
@@ -108,8 +109,7 @@ fn r_double_be(data: &[u8], offset: usize) -> f64 {
 }
 
 fn decode(bytes: &[u8], encoding_byte: u8) -> String {
-    let enc = encoding::get_encoding(encoding_byte);
-    let s = encoding::decode_string(bytes, encoding_byte, enc);
+    let s = decode_field(bytes, encoding::encoding(encoding_byte));
     s.trim_end_matches(['\0', ' ']).to_string()
 }
 

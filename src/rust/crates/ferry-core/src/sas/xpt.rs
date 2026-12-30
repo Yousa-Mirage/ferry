@@ -1,5 +1,6 @@
 use crate::ScanOptions;
 use crate::diagnostics::TextTally;
+use crate::encoding::TextEncoding;
 use crate::error::{ReadError, ReadResult};
 use crate::output::{Batches, OutputColumn, RowDecoder, TextDecoder, select_columns};
 use crate::parallel::FixedRows;
@@ -63,7 +64,7 @@ pub struct XptMetadata {
 // ────────────────────────────────────────────────────────────────
 
 fn bytes_to_string(bytes: &[u8]) -> String {
-    crate::text_utils::decode_field(trim_trailing_pad(bytes), encoding_rs::UTF_8)
+    crate::text_utils::decode_field(trim_trailing_pad(bytes), TextEncoding::UTF_8)
 }
 
 fn read_line(reader: &mut impl Read) -> ReadResult<[u8; LINE_LEN]> {
@@ -460,7 +461,7 @@ fn output_column(i: usize, column: &XptColumn, opts: &ScanOptions) -> OutputColu
         let diagnostics = opts.diagnostics.clone();
         let tally_name = column.name.clone();
         return OutputColumn::text(name, field, move || {
-            let encoding = encoding_rs::UTF_8;
+            let encoding = TextEncoding::UTF_8;
             let tally = TextTally::new(diagnostics.as_ref(), i, &tally_name, encoding);
             let mut text = TextDecoder::new(encoding, tally);
             move |cell, out| {

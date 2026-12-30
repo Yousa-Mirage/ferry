@@ -2,6 +2,7 @@
 
 use crate::ScanOptions;
 use crate::diagnostics::TextTally;
+use crate::encoding::TextEncoding;
 use crate::error::ReadResult;
 use crate::output::{
     NumberLabels, OutputColumn, TextDecoder, append_number, append_text, missing_code_columns,
@@ -196,17 +197,13 @@ fn number_codes_column(name: String, variable: &ColumnPlan, cell: NumberCell) ->
 struct TextCell {
     /// The declared length in bytes, at most the cell's.
     len: usize,
-    encoding: &'static encoding_rs::Encoding,
+    encoding: TextEncoding,
     /// The variable's user-defined missing values.
     missing: Arc<HashSet<String>>,
 }
 
 impl TextCell {
-    fn new(
-        variable: &ColumnPlan,
-        encoding: &'static encoding_rs::Encoding,
-        keep_user_missing: bool,
-    ) -> Self {
+    fn new(variable: &ColumnPlan, encoding: TextEncoding, keep_user_missing: bool) -> Self {
         let width = variable.width * 8;
         let missing = if keep_user_missing {
             HashSet::new()
@@ -226,7 +223,7 @@ impl TextCell {
     fn reader(&self, tally: TextTally) -> TextReader {
         TextReader {
             len: self.len,
-            drop_nuls: self.encoding == encoding_rs::UTF_8,
+            drop_nuls: self.encoding == TextEncoding::UTF_8,
             bytes: Vec::new(),
             text: TextDecoder::new(self.encoding, tally),
         }

@@ -1,7 +1,8 @@
 //! What the dictionary of an SPSS .sav file says about its variables.
 
+use crate::encoding::TextEncoding;
 use crate::source::capacity;
-use crate::spss::encoding::{encoding_of_code_page, encoding_of_name};
+use crate::spss::encoding::find_encoding;
 use crate::spss::error::{Error, Result};
 use crate::spss::records::{Records, Subtype, ValueLabelsRecord, VariableRecord, read_records};
 use crate::spss::types::{
@@ -9,14 +10,21 @@ use crate::spss::types::{
 };
 use crate::text_utils::{decode_field, trim_trailing_pad};
 use crate::variables::{Code, VariableMetadata};
-use encoding_rs::{Encoding, WINDOWS_1252};
 use std::collections::HashMap;
 use std::io::{Read, Seek};
 
 pub fn read_metadata<R: Read + Seek>(reader: &mut R, header: &Header) -> Result<Metadata> {
     let records = read_records(reader, header.endian)?;
     let data_offset = reader.stream_position()?;
-    let encoding = find_encoding(&records, header.endian).unwrap_or(WINDOWS_1252);
+    let names: Vec<_> = records
+        .of_subtype(Subtype::Encoding)
+        .map(|record| &record.data[..])
+        .collect();
+    let code_pages: Vec<_> = records
+        .of_subtype(Subtype::IntegerInfo)
+        .filter_map(|record| read_i32_from(&record.data, 7 * 4, header.endian).ok())
+        .collect();
+    let (encoding, unsupported_encoding) = find_encoding(&names, &code_pages);
 
     let mut variables = Vec::with_capacity(records.variables.len());
     // What the file says about each variable, in step with `variables`.
@@ -51,22 +59,9 @@ pub fn read_metadata<R: Read + Seek>(reader: &mut R, header: &Header) -> Result<
         row_count: header.row_count.max(0) as u64,
         data_offset: Some(data_offset),
         encoding,
+        unsupported_encoding,
         value_labels,
         diagnostics: None,
-    })
-}
-
-/// The encoding of the file's text: the first one it names, or else that of its
-/// last code page.
-fn find_encoding(records: &Records, endian: Endian) -> Option<&'static Encoding> {
-    let name = records
-        .of_subtype(Subtype::Encoding)
-        .find_map(|r| encoding_of_name(&r.data));
-    name.or_else(|| {
-        let code_pages = records
-            .of_subtype(Subtype::IntegerInfo)
-            .filter_map(|r| read_i32_from(&r.data, 7 * 4, endian).ok());
-        code_pages.filter_map(encoding_of_code_page).next_back()
     })
 }
 
@@ -74,7 +69,7 @@ fn find_encoding(records: &Records, endian: Endian) -> Option<&'static Encoding>
 fn read_extensions(
     records: &Records,
     header: &Header,
-    encoding: &'static Encoding,
+    encoding: TextEncoding,
     variables: &mut [ColumnPlan],
     table: &mut [VariableMetadata],
     value_labels: &mut Vec<ValueLabels>,
@@ -155,7 +150,7 @@ fn read_variable(
     record: &VariableRecord,
     offset: usize,
     endian: Endian,
-    encoding: &'static Encoding,
+    encoding: TextEncoding,
 ) -> (ColumnPlan, VariableMetadata) {
     let name = decode_name(&record.name, encoding);
     let is_string = record.string_len > 0;
@@ -301,7 +296,7 @@ fn read_value_labels(
     records: &[ValueLabelsRecord],
     variables: &mut [ColumnPlan],
     endian: Endian,
-    encoding: &'static Encoding,
+    encoding: TextEncoding,
 ) -> Vec<ValueLabels> {
     let offsets = variables.iter().enumerate().map(|(i, v)| (v.offset, i));
     let index_of: HashMap<usize, usize> = offsets.collect();
@@ -330,7 +325,7 @@ fn read_value_labels(
 
 fn parse_very_long_string_record(
     data: &[u8],
-    encoding: &'static Encoding,
+    encoding: TextEncoding,
     variables: &mut [ColumnPlan],
     ghosts: &mut [bool],
 ) {
@@ -384,7 +379,7 @@ fn parse_very_long_string_record(
 
 fn parse_long_variable_names_record(
     data: &[u8],
-    encoding: &'static Encoding,
+    encoding: TextEncoding,
     variables: &mut [ColumnPlan],
     table: &mut [VariableMetadata],
     ghosts: &[bool],
@@ -426,7 +421,7 @@ fn parse_long_variable_names_record(
 fn parse_long_string_value_labels(
     data: &[u8],
     header: &Header,
-    encoding: &'static Encoding,
+    encoding: TextEncoding,
     variables: &mut [ColumnPlan],
     value_labels: &mut Vec<ValueLabels>,
 ) -> Result<()> {
@@ -487,7 +482,7 @@ fn parse_long_string_value_labels(
 fn parse_long_string_missing_values(
     data: &[u8],
     header: &Header,
-    encoding: &'static Encoding,
+    encoding: TextEncoding,
     variables: &mut [ColumnPlan],
     table: &mut [VariableMetadata],
 ) -> Result<()> {
@@ -582,13 +577,13 @@ fn read_f64(buf: &[u8], endian: Endian) -> f64 {
 }
 
 /// A name, without the spaces around it.
-fn decode_name(buf: &[u8], encoding: &'static Encoding) -> String {
+fn decode_name(buf: &[u8], encoding: TextEncoding) -> String {
     decode_text(buf, encoding).trim().to_string()
 }
 
 /// A label, or a string value, without the padding after it: the spaces before
 /// it are part of it, as in the data.
-fn decode_text(buf: &[u8], encoding: &'static Encoding) -> String {
+fn decode_text(buf: &[u8], encoding: TextEncoding) -> String {
     decode_field(trim_trailing_pad(buf), encoding)
 }
 
@@ -596,7 +591,7 @@ fn read_pascal_string(
     data: &[u8],
     pos: usize,
     endian: Endian,
-    encoding: &'static Encoding,
+    encoding: TextEncoding,
 ) -> Result<(String, usize)> {
     if pos + 4 > data.len() {
         return Err(Error::Parse("invalid pascal string".to_string()));

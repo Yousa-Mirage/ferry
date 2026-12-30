@@ -11,7 +11,7 @@ use crate::sas::catalog::{CatalogKey, CatalogMap};
 use crate::sas::constants::{
     DATE_FORMATS, DATETIME_FORMATS, SAS_EPOCH_OFFSET_DAYS, SECONDS_PER_DAY, TIME_FORMATS,
 };
-use crate::sas::encoding::get_encoding;
+use crate::sas::encoding::encoding;
 use crate::sas::types::{Column, ColumnType, Endian, Metadata};
 use crate::sas::value::{decode_missing_tag, decode_number, sas_offset_to_label};
 use crate::sas::value_labels::catalog_format;
@@ -105,7 +105,7 @@ pub(crate) fn columns(
                 });
                 let tally = {
                     let name = column.name.clone();
-                    let encoding = get_encoding(metadata.encoding_byte);
+                    let encoding = encoding(metadata.encoding_byte);
                     move |diagnostics: BatchDiagnostics| {
                         TextTally::new(diagnostics, i, &name, encoding)
                     }
@@ -190,10 +190,7 @@ fn text_column(
     tally: impl Fn(BatchDiagnostics) -> TextTally + Send + Sync + 'static,
 ) -> OutputColumn {
     OutputColumn::reporting_text(column.name.as_str(), field(column), move |diagnostics| {
-        let mut text = SasText {
-            latin1: (encoding_byte == LATIN1).then(String::new),
-            decoder: TextDecoder::new(get_encoding(encoding_byte), tally(diagnostics)),
-        };
+        let mut text = TextDecoder::new(encoding(encoding_byte), tally(diagnostics));
         let labels = labels.clone();
         move |cell, out| {
             let value = text.decode(trim_padded_c_string(cell));
@@ -201,31 +198,6 @@ fn text_column(
             append_text(value, label.map(String::as_str), null_if_empty, out);
         }
     })
-}
-
-/// SAS's code for ISO-8859-1.
-const LATIN1: u8 = 29;
-
-/// Decodes the text of a column. ISO-8859-1 is decoded here, as `encoding_rs`
-/// takes it for Windows-1252.
-struct SasText {
-    /// The text last decoded, in an ISO-8859-1 file.
-    latin1: Option<String>,
-    decoder: TextDecoder,
-}
-
-impl SasText {
-    fn decode<'a>(&'a mut self, bytes: &'a [u8]) -> &'a str {
-        match &mut self.latin1 {
-            Some(text) if !bytes.is_ascii() => {
-                text.clear();
-                // Each byte is the code point U+0000..U+00FF.
-                text.extend(bytes.iter().map(|&b| char::from(b)));
-                text
-            }
-            _ => self.decoder.decode(bytes),
-        }
-    }
 }
 
 #[cfg(test)]

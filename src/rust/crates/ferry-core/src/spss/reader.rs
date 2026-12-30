@@ -37,8 +37,11 @@ impl SpssReader {
     }
 
     /// Record the problems the reads of this reader work around in
-    /// `diagnostics`.
+    /// `diagnostics`, starting with that opening the file did.
     pub fn set_diagnostics(&mut self, diagnostics: std::sync::Arc<crate::Diagnostics>) {
+        if let Some(kind) = self.metadata.unsupported_encoding.clone() {
+            diagnostics.add(kind, 1);
+        }
         self.metadata.diagnostics = Some(diagnostics);
     }
 

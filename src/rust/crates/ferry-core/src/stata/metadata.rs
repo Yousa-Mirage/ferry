@@ -1,3 +1,4 @@
+use crate::encoding::TextEncoding;
 use crate::source::read_bytes;
 use crate::stata::encoding;
 use crate::stata::error::{Error, Result};
@@ -14,7 +15,7 @@ use std::io::{Read, Seek, SeekFrom};
 pub fn read_metadata<R: Read + Seek>(
     reader: &mut R,
     header: &Header,
-    encoding: Option<&'static encoding_rs::Encoding>,
+    encoding: Option<TextEncoding>,
 ) -> Result<Metadata> {
     let layout = layout_for_version(header.version)?;
 
@@ -334,7 +335,7 @@ fn read_string_table<R: Read>(
     xmlish: bool,
     start_tag: &[u8],
     end_tag: &[u8],
-    encoding: &'static encoding_rs::Encoding,
+    encoding: TextEncoding,
 ) -> Result<Vec<String>> {
     let buf = read_chunk(reader, xmlish, start_tag, nvar * entry_len, end_tag)?;
     let mut out = Vec::with_capacity(nvar);
@@ -392,7 +393,7 @@ fn typecode_to_vartype(typecode: u16, layout: &Layout) -> Result<(VarType, u16)>
     }
 }
 
-fn read_string(bytes: &[u8], encoding: &'static encoding_rs::Encoding) -> String {
+fn read_string(bytes: &[u8], encoding: TextEncoding) -> String {
     let len = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
     encoding::decode_string(&bytes[..len], encoding)
 }
@@ -463,7 +464,7 @@ fn read_value_label_set<R: Read + Seek>(
     reader: &mut R,
     endian: Endian,
     layout: &Layout,
-    encoding: &'static encoding_rs::Encoding,
+    encoding: TextEncoding,
 ) -> Result<(String, ValueLabels)> {
     // Old tables hold `len` 2-byte values, then as many 8-byte labels.
     let old_style = layout.value_label_table_len_len == 2;
@@ -492,11 +493,7 @@ fn read_value_label_set<R: Read + Seek>(
 }
 
 /// The values and labels of a table of a format before 106.
-fn old_value_labels(
-    table: &[u8],
-    endian: Endian,
-    encoding: &'static encoding_rs::Encoding,
-) -> ValueLabels {
+fn old_value_labels(table: &[u8], endian: Endian, encoding: TextEncoding) -> ValueLabels {
     let (values, texts) = table.split_at(table.len() / 10 * 2);
     let values = values.as_chunks::<2>().0.iter().map(|&value| match endian {
         Endian::Little => i16::from_le_bytes(value),
@@ -510,11 +507,7 @@ fn old_value_labels(
 /// The values and labels of a table: their number `n` and the length of their
 /// text, where each of `n` labels starts in it, `n` values, and the text.
 /// `None` if they don't fit in it.
-fn value_labels(
-    table: &[u8],
-    endian: Endian,
-    encoding: &'static encoding_rs::Encoding,
-) -> Option<ValueLabels> {
+fn value_labels(table: &[u8], endian: Endian, encoding: TextEncoding) -> Option<ValueLabels> {
     if table.is_empty() {
         return Some(Vec::new());
     }

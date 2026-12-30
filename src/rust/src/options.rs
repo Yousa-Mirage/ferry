@@ -2,8 +2,9 @@
 
 use std::sync::Arc;
 
-use encoding_rs::Encoding;
-use ferry_core::{Diagnostics, MissingCodeOptions, ReadSource, ReadStatFormat, ScanOptions};
+use ferry_core::{
+    Diagnostics, MissingCodeOptions, ReadSource, ReadStatFormat, ScanOptions, TextEncoding,
+};
 use savvy::{ListSexp, NumericScalar, Sexp, StringSexp};
 
 use crate::interrupts::{InterruptibleFile, Interrupts};
@@ -125,13 +126,13 @@ pub fn catalog(path: Option<&str>, interrupts: &Arc<Interrupts>) -> Option<Arc<d
 }
 
 /// The encoding an encoding label (e.g. `"latin1"`, `"GBK"`) names, if it's
-/// one text can be read in: a WHATWG label of an ASCII-compatible encoding.
-pub fn encoding_for_label(label: &str) -> Option<&'static Encoding> {
-    Encoding::for_label_no_replacement(label.as_bytes()).filter(|e| e.is_ascii_compatible())
+/// one text can be read in: an ASCII-compatible one.
+pub fn encoding_for_label(label: &str) -> Option<TextEncoding> {
+    TextEncoding::for_label(label).filter(|e| e.is_ascii_compatible())
 }
 
 /// The encoding `label` names, if one is given. The R side has checked it.
-pub fn encoding(label: Option<&str>) -> savvy::Result<Option<&'static Encoding>> {
+pub fn encoding(label: Option<&str>) -> savvy::Result<Option<TextEncoding>> {
     label
         .map(|label| {
             encoding_for_label(label)
@@ -186,8 +187,9 @@ mod tests {
     use super::encoding_for_label;
 
     #[test]
-    fn encoding_labels_follow_whatwg() {
+    fn encodings_have_the_names_of_the_web_and_of_code_pages() {
         let name = |label| encoding_for_label(label).map(|e| e.name());
+        assert_eq!(name("cp850"), Some("CP850"));
         assert_eq!(name("latin1"), Some("windows-1252"));
         assert_eq!(name("GBK"), Some("GBK"));
         assert_eq!(name(" utf8 "), Some("UTF-8"));

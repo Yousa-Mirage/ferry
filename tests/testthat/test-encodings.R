@@ -1,0 +1,270 @@
+# Text in the encodings that files can be in is the text haven reads, which
+# has iconv decode it.
+
+# Texts in `encoding`, one of iconv's, as raw vectors: `text`, or each byte from
+# 0x80 on that is a character in it.
+texts_in <- function(encoding, text = NULL) {
+  if (!is.null(text)) {
+    return(iconv(text, "UTF-8", encoding, toRaw = TRUE))
+  }
+  bytes <- lapply(0x80:0xff, \(byte) as.raw(c(0x61, byte, 0x62)))
+  bytes[!is.na(iconv(bytes, encoding, "UTF-8"))]
+}
+
+# The path of a file of type `ext`, removed after the test, with a column `x`
+# of these `texts`, raw vectors. It says that they are UTF-8.
+local_encoded <- function(texts, ext, env = parent.frame()) {
+  width <- max(lengths(texts), 4L)
+  placeholder <- strrep("Q", width)
+  df <- data.frame(x = rep(placeholder, length(texts)))
+  path <- withr::local_tempfile(fileext = paste0(".", ext), .local_envir = env)
+  if (ext == "sav") {
+    haven::write_sav(df, path, compress = "none")
+  } else {
+    suppressWarnings(haven::write_sas(df, path))
+  }
+  bytes <- readBin(path, "raw", file.size(path))
+  starts <- grepRaw(placeholder, bytes, fixed = TRUE, all = TRUE)
+  stopifnot(length(starts) == length(texts))
+  for (i in seq_along(texts)) {
+    padding <- rep(charToRaw(" "), width - length(texts[[i]]))
+    bytes[starts[[i]] + seq_len(width) - 1L] <- c(texts[[i]], padding)
+  }
+  writeBin(bytes, path)
+  path
+}
+
+# Expect that ferry reads the file at `path`, whose text is in `encoding`, like
+# haven does.
+expect_read_like_haven <- function(path, encoding) {
+  expect_equal_data(read_codes(path), read_haven(path), label = encoding)
+}
+
+# iconv's names of the encodings with a byte for each character, by their codes
+# in SAS files. Not all systems have an iconv with all of them. That of macOS
+# gives haven wrong text in Windows-1258 (code 68).
+sas_single_byte <- c(
+  "30" = "ISO-8859-2",
+  "31" = "ISO-8859-3",
+  "32" = "ISO-8859-4",
+  "33" = "ISO-8859-5",
+  "34" = "ISO-8859-6",
+  "35" = "ISO-8859-7",
+  "36" = "ISO-8859-8",
+  "40" = "ISO-8859-15",
+  "41" = "CP437",
+  "42" = "CP850",
+  "43" = "CP852",
+  "44" = "CP857",
+  "45" = "CP858",
+  "46" = "CP862",
+  "47" = "CP864",
+  "48" = "CP865",
+  "49" = "CP866",
+  "50" = "CP869",
+  "51" = "CP874",
+  "56" = "CP737",
+  "57" = "CP775",
+  "58" = "CP860",
+  "59" = "CP863",
+  "60" = "CP1250",
+  "61" = "CP1251",
+  "62" = "CP1252",
+  "63" = "CP1253",
+  "64" = "CP1254",
+  "65" = "CP1255",
+  "66" = "CP1256",
+  "67" = "CP1257",
+  "69" = "MACINTOSH",
+  "227" = "ISO-8859-14",
+  "242" = "ISO-8859-13"
+)
+
+# The same by the numbers of code pages in SPSS files, which has others too.
+spss_single_byte <- c(
+  "2" = "CP1252",
+  "3" = "CP1252",
+  "437" = "CP437",
+  "737" = "CP737",
+  "775" = "CP775",
+  "850" = "CP850",
+  "852" = "CP852",
+  "855" = "CP855",
+  "857" = "CP857",
+  "858" = "CP858",
+  "860" = "CP860",
+  "861" = "CP861",
+  "862" = "CP862",
+  "863" = "CP863",
+  "864" = "CP864",
+  "865" = "CP865",
+  "866" = "CP866",
+  "869" = "CP869",
+  "874" = "CP874",
+  "1250" = "CP1250",
+  "1251" = "CP1251",
+  "1252" = "CP1252",
+  "1253" = "CP1253",
+  "1254" = "CP1254",
+  "1255" = "CP1255",
+  "1256" = "CP1256",
+  "1257" = "CP1257",
+  "10000" = "MACINTOSH",
+  "20866" = "KOI8-R",
+  "28592" = "ISO-8859-2",
+  "28593" = "ISO-8859-3",
+  "28594" = "ISO-8859-4",
+  "28595" = "ISO-8859-5",
+  "28596" = "ISO-8859-6",
+  "28597" = "ISO-8859-7",
+  "28598" = "ISO-8859-8",
+  "28603" = "ISO-8859-13",
+  "28605" = "ISO-8859-15"
+)
+
+# Letters that only some of the encodings of a Mac have, by iconv's names. The
+# rest of these encodings changed with the versions of the Mac.
+mac_letters <- c(
+  MACGREEK = "\u0391\u03a8\u03b1\u03c8",
+  MACTURKISH = "\u011e\u011f\u0130\u015e\u015f",
+  MACICELAND = "\u00dd\u00fd\u00de\u00fe\u00d0\u00f0",
+  MACCROATIAN = "\u0160\u017d\u0106\u010c\u0111",
+  MACROMANIA = "\u0102\u0103",
+  MACCENTRALEUROPE = "\u0104\u0141\u0142\u0150\u0171"
+)
+
+# Text of languages that need more than one byte for a character.
+japanese <- c("\u65e5\u672c\u8a9e", "\u3042\u30a2", "a\u6f22b")
+korean <- c("\ud55c\uad6d\uc5b4", "a\uac00b")
+simplified <- c("\u4e2d\u6587\u5b57", "a\u5317b")
+traditional <- c("\u4e2d\u6587\u5b57", "a\u81fab")
+
+# Those of `encodings` that this system's iconv, and so haven, has.
+known_to_iconv <- function(encodings) {
+  encodings[encodings %in% toupper(iconvlist())]
+}
+
+test_that("every byte of a SAS file's single-byte encoding is read like haven", {
+  encodings <- known_to_iconv(sas_single_byte)
+  for (code in names(encodings)) {
+    path <- local_encoded(texts_in(encodings[[code]]), "sas7bdat")
+    set_sas_encoding(path, as.integer(code))
+
+    expect_read_like_haven(path, encodings[[code]])
+  }
+})
+
+test_that("SAS files in the encodings of East Asia are read like haven", {
+  files <- list(
+    list(code = 118, encoding = "CP950", text = traditional),
+    list(code = 123, encoding = "BIG5", text = traditional),
+    list(code = 125, encoding = "GB18030", text = simplified),
+    list(code = 126, encoding = "CP936", text = simplified),
+    list(code = 134, encoding = "EUC-JP", text = japanese),
+    list(code = 138, encoding = "CP932", text = japanese),
+    list(code = 140, encoding = "EUC-KR", text = korean),
+    list(code = 141, encoding = "CP949", text = korean),
+    list(code = 142, encoding = "CP949", text = korean),
+    list(code = 205, encoding = "GB18030", text = simplified)
+  )
+  for (file in files) {
+    path <- local_encoded(texts_in(file$encoding, file$text), "sas7bdat")
+    set_sas_encoding(path, file$code)
+
+    expect_read_like_haven(path, file$encoding)
+    expect_equal_data(read_codes(path), data.frame(x = file$text))
+  }
+})
+
+test_that("a SAS file in ISO-2022-JP, whose bytes are all ASCII, is read like haven", {
+  # Texts end in ASCII, as haven reads each as if it followed the one before.
+  texts <- texts_in("ISO-2022-JP", paste0(japanese, "."))
+  path <- local_encoded(texts, "sas7bdat")
+  set_sas_encoding(path, 167)
+
+  expect_equal_data(read_codes(path), read_haven(path))
+  expect_equal_data(read_codes(path), data.frame(x = paste0(japanese, ".")))
+})
+
+test_that("every byte of an SPSS file's single-byte code page is read like haven", {
+  encodings <- known_to_iconv(spss_single_byte)
+  for (code_page in names(encodings)) {
+    path <- local_encoded(texts_in(encodings[[code_page]]), "sav")
+    set_sav_code_page(path, as.integer(code_page))
+
+    expect_read_like_haven(path, encodings[[code_page]])
+  }
+})
+
+test_that("SPSS files in the code pages of East Asia are read like haven", {
+  files <- list(
+    list(code_page = 4, encoding = "CP932", text = japanese),
+    list(code_page = 932, encoding = "CP932", text = japanese),
+    list(code_page = 936, encoding = "CP936", text = simplified),
+    list(code_page = 949, encoding = "CP949", text = korean),
+    list(code_page = 950, encoding = "BIG5", text = traditional),
+    list(code_page = 20932, encoding = "EUC-JP", text = japanese),
+    list(code_page = 51932, encoding = "EUC-JP", text = japanese),
+    list(code_page = 51936, encoding = "GBK", text = simplified),
+    list(code_page = 51949, encoding = "EUC-KR", text = korean),
+    list(code_page = 54936, encoding = "GB18030", text = simplified)
+  )
+  for (file in files) {
+    path <- local_encoded(texts_in(file$encoding, file$text), "sav")
+    set_sav_code_page(path, file$code_page)
+
+    expect_read_like_haven(path, file$encoding)
+    expect_equal_data(read_codes(path), data.frame(x = file$text))
+  }
+})
+
+test_that("SPSS files that name their encoding as a code page are read like haven", {
+  files <- list(
+    list(name = "cp850", encoding = "CP850", text = "D\u00fcsseldorf"),
+    list(name = "IBM850", encoding = "CP850", text = "D\u00fcsseldorf"),
+    list(name = "windows-936", encoding = "CP936", text = simplified),
+    list(name = "cp936", encoding = "CP936", text = simplified),
+    list(name = "cp949", encoding = "CP949", text = korean),
+    list(name = "cp932", encoding = "CP932", text = japanese)
+  )
+  for (file in files) {
+    path <- local_encoded(texts_in(file$encoding, file$text), "sav")
+    set_sav_encoding(path, file$name)
+
+    expect_read_like_haven(path, file$name)
+    expect_equal_data(read_codes(path), data.frame(x = file$text))
+  }
+})
+
+test_that("files in the encodings of a Mac are read like haven", {
+  codes <- c(MACGREEK = 72, MACTURKISH = 75, MACICELAND = 163)
+  codes <- c(codes, MACCROATIAN = 245, MACROMANIA = 247)
+  for (encoding in known_to_iconv(names(mac_letters))) {
+    texts <- texts_in(encoding, mac_letters[[encoding]])
+    sav <- local_encoded(texts, "sav")
+    set_sav_encoding(sav, encoding)
+
+    expect_read_like_haven(sav, encoding)
+
+    if (encoding %in% names(codes)) {
+      sas <- local_encoded(texts, "sas7bdat")
+      set_sas_encoding(sas, codes[[encoding]])
+
+      expect_read_like_haven(sas, encoding)
+    }
+  }
+})
+
+test_that("names and labels in a DOS code page are read like haven", {
+  path <- withr::local_tempfile(fileext = ".sav")
+  df <- data.frame(QQQQ = haven::labelled(1:2, c(QQQQ = 1L), "QQQQ"))
+  haven::write_sav(df, path)
+  patch_file(path, "QQQQ", texts_in("CP850", "\u00e4\u00f6\u00fc\u00df")[[1]])
+  set_sav_code_page(path, 850)
+
+  expect_equal_data(read_codes(path), read_haven(path))
+  expect_equal(
+    read_sav(path, value_labels = TRUE)[[1]],
+    with_label(c("\u00e4\u00f6\u00fc\u00df", "2"), "\u00e4\u00f6\u00fc\u00df")
+  )
+})

@@ -199,6 +199,20 @@ test_that("an unknown SAS encoding is warned about", {
   expect_snapshot(df <- read_sas("unknown.sas7bdat"))
 })
 
+test_that("an SPSS encoding that can't be decoded is warned about", {
+  withr::local_dir(withr::local_tempdir())
+  haven::write_sav(data.frame(x = "abc"), "thai.sav")
+  set_sav_encoding("thai.sav", "MACTHAI")
+  haven::write_sav(data.frame(x = "abc"), "johab.sav")
+  set_sav_code_page("johab.sav", 1361)
+
+  expect_snapshot({
+    df <- read_sav("thai.sav")
+    df <- read_sav("johab.sav")
+    meta <- read_sav_metadata("johab.sav")
+  })
+})
+
 test_that("a SAS file with no recorded encoding reads without a warning", {
   path <- withr::local_tempfile(fileext = ".sas7bdat")
   haven::write_sas(data.frame(x = "abc"), path)

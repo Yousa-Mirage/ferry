@@ -6,7 +6,7 @@ use crate::stata::error::{Error, Result};
 use crate::stata::io::{read_i32_endian, read_tag, read_u32_endian, read_u64_endian};
 use crate::stata::reader::StataReader;
 use crate::stata::types::{Endian, Metadata, VarType};
-use crate::text_utils::{decode_field_into, up_to_nul};
+use crate::text_utils::up_to_nul;
 use std::collections::{HashMap, HashSet};
 use std::io::{BufReader, Read, Seek, SeekFrom};
 use std::ops::Range;
@@ -110,7 +110,7 @@ fn load_strls(
             if wanted.as_mut().is_none_or(|refs| refs.remove(&key)) && is_text {
                 let buf = read_bytes(reader, len as usize)?;
                 let mut s = String::new();
-                let had_errors = decode_field_into(up_to_nul(&buf), metadata.encoding, &mut s);
+                let had_errors = metadata.encoding.decode_into(up_to_nul(&buf), &mut s);
                 map.insert(key, (s, had_errors));
             } else {
                 reader.seek_relative(i64::from(len))?;

@@ -297,6 +297,25 @@ test_that("encoding = 'UTF-8' reads UTF-8 text haven wrote into a Stata 13 file"
   )
 })
 
+test_that("encoding reads the text of old Stata files in a DOS code page, like haven", {
+  path <- withr::local_tempfile(fileext = ".dta")
+  haven::write_dta(data.frame(x = "QQQQ"), path, version = 8)
+  patch_file(
+    path,
+    "QQQQ",
+    iconv("\u00e4\u00f6\u00fc\u00df", "UTF-8", "CP850", toRaw = TRUE)[[1]]
+  )
+
+  expect_equal_data(
+    read_codes(path, encoding = "cp850"),
+    read_haven(path, encoding = "cp850")
+  )
+  expect_equal_data(
+    read_codes(path, encoding = "cp850"),
+    data.frame(x = "\u00e4\u00f6\u00fc\u00df")
+  )
+})
+
 test_that("without encoding, UTF-8 text in a Stata 13 file is read as Windows-1252, like haven", {
   path <- withr::local_tempfile(fileext = ".dta")
   utf8 <- c("D\u00fcsseldorf", "K\u00f6ln")

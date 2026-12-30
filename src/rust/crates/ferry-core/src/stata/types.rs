@@ -1,3 +1,4 @@
+use crate::encoding::TextEncoding;
 use crate::variables::VariableMetadata;
 use std::collections::HashMap;
 
@@ -54,7 +55,7 @@ pub struct Metadata {
     pub data_offset: Option<u64>,
     pub strls_offset: Option<u64>,
     pub value_labels_offset: Option<u64>,
-    pub encoding: &'static encoding_rs::Encoding,
+    pub encoding: TextEncoding,
     /// Where the data readers record the problems they work around; set by
     /// [`crate::stata::reader::StataReader::set_diagnostics`].
     pub diagnostics: Option<std::sync::Arc<crate::Diagnostics>>,
@@ -72,7 +73,7 @@ impl Default for Metadata {
             data_offset: None,
             strls_offset: None,
             value_labels_offset: None,
-            encoding: encoding_rs::WINDOWS_1252,
+            encoding: TextEncoding::WINDOWS_1252,
             diagnostics: None,
         }
     }

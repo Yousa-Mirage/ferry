@@ -1,13 +1,13 @@
-use encoding_rs::Encoding;
+use crate::encoding::TextEncoding;
 
-pub fn default_encoding(ds_format: u16) -> &'static Encoding {
+pub fn default_encoding(ds_format: u16) -> TextEncoding {
     if ds_format >= 118 {
-        encoding_rs::UTF_8
+        TextEncoding::UTF_8
     } else {
-        encoding_rs::WINDOWS_1252
+        TextEncoding::WINDOWS_1252
     }
 }
 
-pub fn decode_string(bytes: &[u8], encoding: &'static Encoding) -> String {
+pub fn decode_string(bytes: &[u8], encoding: TextEncoding) -> String {
     crate::text_utils::decode_field(bytes, encoding)
 }

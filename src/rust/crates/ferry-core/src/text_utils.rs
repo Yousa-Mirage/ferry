@@ -1,6 +1,6 @@
 //! Small text-decoding helpers shared across the sas/stata/spss readers.
 
-use encoding_rs::Encoding;
+use crate::encoding::TextEncoding;
 
 /// Trim trailing space and NUL padding from a fixed-width string field.
 ///
@@ -69,52 +69,24 @@ pub(crate) fn up_to_nul(bytes: &[u8]) -> &[u8] {
     }
 }
 
-/// Decode text from a field of a file in `encoding`, appending it to `out`,
-/// the way ReadStat (and so haven) converts text with iconv: a character cut
-/// off at the end (what a writer leaves when it cuts a multi-byte character
-/// at the field's width) is dropped, and each other malformed sequence
-/// becomes U+FFFD. A BOM is text like any other: a field isn't a document.
-/// Returns whether there was such a malformed sequence (a cut-off last
-/// character isn't one).
-pub(crate) fn decode_field_into(
-    bytes: &[u8],
-    encoding: &'static Encoding,
-    out: &mut String,
-) -> bool {
-    if encoding == encoding_rs::UTF_8
-        && let Ok(s) = std::str::from_utf8(bytes)
-    {
-        out.push_str(s);
-        return false;
-    }
-    let mut decoder = encoding.new_decoder_without_bom_handling();
-    // `decode_to_string` never grows `out`: reserve the worst case so the
-    // whole field is decoded in one call.
-    let max_len = decoder
-        .max_utf8_buffer_length(bytes.len())
-        .unwrap_or_else(|| bytes.len().saturating_mul(4));
-    out.reserve(max_len);
-    // `last = false`: a sequence the input ends inside stays pending in the
-    // decoder instead of becoming U+FFFD, and is dropped with it, as iconv's
-    // EINVAL ("incomplete multibyte sequence"), which ReadStat accepts.
-    let (_, _, had_errors) = decoder.decode_to_string(bytes, out, false);
-    had_errors
-}
-
-/// The text of a file's metadata, e.g. a label: [`decode_field_into`] of
-/// `bytes` before their first NUL, which ends a text as in C.
-pub(crate) fn decode_field(bytes: &[u8], encoding: &'static Encoding) -> String {
+/// The text of a file's metadata, e.g. a label: [`TextEncoding::decode_into`]
+/// of `bytes` before their first NUL, which ends a text as in C.
+pub(crate) fn decode_field(bytes: &[u8], encoding: TextEncoding) -> String {
     let mut out = String::new();
-    decode_field_into(up_to_nul(bytes), encoding, &mut out);
+    encoding.decode_into(up_to_nul(bytes), &mut out);
     out
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{decode_field, decode_field_into, first_8_bytes, trim_trailing_pad, up_to_nul};
+    use super::{TextEncoding, first_8_bytes, trim_trailing_pad, up_to_nul};
     use encoding_rs::{
         BIG5, EUC_JP, EUC_KR, Encoding, GB18030, GBK, SHIFT_JIS, UTF_8, WINDOWS_1252,
     };
+
+    fn decode_field(bytes: &[u8], encoding: &'static Encoding) -> String {
+        super::decode_field(bytes, TextEncoding::web(encoding))
+    }
 
     #[test]
     fn a_nul_ends_a_text() {
@@ -227,7 +199,7 @@ mod tests {
 
     /// Whether `bytes` had malformed sequences, decoded as `encoding`.
     fn had_errors(bytes: &[u8], encoding: &'static Encoding) -> bool {
-        decode_field_into(bytes, encoding, &mut String::new())
+        TextEncoding::web(encoding).decode_into(bytes, &mut String::new())
     }
 
     #[test]

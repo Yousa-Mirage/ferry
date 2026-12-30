@@ -1,3 +1,4 @@
+use crate::encoding::TextEncoding;
 use crate::source::ReadSource;
 use crate::stata::error::Result;
 use crate::stata::header::read_header;
@@ -17,10 +18,7 @@ pub struct StataReader {
 impl StataReader {
     /// Decodes the file's text with `encoding` instead of the format's default
     /// (UTF-8 from format 118, else Windows-1252) if given.
-    pub fn open(
-        source: Arc<dyn ReadSource>,
-        encoding: Option<&'static encoding_rs::Encoding>,
-    ) -> Result<Self> {
+    pub fn open(source: Arc<dyn ReadSource>, encoding: Option<TextEncoding>) -> Result<Self> {
         let mut file = source.open_reader()?;
 
         let header = read_header(&mut file)?;

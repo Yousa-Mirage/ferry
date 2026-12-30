@@ -25,7 +25,7 @@ warn_read <- function(
   for (id in unique(ids)) {
     warn <- switch(
       id,
-      sas_encoding = warn_sas_encoding,
+      unsupported_encoding = warn_unsupported_encoding,
       column_text_out_of_range = warn_column_text_out_of_range,
       unreadable_catalog_blocks = warn_unreadable_catalog_blocks,
       corrupt_row_length = warn_corrupt_row_length,
@@ -41,16 +41,24 @@ warn_read <- function(
 # Each `warn_*()` function below takes the reports of its kind and the `read`
 # of `warn_read()`.
 
-# A SAS file whose encoding can't be decoded, so its text was decoded as
-# another.
-warn_sas_encoding <- function(reports, read) {
+# A file whose encoding can't be decoded, so its text was decoded as another. A
+# SAS file has a code, and a name if it is one of SAS's, an SPSS file either a
+# name or the code of a code page.
+warn_unsupported_encoding <- function(reports, read) {
   details <- reports[[1]]$details
-  code <- details[["code"]]
+  code <- details["code"]
   name <- details["name"]
   decoded_as <- details[["decoded_as"]]
   cli::cli_warn(
     c(
-      if (is.na(name)) {
+      if (read$format != "sas") {
+        encoding <- if (is.na(name)) "code page {code}" else "encoding {name}"
+        paste0(
+          "{.file {read$path}} is in the ",
+          encoding,
+          ", which {.pkg ferry} can't decode."
+        )
+      } else if (is.na(name)) {
         "{.file {read$path}} records an unknown SAS encoding (code {code})."
       } else {
         "{.file {read$path}} is in the SAS encoding {name} (code {code}),
@@ -59,7 +67,7 @@ warn_sas_encoding <- function(reports, read) {
       "i" = "Its text was decoded as {decoded_as} instead, so text other than
              ASCII may be wrong."
     ),
-    class = read_warning_class("sas_encoding"),
+    class = read_warning_class("unsupported_encoding"),
     call = read$call
   )
 }

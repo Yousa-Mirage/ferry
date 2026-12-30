@@ -7,15 +7,15 @@
 
 use crate::ScanOptions;
 use crate::diagnostics::{Diagnostics, TextTally};
+use crate::encoding::TextEncoding;
 use crate::error::{ReadError, ReadResult};
-use crate::text_utils::{decode_field_into, up_to_nul};
+use crate::text_utils::up_to_nul;
 use crate::times::TimeKind;
 use crate::variables::label_field;
 use arrow_array::builder::{NullBufferBuilder, StringViewBuilder};
 use arrow_array::types::{ArrowPrimitiveType, Float64Type};
 use arrow_array::{ArrayRef, PrimitiveArray, RecordBatch, RecordBatchOptions};
 use arrow_schema::{DataType, Field, Schema, SchemaRef};
-use encoding_rs::Encoding;
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write;
 use std::ops::Range;
@@ -442,13 +442,13 @@ pub(crate) fn append_text(
 /// Decodes the text of one string column of a batch, counting the values with
 /// malformed bytes.
 pub(crate) struct TextDecoder {
-    encoding: &'static Encoding,
+    encoding: TextEncoding,
     buf: String,
     tally: TextTally,
 }
 
 impl TextDecoder {
-    pub(crate) fn new(encoding: &'static Encoding, tally: TextTally) -> Self {
+    pub(crate) fn new(encoding: TextEncoding, tally: TextTally) -> Self {
         Self {
             encoding,
             buf: String::new(),
@@ -464,16 +464,16 @@ impl TextDecoder {
         text
     }
 
-    /// The text of `bytes` (see [`decode_field_into`]).
+    /// The text of `bytes` (see [`TextEncoding::decode_into`]).
     pub(crate) fn decode<'a>(&'a mut self, bytes: &'a [u8]) -> &'a str {
-        if (self.encoding == encoding_rs::UTF_8
+        if (self.encoding == TextEncoding::UTF_8
             || (bytes.is_ascii() && self.encoding.is_ascii_compatible()))
             && let Ok(text) = std::str::from_utf8(bytes)
         {
             return text;
         }
         self.buf.clear();
-        let malformed = decode_field_into(bytes, self.encoding, &mut self.buf);
+        let malformed = self.encoding.decode_into(bytes, &mut self.buf);
         self.tally.record_invalid(malformed);
         &self.buf
     }

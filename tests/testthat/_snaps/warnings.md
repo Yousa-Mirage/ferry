@@ -179,6 +179,27 @@
       'unknown.sas7bdat' records an unknown SAS encoding (code 99).
       i Its text was decoded as windows-1252 instead, so text other than ASCII may be wrong.
 
+# an SPSS encoding that can't be decoded is warned about
+
+    Code
+      df <- read_sav("thai.sav")
+    Condition
+      Warning in `read_sav()`:
+      'thai.sav' is in the encoding MACTHAI, which ferry can't decode.
+      i Its text was decoded as UTF-8 instead, so text other than ASCII may be wrong.
+    Code
+      df <- read_sav("johab.sav")
+    Condition
+      Warning in `read_sav()`:
+      'johab.sav' is in the code page 1361, which ferry can't decode.
+      i Its text was decoded as windows-1252 instead, so text other than ASCII may be wrong.
+    Code
+      meta <- read_sav_metadata("johab.sav")
+    Condition
+      Warning in `read_sav_metadata()`:
+      'johab.sav' is in the code page 1361, which ferry can't decode.
+      i Its text was decoded as windows-1252 instead, so text other than ASCII may be wrong.
+
 # the invalid text warning counts the values and suggests encoding for Stata
 
     Code

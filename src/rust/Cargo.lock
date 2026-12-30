@@ -236,7 +236,6 @@ dependencies = [
  "ahash",
  "arrow-array",
  "arrow-schema",
- "encoding_rs",
  "ferry-core",
  "hashbrown",
  "rayon",

@@ -61,8 +61,9 @@ write_cut_off_gbk <- function(path, write) {
 }
 
 # Replace the character encoding record (type 7, subtype 20) of the SPSS file
-# at `path`, which haven writes as "UTF-8", by one naming `encoding`. Records
-# follow one another with no offsets, so the record can change length.
+# at `path`, which haven writes as "UTF-8", by one naming `encoding`, or remove
+# it if that is NULL. Records follow one another with no offsets, so the record
+# can change length.
 set_sav_encoding <- function(path, encoding) {
   bytes <- readBin(path, "raw", file.size(path))
   int32 <- function(i) writeBin(as.integer(i), raw(), size = 4L)
@@ -70,15 +71,27 @@ set_sav_encoding <- function(path, encoding) {
     c(int32(c(7L, 20L, 1L, nchar(name))), charToRaw(name))
   }
   old <- record("UTF-8")
-  at <- seq_along(old) - 1L
-  starts <- Filter(
-    function(i) identical(bytes[i + at], old),
-    which(bytes == old[[1L]])
-  )
-  stopifnot(length(starts) == 1L)
-  before <- bytes[seq_len(starts - 1L)]
-  after <- bytes[-seq_len(starts + length(old) - 1L)]
-  writeBin(c(before, record(encoding), after), path)
+  start <- grepRaw(old, bytes, fixed = TRUE)
+  stopifnot(length(start) == 1L)
+  before <- bytes[seq_len(start - 1L)]
+  after <- bytes[-seq_len(start + length(old) - 1L)]
+  writeBin(c(before, if (!is.null(encoding)) record(encoding), after), path)
+}
+
+# Make the SPSS file at `path`, written by haven, one that only says which
+# `code_page` its text is in (in its record of type 7, subtype 3), as older
+# files do.
+set_sav_code_page <- function(path, code_page) {
+  set_sav_encoding(path, NULL)
+  bytes <- readBin(path, "raw", file.size(path))
+  int32 <- function(i) writeBin(as.integer(i), raw(), size = 4L)
+  head <- int32(c(7L, 3L, 4L, 8L))
+  start <- grepRaw(head, bytes, fixed = TRUE)
+  stopifnot(length(start) == 1L)
+  # The last of its 8 integers.
+  at <- start + length(head) + 7L * 4L
+  bytes[at + 0:3] <- int32(code_page)
+  writeBin(bytes, path)
 }
 
 # Set the encoding code of the SAS file at `path` (header byte 70; haven
