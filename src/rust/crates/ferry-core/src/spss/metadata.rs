@@ -1,4 +1,5 @@
 use crate::source::{capacity, read_bytes};
+use crate::spss::encoding::{encoding_of_code_page, encoding_of_name};
 use crate::spss::error::{Error, Result};
 use crate::spss::types::{
     ColumnPlan, Endian, Header, Metadata, ValueLabelKey, ValueLabels, VarType,
@@ -99,20 +100,13 @@ fn prescan_char_encoding_inner<R: Read + Seek>(
                 let data_len = size * count;
                 if subtype == SUBTYPE_CHAR_ENCODING && data_len > 0 {
                     let buf = read_bytes(reader, data_len).ok()?;
-                    if let Ok(codepage) = std::str::from_utf8(&buf)
-                        && let Some(enc) =
-                            encoding_rs::Encoding::for_label(codepage.trim().as_bytes())
-                    {
-                        return Some(enc);
+                    if let Some(encoding) = encoding_of_name(&buf) {
+                        return Some(encoding);
                     }
                 } else if subtype == SUBTYPE_INTEGER_INFO && data_len >= 8 * 4 {
                     let buf = read_bytes(reader, data_len).ok()?;
-                    let character_code = read_i32_from(&buf, 28, header.endian).ok()?;
-                    if character_code > 0
-                        && let Some(enc) = encoding_for_code(character_code)
-                    {
-                        fallback_encoding = Some(enc);
-                    }
+                    let code_page = read_i32_from(&buf, 28, header.endian).ok()?;
+                    fallback_encoding = encoding_of_code_page(code_page).or(fallback_encoding);
                 } else {
                     drain(reader, data_len).ok()?;
                 }
@@ -899,61 +893,6 @@ fn decode_name(buf: &[u8], encoding: &'static encoding_rs::Encoding) -> String {
 /// it are part of it, as in the data.
 fn decode_text(buf: &[u8], encoding: &'static encoding_rs::Encoding) -> String {
     decode_field(trim_trailing_pad(buf), encoding)
-}
-
-fn encoding_for_code(code: i32) -> Option<&'static encoding_rs::Encoding> {
-    let label = match code {
-        2 | 3 | 1252 => "windows-1252",
-        65001 => "utf-8",
-        1200 => "utf-16le",
-        1201 => "utf-16be",
-        65000 => "utf-7",
-        437 => "cp437",
-        850 => "cp850",
-        852 => "cp852",
-        855 => "cp855",
-        857 => "cp857",
-        858 => "cp858",
-        860 => "cp860",
-        861 => "cp861",
-        862 => "cp862",
-        863 => "cp863",
-        864 => "cp864",
-        865 => "cp865",
-        866 => "cp866",
-        869 => "cp869",
-        874 => "cp874",
-        932 => "shift_jis",
-        936 => "gbk",
-        949 => "euc-kr",
-        950 => "big5",
-        1250 => "windows-1250",
-        1251 => "windows-1251",
-        1253 => "windows-1253",
-        1254 => "windows-1254",
-        1255 => "windows-1255",
-        1256 => "windows-1256",
-        1257 => "windows-1257",
-        1258 => "windows-1258",
-        28591 => "iso-8859-1",
-        28592 => "iso-8859-2",
-        28593 => "iso-8859-3",
-        28594 => "iso-8859-4",
-        28595 => "iso-8859-5",
-        28596 => "iso-8859-6",
-        28597 => "iso-8859-7",
-        28598 => "iso-8859-8",
-        28599 => "iso-8859-9",
-        28605 => "iso-8859-15",
-        20866 => "koi8-r",
-        21866 => "koi8-u",
-        51932 => "euc-jp",
-        51936 => "gbk",
-        51949 => "euc-kr",
-        54936 => "gb18030",
-        _ => return None,
-    };
-    encoding_rs::Encoding::for_label(label.as_bytes())
 }
 
 fn read_pascal_string(
