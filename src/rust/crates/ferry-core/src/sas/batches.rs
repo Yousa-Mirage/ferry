@@ -60,10 +60,7 @@ pub(crate) fn batches(
         batch_rows,
     };
 
-    // Pages hold varying numbers of rows, so nothing says where row `start`
-    // is: a parallel read starts at the first row and drops those before it.
-    // That is only worth it if it keeps most of what it reads.
-    let batches = if threads <= 1 || rows.len() < rows.start {
+    let batches = if threads <= 1 {
         Box::new(scan.serial(rows)?)
     } else {
         scan.parallel(rows, threads)?
@@ -155,6 +152,9 @@ impl Scan<'_> {
             job_pages,
         });
         let n_jobs = pages.div_ceil(job_pages);
+        let job_rows = page_rows * job_pages;
+        let (first_job, row) = job.find_row(rows.start, n_jobs, job_rows, threads);
+        let skip = rows.start - row;
 
         let whole_file = rows.end == metadata.row_count;
         let threads = if whole_file {
@@ -162,18 +162,23 @@ impl Scan<'_> {
         } else {
             // The jobs are started as rows are asked for: no more at once than
             // it takes to get to `end`, so a few rows don't start them all.
-            threads.min(rows.end.div_ceil(page_rows * job_pages) + 1)
+            threads.min(rows.len().div_ceil(job_rows) + 1)
         };
         let run: Arc<BatchJob<PageRows>> = {
-            let job = Arc::clone(&job);
-            Arc::new(move |i| Ok(vec![job.run(i, 0..usize::MAX)]))
+            let (job, n) = (Arc::clone(&job), rows.len());
+            Arc::new(move |i| {
+                let skip = if i == 0 { skip } else { 0 };
+                Ok(vec![job.run(first_job + i, skip..skip + n)])
+            })
         };
         Ok(Box::new(DataPages {
-            jobs: job_batches(n_jobs, threads, run).enumerate(),
+            jobs: job_batches(n_jobs - first_job, threads, run).enumerate(),
             job,
+            first_job,
             diagnostics: reader.diagnostics().cloned(),
-            wanted: rows,
-            row: 0,
+            row,
+            skip,
+            end: rows.end,
             batches: VecDeque::new(),
             error: None,
         }))
@@ -262,23 +267,86 @@ impl PageRows {
         self.batches.iter().map(RecordBatch::num_rows).sum()
     }
 
-    /// Skip the rows that aren't in `rows`, whose start is one of them.
-    fn keep(&mut self, rows: Range<usize>) {
-        self.skipped = rows.start;
-        let mut end = 0;
+    /// Drop all but the first `rows` rows of `batches`.
+    fn truncate(&mut self, rows: usize) {
+        let mut remaining = rows;
         self.batches.retain_mut(|batch| {
-            let start = end;
-            end += batch.num_rows();
-            let kept = rows.start.max(start)..rows.end.min(end);
-            if !kept.is_empty() {
-                *batch = batch.slice(kept.start - start, kept.len());
-            }
-            !kept.is_empty()
+            let kept = batch.num_rows().min(remaining);
+            remaining -= kept;
+            *batch = batch.slice(0, kept);
+            kept > 0
         });
     }
 }
 
 impl PageJob {
+    /// The first job with rows from the file's row `start` on, and how many
+    /// rows are before those of that job.
+    ///
+    /// Pages hold varying numbers of rows, so nothing says where a row is: the
+    /// jobs before it count theirs, which is much faster than decoding them.
+    /// `job_rows` is about how many rows a job has.
+    fn find_row(
+        &self,
+        start: usize,
+        n_jobs: usize,
+        job_rows: usize,
+        threads: usize,
+    ) -> (usize, usize) {
+        let (mut first, mut row) = (0, 0);
+        while row < start && first < n_jobs {
+            // No more than it seems to take.
+            let n = ((start - row) / job_rows + 1).min(threads);
+            let jobs = first..(first + n).min(n_jobs);
+            let mut counts: Vec<Option<ReadResult<usize>>> = jobs.clone().map(|_| None).collect();
+            rayon::in_place_scope(|scope| {
+                let mut all = jobs.clone().zip(&mut counts);
+                let own = all.next();
+                for (i, count) in all {
+                    scope.spawn(move |_| *count = Some(self.count_rows(i)));
+                }
+                // The caller's thread is the one that can be interrupted, when
+                // it reads from the file.
+                if let Some((i, count)) = own {
+                    *count = Some(self.count_rows(i));
+                }
+            });
+            for (i, count) in jobs.zip(counts) {
+                match count {
+                    Some(Ok(n)) if row + n <= start => row += n,
+                    // If it can't be read, reading it says why, unless that is
+                    // after the row.
+                    _ => return (i, row),
+                }
+                first = i + 1;
+            }
+        }
+        (first, row)
+    }
+
+    /// The number of rows on the pages of job `i`.
+    fn count_rows(&self, i: usize) -> ReadResult<usize> {
+        Ok(self.data_reader(i, None)?.skip_rows(usize::MAX)?)
+    }
+
+    fn data_reader(
+        &self,
+        i: usize,
+        diagnostics: Option<Arc<Diagnostics>>,
+    ) -> ReadResult<RowReader> {
+        let first_page = self.pages.start + i * self.job_pages;
+        Ok(data_reader_at_page_range(
+            self.source.as_ref(),
+            &self.header,
+            &self.metadata,
+            self.endian,
+            self.format,
+            first_page,
+            self.job_pages.min(self.pages.end - first_page),
+            diagnostics,
+        )?)
+    }
+
     /// Read the rows `rows` of those on the pages of job `i`.
     fn run(&self, i: usize, rows: Range<usize>) -> PageRows {
         let mut read = PageRows::default();
@@ -295,17 +363,7 @@ impl PageJob {
         diagnostics: &Arc<Diagnostics>,
         read: &mut PageRows,
     ) -> ReadResult<()> {
-        let first_page = self.pages.start + i * self.job_pages;
-        let mut data = data_reader_at_page_range(
-            self.source.as_ref(),
-            &self.header,
-            &self.metadata,
-            self.endian,
-            self.format,
-            first_page,
-            self.job_pages.min(self.pages.end - first_page),
-            Some(Arc::clone(diagnostics)),
-        )?;
+        let mut data = self.data_reader(i, Some(Arc::clone(diagnostics)))?;
         read.skipped = data.skip_rows(rows.start)?;
         let mut remaining = rows.len();
         let mut block = Vec::new();
@@ -321,7 +379,7 @@ impl PageJob {
     }
 }
 
-/// The rows `wanted` of a file, from the jobs that read its pages in order.
+/// The rows of a file up to `end`, from the jobs that read its pages in order.
 ///
 /// Only once the rows of the jobs before are counted is it known which rows of
 /// the file a job has read. If some of them aren't wanted, but have warnings or
@@ -329,10 +387,14 @@ impl PageJob {
 struct DataPages {
     jobs: Enumerate<Box<dyn Iterator<Item = ReadResult<PageRows>> + Send>>,
     job: Arc<PageJob>,
+    /// The job that is the first of `jobs`.
+    first_job: usize,
     diagnostics: Option<Arc<Diagnostics>>,
-    wanted: Range<usize>,
     /// The rows of the file before those of the next job.
     row: usize,
+    /// How many rows of the next job are before those wanted.
+    skip: usize,
+    end: usize,
     /// What is left to return of the last job.
     batches: VecDeque<RecordBatch>,
     error: Option<ReadError>,
@@ -349,7 +411,7 @@ impl Iterator for DataPages {
             if let Some(error) = self.error.take() {
                 return Some(Err(error));
             }
-            if self.row >= self.wanted.end {
+            if self.row >= self.end {
                 return None;
             }
             let (i, read) = self.jobs.next()?;
@@ -357,16 +419,12 @@ impl Iterator for DataPages {
                 Ok(read) => read,
                 Err(error) => return Some(Err(error)),
             };
-            let wanted = self.wanted.start.saturating_sub(self.row)..self.wanted.end - self.row;
-            if read.error.is_none() && read.len() <= wanted.start {
-                self.row += read.len();
-                continue;
-            }
-            let all = wanted.start == 0 && read.len() <= wanted.end;
+            let wanted = std::mem::take(&mut self.skip)..self.end - self.row;
+            let all = read.len() <= wanted.len();
             if read.error.is_some() || (!all && !read.warnings.is_empty()) {
-                read = self.job.run(i, wanted);
+                read = self.job.run(self.first_job + i, wanted);
             } else if !all {
-                read.keep(wanted);
+                read.truncate(wanted.len());
             }
             let rows = read.len();
             if let Some(diagnostics) = &self.diagnostics {

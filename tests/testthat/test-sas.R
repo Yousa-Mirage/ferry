@@ -389,6 +389,27 @@ test_that("a SAS page without rows isn't the end of the file, like in haven", {
   )
 })
 
+test_that("rows from anywhere in a large SAS file are those haven reads", {
+  path <- withr::local_tempfile(fileext = ".sas7bdat")
+  suppressWarnings(haven::write_sas(data.frame(x = seq_len(4e5) + 0), path))
+  # So that rows aren't where the number of rows of a page says.
+  empty_sas_page(path)
+
+  expected <- read_haven(path)
+  n <- nrow(expected)
+  expect_gt(n, 3.9e5)
+  for (skip in c(1, 1e5, 123456, 2.5e5, n - 5)) {
+    expect_equal_data(
+      read_codes(path, skip = skip, threads = 4),
+      slice_rows(expected, (skip + 1):n)
+    )
+    expect_equal_data(
+      read_codes(path, skip = skip, n_max = 5, threads = 4),
+      slice_rows(expected, skip + 1:5)
+    )
+  }
+})
+
 test_that("a SAS page whose rows are all deleted isn't the end, like in haven", {
   path <- withr::local_tempfile(fileext = ".sas7bdat")
   file.copy(fixture("sas", "data_pandas", "load_log.sas7bdat"), path)
