@@ -309,35 +309,63 @@ mod tests {
     }
 
     #[test]
-    fn test_rle_copy_simple() {
-        let mut decompressor = RleDecompressor::new();
+    fn every_command_gives_as_many_bytes_as_in_readstat() {
+        // The first byte of each command, with the count 0 and 15 in it, how
+        // many bytes it gives then, and whether the next byte adds to that:
+        // from ReadStat's readstat_sas_rle.c.
+        let copies = [
+            (0x00, 64, 64 + 15 * 256, true),
+            (0x10, 4160, 4160 + 15 * 256, true),
+            (0x20, 96, 111, false),
+            (0x80, 1, 16, false),
+            (0x90, 17, 32, false),
+            (0xA0, 33, 48, false),
+            (0xB0, 49, 64, false),
+        ];
+        let data: Vec<u8> = (0..9000).map(|i| (i % 251) as u8).collect();
+        for (command, least, most, has_next) in copies {
+            for (command, count) in [(command, least), (command | 15, most)] {
+                for next in if has_next { &[0, 1, 255][..] } else { &[0] } {
+                    let count = count + usize::from(*next);
+                    let mut input = vec![command];
+                    input.extend(has_next.then_some(*next));
+                    input.extend(&data[..count]);
+                    // Another command, to see that all of this one was read.
+                    input.extend([0x80, b'!']);
+                    let expected = [&data[..count], b"!"].concat();
+                    assert_eq!(decompress(&input, count + 1), expected, "{command:#x}");
+                }
+            }
+        }
 
-        // COPY1 with count=5: copy 5 bytes
-        // command=0x08 (COPY1) in high nibble, end=0x04 in low nibble -> count=5
-        let input = vec![(0x08 << 4) | 0x04, b'h', b'e', b'l', b'l', b'o'];
-        let output = decompressor.decompress(&input, 5).unwrap();
-        assert_eq!(output, b"hello");
+        let inserts = [
+            (0x40, 18, 18 + 15 * 256, true, None),
+            (0x50, 17, 17 + 15 * 256, true, Some(b'@')),
+            (0x60, 17, 17 + 15 * 256, true, Some(b' ')),
+            (0x70, 17, 17 + 15 * 256, true, Some(0)),
+            (0xC0, 3, 18, false, None),
+            (0xD0, 2, 17, false, Some(b'@')),
+            (0xE0, 2, 17, false, Some(b' ')),
+            (0xF0, 2, 17, false, Some(0)),
+        ];
+        for (command, least, most, has_next, byte) in inserts {
+            for (command, count) in [(command, least), (command | 15, most)] {
+                for next in if has_next { &[0, 1, 255][..] } else { &[0] } {
+                    let count = count + usize::from(*next);
+                    let mut input = vec![command];
+                    input.extend(has_next.then_some(*next));
+                    // The byte to insert, if the command isn't for one.
+                    input.extend(byte.is_none().then_some(b'x'));
+                    input.extend([0x80, b'!']);
+                    let mut expected = vec![byte.unwrap_or(b'x'); count];
+                    expected.push(b'!');
+                    assert_eq!(decompress(&input, count + 1), expected, "{command:#x}");
+                }
+            }
+        }
     }
 
-    #[test]
-    fn test_rle_insert_space() {
-        let mut decompressor = RleDecompressor::new();
-
-        // INSERT_BLANK2 with count=5: insert 5 spaces
-        // command=0x0E (INSERT_BLANK2) in high nibble, end=0x03 in low nibble -> count=5
-        let input = vec![(0x0E << 4) | 0x03];
-        let output = decompressor.decompress(&input, 5).unwrap();
-        assert_eq!(output, b"     ");
-    }
-
-    #[test]
-    fn test_rle_insert_byte() {
-        let mut decompressor = RleDecompressor::new();
-
-        // INSERT_BYTE3 with count=5: insert 5 copies of 'A'
-        // command=0x0C (INSERT_BYTE3) in high nibble, end=0x02 in low nibble -> count=5
-        let input = vec![(0x0C << 4) | 0x02, b'A'];
-        let output = decompressor.decompress(&input, 5).unwrap();
-        assert_eq!(output, b"AAAAA");
+    fn decompress(input: &[u8], len: usize) -> Vec<u8> {
+        RleDecompressor::new().decompress(input, len).unwrap()
     }
 }
