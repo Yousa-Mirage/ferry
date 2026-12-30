@@ -28,6 +28,12 @@ test_that("skip and n_max read a slice of rows", {
   )
 })
 
+test_that("n_max = Inf reads all rows, like haven", {
+  df <- data.frame(x = c(1, 2, 3))
+
+  expect_equal_data(read_codes(local_written(df, "dta"), n_max = Inf), df)
+})
+
 test_that("n_max = 0 reads no rows but every column with its type", {
   path <- fixture("stata", "sample.dta")
 

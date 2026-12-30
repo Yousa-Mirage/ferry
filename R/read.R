@@ -64,8 +64,8 @@
 #' @param col_select Character vector of the names of the columns to read, in
 #'   the order you want them. `NULL` (default) reads all columns.
 #' @param skip Number of rows to skip before reading.
-#' @param n_max Maximum number of rows to read. `NULL` (default) reads all
-#'   rows.
+#' @param n_max Maximum number of rows to read. `NULL` (default) or `Inf` reads
+#'   all rows.
 #' @param value_labels If `TRUE` (default), replace labelled values by their
 #'   labels; if `FALSE`, keep the stored values.
 #' @param empty_as_na If `TRUE` (default), read empty strings as `NA`; if
@@ -192,6 +192,9 @@ read_impl <- function(
 
   check_col_select(col_select, call = call)
   check_whole_number(skip, call = call)
+  if (identical(n_max, Inf)) {
+    n_max <- NULL
+  }
   if (!is.null(n_max)) {
     check_whole_number(n_max, call = call)
   }

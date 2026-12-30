@@ -48,8 +48,8 @@ the order you want them. \code{NULL} (default) reads all columns.}
 
 \item{skip}{Number of rows to skip before reading.}
 
-\item{n_max}{Maximum number of rows to read. \code{NULL} (default) reads all
-rows.}
+\item{n_max}{Maximum number of rows to read. \code{NULL} (default) or \code{Inf} reads
+all rows.}
 
 \item{value_labels}{If \code{TRUE} (default), replace labelled values by their
 labels; if \code{FALSE}, keep the stored values.}

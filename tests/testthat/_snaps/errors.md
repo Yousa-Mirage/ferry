@@ -39,10 +39,10 @@
       Error in `read_readstat()`:
       ! `n_max` must be a non-negative whole number, not 1.5.
     Code
-      read_readstat("data.dta", n_max = Inf)
+      read_readstat("data.dta", n_max = -Inf)
     Condition
       Error in `read_readstat()`:
-      ! `n_max` must be a non-negative whole number, not Inf.
+      ! `n_max` must be a non-negative whole number, not -Inf.
     Code
       read_readstat("data.dta", value_labels = NA)
     Condition
