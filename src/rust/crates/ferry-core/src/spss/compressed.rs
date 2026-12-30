@@ -2,8 +2,8 @@
 //! compresses further with zlib.
 
 use crate::error::{ReadError, ReadResult};
-use crate::output::{Batches, RowDecoder};
-use crate::parallel::MIN_PARALLEL_ROWS;
+use crate::output::{BatchIter, Batches, RowDecoder};
+use crate::parallel::{BatchJob, MIN_PARALLEL_ROWS, ParallelBatches, job_batches};
 use crate::source::{MAX_COMPRESSION, ReadSeek, ReadSource, plausible_rows, read_bytes};
 use crate::spss::error::{Error, Result};
 use crate::spss::reader::SpssReader;
@@ -14,6 +14,7 @@ use rayon::prelude::*;
 use std::collections::VecDeque;
 use std::io::{BufReader, Read, Seek, SeekFrom};
 use std::ops::Range;
+use std::sync::{Arc, Mutex};
 
 /// The `rows` of the compressed file `reader` has open, decoded by `decoder`.
 pub(crate) fn batches(
@@ -36,7 +37,8 @@ pub(crate) fn batches(
     };
     let compressed = CompressedRows::open(source.as_ref(), metadata, reader.header(), threads)?;
     let row_count = plausible_rows(rows.len(), row_len, source.byte_len()?, MAX_COMPRESSION);
-    let batches = CompressedBatches {
+    let n_jobs = rows.len().div_ceil(batch_rows.saturating_mul(threads));
+    let mut groups = BatchGroups {
         input: RowGroups {
             rows: compressed,
             to_skip: rows.start,
@@ -48,9 +50,23 @@ pub(crate) fn batches(
         decoder,
         parallel: threads > 1,
         group: Vec::new(),
-        ready: VecDeque::new(),
         failed: None,
-        done: false,
+    };
+    // By the caller's thread, the only one that can be interrupted, as it can
+    // take long to get to the first rows.
+    let first = groups.input.next_group();
+    groups.set_next(first);
+    let groups = Mutex::new(groups);
+    // One job at a time, as each goes on where the one before ended. It uses
+    // all threads itself, while the caller has the batches of that one.
+    let job: Arc<BatchJob> = Arc::new(move |_| match groups.lock() {
+        Ok(mut groups) => groups.next_batches(),
+        Err(_) => Err(ReadError::Bug("a job panicked".to_string())),
+    });
+    let batches: BatchIter = if threads > 1 {
+        Box::new(ParallelBatches::new(n_jobs, 1, job))
+    } else {
+        job_batches(n_jobs, 1, job)
     };
     Ok(Batches::new(schema, row_count, batches))
 }
@@ -102,32 +118,27 @@ impl RowGroups {
     }
 }
 
-/// The batches of a compressed file. Its rows have to be uncompressed in
-/// order, as nothing says where one starts, but can then be decoded in
+/// The batches of a compressed file, in groups. Its rows have to be uncompressed
+/// in order, as nothing says where one starts, but can then be decoded in
 /// parallel: while the batches of one group are decoded, the rows of the next
 /// are uncompressed.
-struct CompressedBatches {
+struct BatchGroups {
     input: RowGroups,
     decoder: RowDecoder,
     parallel: bool,
-    /// The rows to decode next.
+    /// The rows to decode next, which have been read ahead.
     group: Vec<Vec<u8>>,
-    ready: VecDeque<RecordBatch>,
     /// What stopped the rows from being read, once the ones before it are out.
     failed: Option<ReadError>,
-    done: bool,
 }
 
-impl CompressedBatches {
-    /// Decode a group of batches into `ready`: none at the end of the data.
-    fn advance(&mut self) -> ReadResult<()> {
-        if self.group.is_empty() {
-            self.group = self.input.next_group()?;
+impl BatchGroups {
+    /// The batches of the next group.
+    fn next_batches(&mut self) -> ReadResult<Vec<RecordBatch>> {
+        if let Some(e) = self.failed.take() {
+            return Err(e);
         }
         let group = std::mem::take(&mut self.group);
-        if group.is_empty() {
-            return Ok(());
-        }
         let (input, decoder) = (&mut self.input, &self.decoder);
         let decode = |rows: &Vec<u8>| {
             let mut batch = decoder.batch(rows.len() / decoder.row_len());
@@ -135,42 +146,24 @@ impl CompressedBatches {
             batch.finish()
         };
         if !self.parallel {
-            self.ready = group.iter().map(decode).collect::<ReadResult<_>>()?;
-            return Ok(());
+            let decoded = group.iter().map(decode).collect();
+            let next = input.next_group();
+            self.set_next(next);
+            return decoded;
         }
         let (next, decoded) = rayon::join(
             || input.next_group(),
             || group.par_iter().map(decode).collect::<ReadResult<Vec<_>>>(),
         );
-        self.ready = decoded?.into();
-        match next {
+        self.set_next(next);
+        decoded
+    }
+
+    fn set_next(&mut self, group: Result<Vec<Vec<u8>>>) {
+        match group {
             Ok(group) => self.group = group,
             Err(e) => self.failed = Some(e.into()),
         }
-        Ok(())
-    }
-}
-
-impl Iterator for CompressedBatches {
-    type Item = ReadResult<RecordBatch>;
-
-    fn next(&mut self) -> Option<Self::Item> {
-        if self.done {
-            return None;
-        }
-        if self.ready.is_empty() {
-            let result = match self.failed.take() {
-                Some(e) => Err(e),
-                None => self.advance(),
-            };
-            if let Err(e) = result {
-                self.done = true;
-                return Some(Err(e));
-            }
-        }
-        let batch = self.ready.pop_front();
-        self.done = batch.is_none();
-        batch.map(Ok)
     }
 }
 
