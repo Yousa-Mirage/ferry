@@ -3,9 +3,21 @@ Sys.setenv(NOT_CRAN = "true", DEBUG = "true")
 agents_path <- "AGENTS.md"
 hidden_agents_path <- ".AGENTS.md.pkgdown-hidden"
 
-if (file.exists("README.qmd")) {
-  devtools::build_readme(quiet = TRUE)
-}
+# Install the package once, for the README and the site.
+# devtools::build_readme() would install it with pak, which takes longer.
+library_dir <- tempfile("library-")
+dir.create(library_dir)
+callr::rcmd(
+  "INSTALL",
+  c("--no-test-load", paste0("--library=", library_dir), "."),
+  env = c(callr::rcmd_safe_env(), DEBUG = "true"),
+  fail_on_status = TRUE
+)
+.libPaths(c(library_dir, .libPaths()))
+# For the R processes that Quarto starts.
+Sys.setenv(R_LIBS = paste(.libPaths(), collapse = .Platform$path.sep))
+
+quarto::quarto_render("README.qmd", quiet = TRUE)
 
 restore_agents <- function() {
   if (file.exists(hidden_agents_path) && !file.exists(agents_path)) {
@@ -28,7 +40,7 @@ tryCatch(
       preview = FALSE,
       devel = TRUE,
       lazy = TRUE,
-      install = TRUE
+      install = FALSE
     )
   },
   finally = restore_agents()
