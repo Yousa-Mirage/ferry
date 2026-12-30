@@ -1,0 +1,57 @@
+[package]
+name = "ferry-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+arrow-array = { version = "60.3", default-features = false }
+ferry-core = { path = "../src/rust/crates/ferry-core" }
+libfuzzer-sys = "0.4"
+
+[workspace]
+
+[[bin]]
+name = "dta"
+path = "fuzz_targets/dta.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "sas7bdat"
+path = "fuzz_targets/sas7bdat.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "sas7bcat"
+path = "fuzz_targets/sas7bcat.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "xpt"
+path = "fuzz_targets/xpt.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "sav"
+path = "fuzz_targets/sav.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "por"
+path = "fuzz_targets/por.rs"
+test = false
+doc = false
+bench = false

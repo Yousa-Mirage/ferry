@@ -23,8 +23,9 @@
 /src/init.c linguist-generated
 /src/rust/api.h linguist-generated
 
-# Not in the language statistics either: tests, the site's style, and the tool
-# that exports ReadStat's test cases.
+# Not in the language statistics either: tests, the site's style, the tool that
+# exports ReadStat's test cases, and the script that runs the fuzzer.
 /tests/** linguist-detectable=false
 /pkgdown/** linguist-detectable=false
+/tools/checks/*.sh linguist-detectable=false
 /tools/readstat-cases/** linguist-detectable=false
