@@ -3,6 +3,7 @@ mod dates;
 mod encoding;
 mod error;
 mod header;
+mod io;
 mod metadata;
 mod reader;
 mod types;

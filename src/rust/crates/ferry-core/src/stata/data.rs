@@ -13,6 +13,7 @@ use crate::stata::dates::{
     stata_time_format_kind,
 };
 use crate::stata::error::{Error, Result};
+use crate::stata::io::{read_i32_endian, read_tag, read_u32_endian, read_u64_endian};
 use crate::stata::reader::StataReader;
 use crate::stata::types::{Endian, Metadata, NumericType, VarType};
 use crate::stata::value::{
@@ -21,7 +22,6 @@ use crate::stata::value::{
 };
 use crate::times::TimeKind;
 use arrow_array::types::{Float32Type, Float64Type, Int8Type, Int16Type, Int32Type, Int64Type};
-use byteorder::ReadBytesExt;
 use std::collections::{HashMap, HashSet};
 use std::io::{BufReader, Read, Seek, SeekFrom};
 use std::ops::Range;
@@ -361,19 +361,6 @@ fn str_bytes(cell: &[u8]) -> &[u8] {
     &cell[..len]
 }
 
-fn read_tag<R: Read>(reader: &mut R, tag: &[u8]) -> Result<()> {
-    let mut buf = vec![0u8; tag.len()];
-    reader.read_exact(&mut buf)?;
-    if buf != tag {
-        return Err(Error::Parse(format!(
-            "expected tag {:?}, got {:?}",
-            String::from_utf8_lossy(tag),
-            String::from_utf8_lossy(&buf)
-        )));
-    }
-    Ok(())
-}
-
 /// The strLs that the cells at `fields` of `rows` refer to.
 fn strl_refs(
     source: &dyn ReadSource,
@@ -500,27 +487,6 @@ fn decode_strl_ref(bytes: [u8; 8], endian: Endian, ds_format: u16) -> StrlRef {
         }
     };
     (v as u32, o)
-}
-
-fn read_u32_endian<R: Read>(reader: &mut R, endian: Endian) -> Result<u32> {
-    Ok(match endian {
-        Endian::Little => reader.read_u32::<byteorder::LittleEndian>()?,
-        Endian::Big => reader.read_u32::<byteorder::BigEndian>()?,
-    })
-}
-
-fn read_u64_endian<R: Read>(reader: &mut R, endian: Endian) -> Result<u64> {
-    Ok(match endian {
-        Endian::Little => reader.read_u64::<byteorder::LittleEndian>()?,
-        Endian::Big => reader.read_u64::<byteorder::BigEndian>()?,
-    })
-}
-
-fn read_i32_endian<R: Read>(reader: &mut R, endian: Endian) -> Result<i32> {
-    Ok(match endian {
-        Endian::Little => reader.read_i32::<byteorder::LittleEndian>()?,
-        Endian::Big => reader.read_i32::<byteorder::BigEndian>()?,
-    })
 }
 
 #[cfg(test)]

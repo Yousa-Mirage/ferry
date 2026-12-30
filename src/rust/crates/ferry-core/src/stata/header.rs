@@ -1,6 +1,7 @@
 use crate::stata::error::{Error, Result};
+use crate::stata::io::{read_tag, read_u16_endian, read_u32_endian, read_u64_endian};
 use crate::stata::types::{Endian, Header};
-use byteorder::{BigEndian, LittleEndian, ReadBytesExt};
+use byteorder::ReadBytesExt;
 use std::io::{Read, Seek, SeekFrom};
 
 const XMLISH_TAG: &[u8] = b"<stata_dta>";
@@ -91,19 +92,6 @@ fn read_xmlish_header<R: Read>(reader: &mut R) -> Result<Header> {
     })
 }
 
-fn read_tag<R: Read>(reader: &mut R, tag: &[u8]) -> Result<()> {
-    let mut buf = vec![0u8; tag.len()];
-    reader.read_exact(&mut buf)?;
-    if buf != tag {
-        return Err(Error::Parse(format!(
-            "expected tag {:?}, got {:?}",
-            String::from_utf8_lossy(tag),
-            String::from_utf8_lossy(&buf)
-        )));
-    }
-    Ok(())
-}
-
 fn read_chunk<R: Read>(reader: &mut R, start: &[u8], dst: &mut [u8], end: &[u8]) -> Result<()> {
     read_tag(reader, start)?;
     reader.read_exact(dst)?;
@@ -145,25 +133,4 @@ fn read_u64_tagged<R: Read>(
     let v = read_u64_endian(reader, endian)?;
     read_tag(reader, end)?;
     Ok(v)
-}
-
-fn read_u16_endian<R: Read>(reader: &mut R, endian: Endian) -> Result<u16> {
-    Ok(match endian {
-        Endian::Little => reader.read_u16::<LittleEndian>()?,
-        Endian::Big => reader.read_u16::<BigEndian>()?,
-    })
-}
-
-fn read_u32_endian<R: Read>(reader: &mut R, endian: Endian) -> Result<u32> {
-    Ok(match endian {
-        Endian::Little => reader.read_u32::<LittleEndian>()?,
-        Endian::Big => reader.read_u32::<BigEndian>()?,
-    })
-}
-
-fn read_u64_endian<R: Read>(reader: &mut R, endian: Endian) -> Result<u64> {
-    Ok(match endian {
-        Endian::Little => reader.read_u64::<LittleEndian>()?,
-        Endian::Big => reader.read_u64::<BigEndian>()?,
-    })
 }
