@@ -63,23 +63,20 @@ time_median <- function(...) {
   stats::setNames(as.numeric(b$median), names(list(...)))
 }
 
-# The seconds `reader`, code of a function, takes to read `path` in a new R
-# session.
-time_first_read <- function(reader, path) {
+# The seconds each of `readers`, code of functions, takes to read `path` in a new
+# R session: the medians of 3 runs, in which the readers take turns.
+time_first_reads <- function(readers, path) {
   code <- sprintf(
     "read <- %s; cat(system.time(read(%s))[['elapsed']])",
-    reader,
+    readers,
     encodeString(path, quote = "'")
   )
   rscript <- file.path(R.home("bin"), "Rscript")
-  seconds <- vapply(
-    1:3,
-    \(i) {
-      as.numeric(system2(rscript, c("-e", shQuote(code)), stdout = TRUE))
-    },
-    numeric(1)
-  )
-  stats::median(seconds)
+  time <- function(code) {
+    as.numeric(system2(rscript, c("-e", shQuote(code)), stdout = TRUE))
+  }
+  seconds <- replicate(3, vapply(code, time, numeric(1)))
+  stats::setNames(apply(seconds, 1L, stats::median), names(readers))
 }
 
 results <- list()
@@ -88,14 +85,19 @@ for (path in files) {
   haven_read <- haven_readers[[ext]]
   meta <- read_readstat_metadata(path)
   cols <- utils::head(meta$variables$name, 3)
+  # A laptop gets slower as it gets hot: let it cool down before each file.
+  Sys.sleep(20)
   message("Timing ", basename(path))
 
-  first <- c(
-    haven = time_first_read(
-      paste0("haven::read_", switch(ext, sas7bdat = "sas", zsav = "sav", ext)),
-      path
+  first <- time_first_reads(
+    c(
+      haven = paste0(
+        "haven::read_",
+        switch(ext, sas7bdat = "sas", zsav = "sav", ext)
+      ),
+      ferry = "ferry::read_readstat"
     ),
-    ferry = time_first_read("ferry::read_readstat", path)
+    path
   )
   full <- time_median(
     haven = haven_read(path),
