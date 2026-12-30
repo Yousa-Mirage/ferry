@@ -35,6 +35,7 @@ build:
 
 # Run all tests for R and Rust
 test:
+    Rscript -e "pkgbuild::compile_dll()"
     TESTTHAT_CPUS=4 Rscript -e "devtools::test(reporter = 'summary')"
     cargo test --quiet --manifest-path src/rust/Cargo.toml --workspace
 
