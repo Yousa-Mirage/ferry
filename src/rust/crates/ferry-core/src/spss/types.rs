@@ -36,7 +36,6 @@ impl From<&ValueLabelKey> for Code {
 pub struct Header {
     pub endian: Endian,
     pub compression: i32,
-    pub nominal_case_size: i32,
     pub row_count: i32,
     pub bias: f64,
     /// The file's label, padded and in the encoding its dictionary records.

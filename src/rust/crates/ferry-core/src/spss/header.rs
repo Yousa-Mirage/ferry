@@ -24,7 +24,6 @@ pub fn read_header<R: Read>(reader: &mut R) -> Result<Header> {
         return Err(Error::Parse("unknown SPSS layout code".to_string()));
     };
 
-    let nominal_case_size = read_i32(&buf[68..72], endian);
     let compression = read_i32(&buf[72..76], endian);
     let row_count = read_i32(&buf[80..84], endian);
     let bias = read_f64(&buf[84..92], endian);
@@ -35,7 +34,6 @@ pub fn read_header<R: Read>(reader: &mut R) -> Result<Header> {
     Ok(Header {
         endian,
         compression,
-        nominal_case_size,
         row_count,
         bias,
         file_label,

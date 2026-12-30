@@ -536,7 +536,6 @@ mod tests {
         Header {
             endian: Endian::Little,
             compression,
-            nominal_case_size: 2,
             row_count: -1,
             bias: 100.0,
             file_label: Vec::new(),

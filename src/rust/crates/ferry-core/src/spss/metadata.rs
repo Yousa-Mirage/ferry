@@ -1,11 +1,15 @@
 use crate::source::{capacity, read_bytes};
 use crate::spss::encoding::{encoding_of_code_page, encoding_of_name};
 use crate::spss::error::{Error, Result};
+use crate::spss::records::{
+    ExtensionRecord, Subtype, ValueLabelsRecord, VariableRecord, read_records,
+};
 use crate::spss::types::{
     ColumnPlan, Endian, Header, Metadata, ValueLabelKey, ValueLabels, VarType,
 };
 use crate::text_utils::{decode_field, trim_trailing_pad};
 use crate::variables::{Code, VariableMetadata};
+use std::collections::HashMap;
 use std::io::{Read, Seek, SeekFrom};
 
 /// Discard `n` bytes by reading them into a stack buffer.
@@ -28,15 +32,9 @@ const REC_TYPE_VALUE_LABEL: u32 = 3;
 const REC_TYPE_VALUE_LABEL_VARIABLES: u32 = 4;
 const REC_TYPE_DOCUMENT: u32 = 6;
 const REC_TYPE_HAS_DATA: u32 = 7;
-const REC_TYPE_DICT_TERMINATION: u32 = 999;
 
 const SUBTYPE_CHAR_ENCODING: u32 = 20;
 const SUBTYPE_INTEGER_INFO: u32 = 3;
-const SUBTYPE_VAR_DISPLAY: u32 = 11;
-const SUBTYPE_LONG_VAR_NAME: u32 = 13;
-const SUBTYPE_VERY_LONG_STR: u32 = 14;
-const SUBTYPE_LONG_STRING_VALUE_LABELS: u32 = 21;
-const SUBTYPE_LONG_STRING_MISSING_VALUES: u32 = 22;
 
 /// Pre-scan the record stream to find the character encoding, then reset to the start.
 /// This ensures variable labels are decoded with the correct encoding from the outset.
@@ -125,162 +123,81 @@ fn read_u8<R: Read>(reader: &mut R) -> Result<u8> {
 
 pub fn read_metadata<R: Read + Seek>(reader: &mut R, header: &Header) -> Result<Metadata> {
     let encoding = prescan_char_encoding(reader, header).unwrap_or(encoding_rs::WINDOWS_1252);
+    let records = read_records(reader, header.endian)?;
+    let data_offset = reader.stream_position()?;
 
-    let mut variables: Vec<ColumnPlan> =
-        Vec::with_capacity(capacity(header.nominal_case_size.max(0) as usize));
+    let mut variables = Vec::with_capacity(records.variables.len());
     // What the file says about each variable, in step with `variables`.
-    let mut table: Vec<VariableMetadata> =
-        Vec::with_capacity(capacity(header.nominal_case_size.max(0) as usize));
-
-    let row_count = header.row_count.max(0) as u64;
-    let data_offset: Option<u64>;
-    let mut value_labels: Vec<ValueLabels> = Vec::new();
-
-    // Very-long-string continuation records (found via subtype 14). Older writers gave
-    // these names that can collide with real short names, so name lookups must skip them.
-    let mut ghosts: Vec<bool> = Vec::new();
-    // Subtype 13 (long names) is applied after subtype 14 so ghosts are known first.
-    let mut pending_long_names: Option<Vec<u8>> = None;
-    let mut current_offset = 0usize;
-    let mut offset_to_idx: std::collections::HashMap<usize, usize> =
-        std::collections::HashMap::new();
-
-    loop {
-        let rec_type = read_u32(reader, header.endian)?;
-        if rec_type != REC_TYPE_VARIABLE {
-            add_missing_continuations(variables.last_mut(), &mut current_offset);
-        }
-        match rec_type {
-            REC_TYPE_VARIABLE => {
-                if let Some(plan) = read_variable_record(
-                    reader,
-                    header,
-                    encoding,
-                    &mut variables,
-                    &mut table,
-                    &mut current_offset,
-                )? {
-                    offset_to_idx.insert(plan.offset, variables.len());
-                    variables.push(plan);
-                }
-            }
-            REC_TYPE_VALUE_LABEL => {
-                read_value_label_record(
-                    reader,
-                    header,
-                    encoding,
-                    &mut variables,
-                    &mut value_labels,
-                    &offset_to_idx,
-                )?;
-            }
-            REC_TYPE_VALUE_LABEL_VARIABLES => {
-                let var_count = read_u32(reader, header.endian)? as usize;
-                drain(reader, var_count * 4)?;
-            }
-            REC_TYPE_DOCUMENT => {
-                let line_count = read_u32(reader, header.endian)? as usize;
-                drain(reader, line_count * 80)?;
-            }
-            REC_TYPE_HAS_DATA => {
-                let subtype = read_u32(reader, header.endian)?;
-                let size = read_u32(reader, header.endian)? as usize;
-                let count = read_u32(reader, header.endian)? as usize;
-                let data_len = size * count;
-                if subtype == SUBTYPE_VAR_DISPLAY && data_len > 0 {
-                    let buf = read_bytes(reader, data_len)?;
-                    parse_variable_display_parameters(
-                        &buf,
-                        header,
-                        count,
-                        &mut variables,
-                        &mut table,
-                    )?;
-                } else if subtype == SUBTYPE_VERY_LONG_STR && data_len > 0 {
-                    let buf = read_bytes(reader, data_len)?;
-                    parse_very_long_string_record(&buf, encoding, &mut variables, &mut ghosts)?;
-                    flush_long_names(
-                        &mut pending_long_names,
-                        encoding,
-                        &mut variables,
-                        &mut table,
-                        &ghosts,
-                    )?;
-                } else if subtype == SUBTYPE_LONG_VAR_NAME && data_len > 0 {
-                    let buf = read_bytes(reader, data_len)?;
-                    pending_long_names = Some(buf);
-                } else if subtype == SUBTYPE_LONG_STRING_VALUE_LABELS && data_len > 0 {
-                    flush_long_names(
-                        &mut pending_long_names,
-                        encoding,
-                        &mut variables,
-                        &mut table,
-                        &ghosts,
-                    )?;
-                    let buf = read_bytes(reader, data_len)?;
-                    parse_long_string_value_labels(
-                        &buf,
-                        header,
-                        encoding,
-                        &mut variables,
-                        &mut value_labels,
-                    )?;
-                } else if subtype == SUBTYPE_LONG_STRING_MISSING_VALUES && data_len > 0 {
-                    flush_long_names(
-                        &mut pending_long_names,
-                        encoding,
-                        &mut variables,
-                        &mut table,
-                        &ghosts,
-                    )?;
-                    let buf = read_bytes(reader, data_len)?;
-                    parse_long_string_missing_values(
-                        &buf,
-                        header,
-                        encoding,
-                        &mut variables,
-                        &mut table,
-                    )?;
-                } else {
-                    drain(reader, data_len)?;
-                }
-            }
-            REC_TYPE_DICT_TERMINATION => {
-                flush_long_names(
-                    &mut pending_long_names,
-                    encoding,
-                    &mut variables,
-                    &mut table,
-                    &ghosts,
-                )?;
-                let _filler = read_u32(reader, header.endian)?;
-                data_offset = Some(reader.stream_position()?);
-                break;
-            }
-            _ => {
-                return Err(Error::Parse(format!(
-                    "unknown SPSS record type {}",
-                    rec_type
-                )));
-            }
-        }
+    let mut table = Vec::with_capacity(records.variables.len());
+    let mut offset = 0;
+    for record in &records.variables {
+        let (variable, about) = read_variable(record, offset, header.endian, encoding);
+        offset += variable.width;
+        variables.push(variable);
+        table.push(about);
     }
-
-    // Coalesce very-long-string continuation segments.
+    let mut value_labels = read_value_labels(
+        &records.value_labels,
+        &mut variables,
+        header.endian,
+        encoding,
+    );
+    read_extensions(
+        &records.extensions,
+        header,
+        encoding,
+        &mut variables,
+        &mut table,
+        &mut value_labels,
+    )?;
     coalesce_very_long_strings(&mut variables, &mut table)?;
 
     Ok(Metadata {
         variables,
         table,
         file_label: decode_text(&header.file_label, encoding),
-        row_count,
-        data_offset,
+        row_count: header.row_count.max(0) as u64,
+        data_offset: Some(data_offset),
         encoding,
         value_labels,
         diagnostics: None,
     })
 }
 
+/// Adds what the extension records say about the variables.
+fn read_extensions(
+    records: &[ExtensionRecord],
+    header: &Header,
+    encoding: &'static encoding_rs::Encoding,
+    variables: &mut [ColumnPlan],
+    table: &mut [VariableMetadata],
+    value_labels: &mut Vec<ValueLabels>,
+) -> Result<()> {
+    let of_subtype = |subtype| records.iter().filter(move |r| r.subtype == subtype);
+    // Which variables only continue a very long string. Older writers gave them
+    // names that can be those of others, so names aren't looked up among them.
+    let mut ghosts = vec![false; variables.len()];
+    for record in of_subtype(Subtype::VeryLongStrings) {
+        parse_very_long_string_record(&record.data, encoding, variables, &mut ghosts);
+    }
+    for record in of_subtype(Subtype::LongNames) {
+        parse_long_variable_names_record(&record.data, encoding, variables, table, &ghosts);
+    }
+    for record in of_subtype(Subtype::Display) {
+        parse_variable_display_parameters(&record.data, header, record.count, variables, table)?;
+    }
+    // These have the long names.
+    for record in of_subtype(Subtype::LongStringValueLabels) {
+        parse_long_string_value_labels(&record.data, header, encoding, variables, value_labels)?;
+    }
+    for record in of_subtype(Subtype::LongStringMissingValues) {
+        parse_long_string_missing_values(&record.data, header, encoding, variables, table)?;
+    }
+    Ok(())
+}
+
+/// Replaces the segments of very long strings, which are stored as variables,
+/// by one variable each.
 fn coalesce_very_long_strings(
     variables: &mut Vec<ColumnPlan>,
     table: &mut Vec<VariableMetadata>,
@@ -327,101 +244,29 @@ fn coalesce_very_long_strings(
     Ok(())
 }
 
-/// Counts the segments of `last`, the last variable read, that have no
-/// continuation record. Some writers, like IBM SPSS Modeler, leave out these
-/// records of strings longer than 8 bytes, but not the segments in the data.
-fn add_missing_continuations(last: Option<&mut ColumnPlan>, current_offset: &mut usize) {
-    if let Some(variable) = last {
-        // Only strings have a length.
-        let segments = variable.string_len.div_ceil(8);
-        if variable.width == 1 && segments > 1 {
-            variable.width = segments;
-            *current_offset += segments - 1;
-        }
-    }
-}
-
-/// Reads a variable, adding what the file says about it to `table`. `None` if
-/// the record is a string continuation.
-fn read_variable_record<R: Read + Seek>(
-    reader: &mut R,
-    header: &Header,
+/// The variable of `record`, which starts at the segment `offset` of a row, and
+/// what the file says about it.
+fn read_variable(
+    record: &VariableRecord,
+    offset: usize,
+    endian: Endian,
     encoding: &'static encoding_rs::Encoding,
-    variables: &mut [ColumnPlan],
-    table: &mut Vec<VariableMetadata>,
-    current_offset: &mut usize,
-) -> Result<Option<ColumnPlan>> {
-    let mut buf = [0u8; 28];
-    reader.read_exact(&mut buf)?;
-
-    let typ = read_i32(&buf[0..4], header.endian);
-    let has_label = read_i32(&buf[4..8], header.endian);
-    let n_missing = read_i32(&buf[8..12], header.endian);
-    if !(-3..=3).contains(&n_missing) {
-        return Err(Error::Parse(format!(
-            "invalid number of missing values: {n_missing}"
-        )));
-    }
-    let print_format = read_i32(&buf[12..16], header.endian);
-    let name = decode_name(&buf[20..28], encoding);
-
-    if typ < 0 {
-        let variable = variables
-            .last_mut()
-            .filter(|v| v.var_type == VarType::Str)
-            .ok_or_else(|| Error::Parse("string continuation without base variable".to_string()))?;
-        variable.width += 1;
-        *current_offset += 1;
-        // Some files repeat the string's label or missing values here.
-        if has_label != 0 {
-            let len = read_u32(reader, header.endian)? as usize;
-            drain(reader, len.div_ceil(4) * 4)?;
-        }
-        drain(reader, n_missing.unsigned_abs() as usize * 8)?;
-        return Ok(None);
-    }
-    add_missing_continuations(variables.last_mut(), current_offset);
-
-    // Longer strings are stored as several variables.
-    if typ > 255 {
-        return Err(Error::Parse(format!("string variable of {typ} bytes")));
-    }
-    let var_type = if typ == 0 {
-        VarType::Numeric
-    } else {
-        VarType::Str
-    };
-    let string_len = if typ > 0 { typ as usize } else { 0 };
-    let width = 1;
-    let offset = *current_offset;
-    *current_offset += width;
-
-    let (format_type, format_width, format_decimals) = decode_format(print_format);
-    let time_kind = super::time_kind_of_format(format_type.into());
-
-    let mut label: Option<String> = None;
-    if has_label != 0 {
-        let len = read_u32(reader, header.endian)? as usize;
-        let padded = len.div_ceil(4) * 4;
-        let label_buf = read_bytes(reader, padded)?;
-        let raw = &label_buf[..len.min(label_buf.len())];
-        label = Some(decode_text(raw, encoding));
-    }
+) -> (ColumnPlan, VariableMetadata) {
+    let name = decode_name(&record.name, encoding);
+    let is_string = record.string_len > 0;
+    let (format_type, format_width, format_decimals) = decode_format(record.print_format);
 
     let mut missing_doubles = Vec::new();
     let mut missing_strings = Vec::new();
-    for _ in 0..n_missing.unsigned_abs() {
-        let mut raw = [0u8; 8];
-        reader.read_exact(&mut raw)?;
-        if var_type == VarType::Numeric {
-            missing_doubles.push(read_f64(&raw, header.endian));
+    for raw in &record.missing_values {
+        if is_string {
+            missing_strings.push(decode_text(raw, encoding));
         } else {
-            let s = decode_text(&raw, encoding);
-            missing_strings.push(s);
+            missing_doubles.push(read_f64(raw, endian));
         }
     }
     let mut missing_range = None;
-    if n_missing < 0 {
+    if record.missing_range {
         // The first two values are a range, with maybe a single one after it.
         let single = missing_doubles.split_off(missing_doubles.len().min(2));
         if let [a, b] = missing_doubles[..] {
@@ -432,34 +277,37 @@ fn read_variable_record<R: Read + Seek>(
 
     let numbers = missing_doubles.iter().copied().map(Code::Number);
     let texts = missing_strings.iter().cloned().map(Code::Text);
-    let missing_values = numbers.chain(texts).collect();
-    table.push(VariableMetadata {
+    let about = VariableMetadata {
         name: name.clone(),
-        label,
+        label: record.label.as_ref().map(|l| decode_text(l, encoding)),
         format: super::format_string(
             format_type.into(),
             format_width.into(),
             format_decimals.into(),
         ),
-        is_string: string_len > 0,
-        missing_values,
+        is_string,
+        missing_values: numbers.chain(texts).collect(),
         missing_range: missing_range.map(|(low, high)| (open_end(low), open_end(high))),
         ..Default::default()
-    });
-
-    Ok(Some(ColumnPlan {
+    };
+    let variable = ColumnPlan {
         name: name.clone(),
         short_name: name,
-        var_type,
-        width,
-        string_len,
-        time_kind,
+        var_type: if is_string {
+            VarType::Str
+        } else {
+            VarType::Numeric
+        },
+        width: record.width(),
+        string_len: record.string_len,
+        time_kind: super::time_kind_of_format(format_type.into()),
         value_labels: None,
         offset,
         missing_range,
         missing_doubles,
         missing_strings,
-    }))
+    };
+    (variable, about)
 }
 
 fn decode_format(format: i32) -> (u8, u8, u8) {
@@ -542,76 +390,45 @@ fn alignment_str_from_i32(value: i32) -> Option<&'static str> {
     }
 }
 
-fn read_value_label_record<R: Read + Seek>(
-    reader: &mut R,
-    header: &Header,
-    encoding: &'static encoding_rs::Encoding,
+/// The value labels of `records`, which are added to the `variables` that have
+/// them.
+fn read_value_labels(
+    records: &[ValueLabelsRecord],
     variables: &mut [ColumnPlan],
-    value_labels: &mut Vec<ValueLabels>,
-    offset_to_idx: &std::collections::HashMap<usize, usize>,
-) -> Result<()> {
-    let entry_count = read_u32(reader, header.endian)? as usize;
-    let mut raw_values = Vec::with_capacity(capacity(entry_count));
-    let mut labels = Vec::with_capacity(capacity(entry_count));
-
-    for _ in 0..entry_count {
-        let mut raw = [0u8; 8];
-        reader.read_exact(&mut raw)?;
-        let mut len_buf = [0u8; 1];
-        reader.read_exact(&mut len_buf)?;
-        let unpadded = len_buf[0] as usize;
-        let label_buf = &mut [0u8; 255][..((unpadded + 8) / 8) * 8 - 1];
-        reader.read_exact(label_buf)?;
-        let label = decode_text(label_buf, encoding);
-        raw_values.push(raw);
-        labels.push(label);
-    }
-
-    let rec_type = read_u32(reader, header.endian)?;
-    if rec_type != REC_TYPE_VALUE_LABEL_VARIABLES {
-        return Err(Error::Parse(
-            "invalid value label variables record".to_string(),
-        ));
-    }
-    let var_count = read_u32(reader, header.endian)? as usize;
-    let mut var_offsets = Vec::with_capacity(capacity(var_count));
-    for _ in 0..var_count {
-        let off = read_u32(reader, header.endian)?;
-        var_offsets.push(off);
-    }
-
-    let mut is_string = false;
-    for off in &var_offsets {
-        let target = off.saturating_sub(1) as usize;
-        if let Some(&idx) = offset_to_idx.get(&target)
-            && variables[idx].var_type == VarType::Str
-        {
-            is_string = true;
-            break;
+    endian: Endian,
+    encoding: &'static encoding_rs::Encoding,
+) -> Vec<ValueLabels> {
+    let offsets = variables.iter().enumerate().map(|(i, v)| (v.offset, i));
+    let index_of: HashMap<usize, usize> = offsets.collect();
+    let mut sets = Vec::with_capacity(records.len());
+    for record in records {
+        let mut is_string = false;
+        for position in &record.positions {
+            let offset = position.saturating_sub(1) as usize;
+            if let Some(&i) = index_of.get(&offset) {
+                variables[i].value_labels = Some(sets.len());
+                is_string |= variables[i].var_type == VarType::Str;
+            }
         }
+        let labels = record.labels.iter().map(|(value, label)| {
+            let value = if is_string {
+                ValueLabelKey::Str(decode_text(value, encoding))
+            } else {
+                ValueLabelKey::Double(read_f64(value, endian))
+            };
+            (value, decode_text(label, encoding))
+        });
+        sets.push(labels.collect());
     }
-
-    let key = |raw: [u8; 8]| match is_string {
-        true => ValueLabelKey::Str(decode_text(&raw, encoding)),
-        false => ValueLabelKey::Double(read_f64(&raw, header.endian)),
-    };
-    for off in var_offsets {
-        let target = off.saturating_sub(1) as usize;
-        if let Some(&idx) = offset_to_idx.get(&target) {
-            variables[idx].value_labels = Some(value_labels.len());
-        }
-    }
-    value_labels.push(raw_values.into_iter().map(key).zip(labels).collect());
-    Ok(())
+    sets
 }
 
 fn parse_very_long_string_record(
     data: &[u8],
     encoding: &'static encoding_rs::Encoding,
     variables: &mut [ColumnPlan],
-    ghosts: &mut Vec<bool>,
-) -> Result<()> {
-    ghosts.resize(variables.len(), false);
+    ghosts: &mut [bool],
+) {
     // Entries are in dictionary order, so match each one at or after the previous match.
     // This keeps continuation records whose names collide with real variables from
     // being mistaken for them.
@@ -658,20 +475,6 @@ fn parse_very_long_string_record(
             }
         }
     }
-    Ok(())
-}
-
-fn flush_long_names(
-    pending: &mut Option<Vec<u8>>,
-    encoding: &'static encoding_rs::Encoding,
-    variables: &mut [ColumnPlan],
-    table: &mut [VariableMetadata],
-    ghosts: &[bool],
-) -> Result<()> {
-    if let Some(buf) = pending.take() {
-        parse_long_variable_names_record(&buf, encoding, variables, table, ghosts)?;
-    }
-    Ok(())
 }
 
 fn parse_long_variable_names_record(
@@ -680,11 +483,10 @@ fn parse_long_variable_names_record(
     variables: &mut [ColumnPlan],
     table: &mut [VariableMetadata],
     ghosts: &[bool],
-) -> Result<()> {
-    let mut name_to_idx: std::collections::HashMap<String, usize> =
-        std::collections::HashMap::new();
+) {
+    let mut name_to_idx: HashMap<String, usize> = HashMap::new();
     for (i, v) in variables.iter().enumerate() {
-        if !ghosts.get(i).copied().unwrap_or(false) {
+        if !ghosts[i] {
             name_to_idx.entry(v.name.to_ascii_lowercase()).or_insert(i);
         }
     }
@@ -714,7 +516,6 @@ fn parse_long_variable_names_record(
             }
         }
     }
-    Ok(())
 }
 
 fn parse_long_string_value_labels(
@@ -724,7 +525,7 @@ fn parse_long_string_value_labels(
     variables: &mut [ColumnPlan],
     value_labels: &mut Vec<ValueLabels>,
 ) -> Result<()> {
-    let mut key_to_idx: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    let mut key_to_idx: HashMap<String, usize> = HashMap::new();
     for (i, v) in variables.iter().enumerate() {
         key_to_idx.entry(v.name.to_ascii_lowercase()).or_insert(i);
         key_to_idx
@@ -785,7 +586,7 @@ fn parse_long_string_missing_values(
     variables: &mut [ColumnPlan],
     table: &mut [VariableMetadata],
 ) -> Result<()> {
-    let name_to_idx: std::collections::HashMap<String, usize> = variables
+    let name_to_idx: HashMap<String, usize> = variables
         .iter()
         .enumerate()
         .map(|(i, v)| (v.name.clone(), i))
@@ -951,7 +752,6 @@ mod tests {
         Header {
             endian: Endian::Little,
             compression: 0,
-            nominal_case_size: 2,
             row_count: 0,
             bias: 100.0,
             file_label: Vec::new(),

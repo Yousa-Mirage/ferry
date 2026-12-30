@@ -8,6 +8,7 @@ mod header;
 mod metadata;
 pub mod por;
 mod reader;
+mod records;
 mod types;
 
 pub use error::Error;
