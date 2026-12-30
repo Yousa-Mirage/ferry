@@ -27,3 +27,4 @@
 ^tests/testthat/fixtures\.lock$
 ^\.github$
 ^\.gitattributes$
+^vignettes$

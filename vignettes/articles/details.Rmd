@@ -1,0 +1,95 @@
+---
+title: "Details and edge cases"
+---
+
+What `ferry` does with rarer kinds of data. Most files need none of this: see
+`?read_readstat` for how to read a file.
+
+## Dates and times
+
+- **Time zones:** the files store clock times without a time zone. `ferry`
+  returns them in UTC, like `haven`, so you see the same clock time whatever
+  the time zone of your computer is.
+- **Stata `%tc`:** these columns are always datetimes, even if their display
+  format shows only the time of day.
+- **Stata `%tC`:** these datetimes also count leap seconds, which R doesn't.
+  `ferry` leaves them out, as Stata's `cofC()` does, so you get the clock time.
+- **Stata `%tw`, `%tm`, `%tq`, `%th` and `%ty`:** weeks, months, quarters,
+  half-years and years become the `Date` of their first day.
+
+## Numbers
+
+Stata's `byte`, `int` and `long` are integers in R. The exception is `long` in
+files from before Stata 8, which are doubles: there, -2147483648 is a valid
+value, but R's integers can't hold it.
+
+## Text
+
+- **Spaces at the end:** SAS and SPSS fill strings up with spaces, so `ferry`
+  drops spaces at the end, and a string of only spaces is an empty string.
+  Stata doesn't, so spaces at the end of its strings are kept.
+- **Invalid text:** bytes that aren't valid in the file's encoding become the
+  replacement character (U+FFFD), with a warning. If only the last character of
+  a string is incomplete, because it was cut off at the width of the column, it
+  is dropped without a warning, like in `haven`.
+- **NUL bytes:** text in R can't have them, so text ends at the first one. In
+  SPSS files in UTF-8, only the NULs themselves are left out.
+
+## Encodings of old Stata files
+
+Files from before Stata 14 don't say which encoding their text is in. `ferry`
+reads them as Windows-1252, which is right for most files from Western Windows
+systems. For others, set `encoding`:
+
+- Files from e.g. a Chinese or Japanese system: `"GBK"`, `"Big5"`,
+  `"Shift_JIS"`.
+- Files in which accented letters come out as pairs of odd characters:
+  `"UTF-8"`. Some programs write it to old formats, such as
+  `haven::write_dta(version = 13)`.
+
+## SAS files
+
+- **Value labels:** a column gets labels if the catalog has a format with the
+  same name as the column's display format.
+- **Deleted rows:** rows that SAS marked as deleted are left out, as in SAS.
+
+## Which missing value was it?
+
+The files can have several kinds of missing values, which are all `NA` in R.
+With `missing_codes`, a column `<name>_missing` tells them apart:
+
+| Missing value | Code |
+|---|---|
+| Stata `.a` to `.z` | `".a"` to `".z"` |
+| SAS `.A` to `.Z` and `._` | `".A"` to `".Z"` and `"._"` |
+| SPSS user-defined missing values | the value itself, e.g. `"-99"` |
+| System missing values | `NA` |
+
+`read_readstat_metadata()` has the labels of these codes: in `missing_labels`
+for Stata and SAS, and in `value_labels` for SPSS.
+
+## Warnings
+
+When a file is damaged, or something in it can't be read exactly, `ferry` reads
+what it can and warns once for each kind of problem. All these warnings have the
+class `ferry_warning`, and a second class for the kind of problem:
+
+| Class | Problem |
+|---|---|
+| `ferry_warning_invalid_text` | Text isn't valid in the file's encoding. |
+| `ferry_warning_text_after_nul` | Text has a NUL byte, and what follows it was left out. |
+| `ferry_warning_missing_long_text` | Long strings (strLs) aren't in the Stata file. They are `NA`. |
+| `ferry_warning_sas_encoding` | The SAS file is in an unknown or unsupported encoding, so a similar one was used. |
+| `ferry_warning_column_text_out_of_range` | Names, formats or labels of SAS columns are damaged and may be wrong. So may be whether a column is a date or time. |
+| `ferry_warning_unreadable_catalog_blocks` | Parts of the SAS catalog are damaged, so value labels may be missing. |
+| `ferry_warning_corrupt_row_length` | Compressed SAS rows are damaged, so their values may be wrong. |
+
+Use the class to handle them in code, for example to stop at any problem:
+
+```{r}
+#| eval: false
+withCallingHandlers(
+  read_readstat("data.sas7bdat"),
+  ferry_warning = \(w) stop(conditionMessage(w), call. = FALSE)
+)
+```
