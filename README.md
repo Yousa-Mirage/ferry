@@ -204,21 +204,12 @@ read_dta("old_chinese.dta", encoding = "GBK")
 
 ## Differences from `haven`
 
-`ferry` aims to read the same data as `haven`, and the tests confirm
-this. The test files are 584 SAS, Stata and SPSS files, from
-[polars_readstat](https://github.com/jrothbaum/polars_readstat/tree/master/crates/polars_readstat_rs/tests),
-written by many programs and versions, from Stata 102 to 119 and from
-32-bit SAS to compressed SPSS files.
+`ferry` reads the same values as `haven`. The tests compare the two on
+hundreds of files, written by many programs and versions, including
+those of the test suites of `haven` and
+[`ReadStat`](https://github.com/WizardMac/ReadStat).
 
-564 files have the identical values column by column as `haven` reads. 8
-differ only in the ways listed below, and their tests check that the
-rest of the file still matches. `haven` can’t read the other 12, which
-are also in the list. The metadata of the files that both read is the
-same too. The files of the test suites of `haven` and
-[`ReadStat`](https://github.com/WizardMac/ReadStat) are part of the
-tests as well.
-
-Where `ferry` and `haven` differ, it is on purpose:
+These differences are on purpose:
 
 |  | `haven` | `ferry` |
 |----|----|----|
@@ -238,6 +229,12 @@ Where `ferry` and `haven` differ, it is on purpose:
 | Bytes that aren’t valid in the file’s encoding | an error, or invalid text | U+FFFD, with a warning |
 | Damaged files | an error, or the data that could be read | an error, or the data with a warning |
 | Empty strings | `""` | `NA` (`empty_as_na = FALSE` keeps `""`) |
+| `col_select` | `tidyselect` expressions | column names |
+| `.zip`, `.gz` and other compressed files, URLs | read | download and decompress them first |
+
+[Details and edge
+cases](https://yousa-mirage.com/ferry/articles/details.html) has more
+about how `ferry` reads rarer kinds of data.
 
 ## Benchmark
 
