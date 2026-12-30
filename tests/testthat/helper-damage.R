@@ -102,6 +102,23 @@ set_sas_encoding <- function(path, code) {
   writeBin(bytes, path)
 }
 
+# Have the header of the SAS file at `path` record `n` rows.
+set_sas_row_count <- function(path, n) {
+  bytes <- readBin(path, "raw", file.size(path))
+  layout <- sas_layout(bytes)
+  int <- layout$int
+  # The subheader with the size of a row, whose 7th integer is their number.
+  is_row_size <- vapply(
+    layout$pointers$offset,
+    \(at) all(bytes[at + 1:4] == as.raw(0xf7)),
+    logical(1)
+  )
+  at <- layout$pointers$offset[is_row_size] + 6L * int
+  stopifnot(length(at) == 1L)
+  bytes[at + seq_len(int)] <- layout$int_bytes(int, n)
+  writeBin(bytes, path)
+}
+
 # Integers in the SAS file (or catalog) whose bytes are `bytes`:
 # `read_int(at, n)` and `int_bytes(n, value)` read and write integers of `n`
 # bytes at 0-based offsets in its byte order, and `int` is its integer size.

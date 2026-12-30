@@ -342,3 +342,39 @@ test_that("SAS transport files have the same numbers as in haven, of any size", 
   expect_gt(length(unique(expected$x)), n * 0.95)
   expect_equal_data(read_readstat(path), expected)
 })
+
+test_that("a SAS file with more rows than it records is read up to those, like haven", {
+  uncompressed <- withr::local_tempfile(fileext = ".sas7bdat")
+  suppressWarnings(haven::write_sas(
+    data.frame(x = seq_len(50000) + 0),
+    uncompressed
+  ))
+  compressed <- withr::local_tempfile(fileext = ".sas7bdat")
+  file.copy(fixture("sas", "data_AHS2013", "ratiov.sas7bdat"), compressed)
+  for (file in c(uncompressed, compressed)) {
+    set_sas_row_count(file, 3000)
+    for (threads in c(1, 4)) {
+      ours <- read_codes(file, threads = threads)
+
+      expect_equal(nrow(ours), 3000)
+      expect_equal_data(ours, read_haven(file))
+    }
+  }
+})
+
+test_that("a SAS file with fewer rows than it records is an error, like in haven", {
+  uncompressed <- withr::local_tempfile(fileext = ".sas7bdat")
+  suppressWarnings(haven::write_sas(
+    data.frame(x = seq_len(50000) + 0),
+    uncompressed
+  ))
+  compressed <- withr::local_tempfile(fileext = ".sas7bdat")
+  file.copy(fixture("sas", "data_AHS2013", "ratiov.sas7bdat"), compressed)
+  for (file in c(uncompressed, compressed)) {
+    set_sas_row_count(file, 50001)
+    for (threads in c(1, 4)) {
+      expect_truncated(read_sas(file, threads = threads))
+    }
+    expect_error(haven::read_sas(file), "expected number of rows")
+  }
+})
