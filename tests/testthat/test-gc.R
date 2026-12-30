@@ -54,6 +54,23 @@ test_that("metadata is protected from the garbage collector", {
   expect_equal(unique(with_gc_torture(read)), list(expected))
 })
 
+test_that("why a read failed is protected from the garbage collector", {
+  path <- withr::local_tempfile(fileext = ".dta")
+  haven::write_dta(data.frame(x = 1), path, version = 15)
+  patch_file(path, "<release>119", charToRaw("<release>121"))
+  read <- function() readstat_metadata(path, "stata", ReadWarnings$new())
+  expected <- list(
+    failure = list(
+      id = "unsupported_version",
+      details = c(version = "121"),
+      in_catalog = FALSE,
+      text = "unsupported version: 121"
+    )
+  )
+
+  expect_equal(unique(with_gc_torture(read)), list(expected))
+})
+
 test_that("data of many batches is protected while other threads convert more", {
   n <- 8000L
   few <- c("a", NA, "a text of more than twelve bytes")

@@ -1,7 +1,8 @@
 //! The rows of a compressed SPSS file: a .sav's are bytecode, which a .zsav
 //! compresses further with zlib.
 
-use crate::output::{Batches, ReadError, ReadResult, RowDecoder};
+use crate::error::{ReadError, ReadResult};
+use crate::output::{Batches, RowDecoder};
 use crate::parallel::MIN_PARALLEL_ROWS;
 use crate::source::{MAX_COMPRESSION, ReadSeek, ReadSource, plausible_rows, read_bytes};
 use crate::spss::error::{Error, Result};
@@ -40,7 +41,6 @@ pub(crate) fn batches(
             rows: compressed,
             to_skip: rows.start,
             remaining: rows.len(),
-            found: 0,
             recorded: metadata.row_count,
             batch_rows,
             batches: threads,
@@ -60,8 +60,7 @@ struct RowGroups {
     rows: CompressedRows,
     to_skip: usize,
     remaining: usize,
-    /// Rows read so far, skipped ones too, and the file's by its header.
-    found: usize,
+    /// The file's rows by its header.
     recorded: u64,
     batch_rows: usize,
     /// Batches in a group.
@@ -93,18 +92,13 @@ impl RowGroups {
     /// the file was cut off before them.
     fn read_rows(&mut self, out: &mut Vec<u8>, want: usize) -> Result<()> {
         let n = self.rows.read_rows(out, want)?;
-        self.found += n;
         if n == want {
             return Ok(());
         }
         if self.rows.cut_off {
             return Err(Error::unexpected_end());
         }
-        Err(Error::Parse(format!(
-            "expected {} rows (as the header records), found {}; the file may be truncated or \
-             damaged",
-            self.recorded, self.found
-        )))
+        Err(Error::MissingRows(self.recorded))
     }
 }
 
@@ -292,9 +286,7 @@ impl CompressedRows {
                 }
             }
             other => {
-                return Err(Error::Unsupported(format!(
-                    "SPSS compression {other} not supported"
-                )));
+                return Err(Error::Parse(format!("unknown compression {other}")));
             }
         };
         Ok(Self {

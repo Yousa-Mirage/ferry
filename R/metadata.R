@@ -116,14 +116,18 @@ metadata_impl <- function(
   encoding <- check_encoding(encoding, format, call = call)
 
   read_warnings <- ReadWarnings$new()
-  meta <- rlang::try_fetch(
+  meta <- run_read(
     readstat_metadata(file, format, read_warnings, catalog_file, encoding),
-    error = function(cnd) {
-      warn_read(read_warnings$take(), path, format, catalog_path, call = call)
-      cli::cli_abort("Can't read {.file {path}}.", parent = cnd, call = call)
-    }
+    read_warnings,
+    list(
+      path = path,
+      catalog_file = catalog_path,
+      file = file,
+      format = format,
+      encoding = encoding,
+      call = call
+    )
   )
-  warn_read(read_warnings$take(), path, format, catalog_path, call = call)
 
   variables <- list2DF(meta$variables)
   if (!anyDuplicated(variables$name)) {

@@ -15,7 +15,8 @@
 //! - Dropping the iterator makes the remaining jobs skip their work, and waits
 //!   for those that are running: no thread works on a read that has returned.
 
-use crate::output::{BatchBuilder, Batches, ReadError, ReadResult, RowDecoder};
+use crate::error::{ReadError, ReadResult};
+use crate::output::{BatchBuilder, Batches, RowDecoder};
 use crate::source::{ReadSource, plausible_rows};
 use arrow_array::RecordBatch;
 use std::collections::{BTreeMap, VecDeque};
@@ -101,7 +102,7 @@ impl<T: Send + 'static> ParallelBatches<T> {
                         .map(|s| s.to_string())
                         .or_else(|| p.downcast_ref::<String>().cloned())
                         .unwrap_or_else(|| "unknown panic".to_string());
-                    Err(ReadError::Message(format!(
+                    Err(ReadError::Bug(format!(
                         "parallel read worker panicked: {msg}"
                     )))
                 });
@@ -370,7 +371,7 @@ mod tests {
     fn error_stops_iteration() {
         let job: Arc<BatchJob> = Arc::new(|i| {
             if i == 3 {
-                Err(ReadError::Message("boom".to_string()))
+                Err(ReadError::Bug("boom".to_string()))
             } else {
                 Ok(vec![batch(i)])
             }

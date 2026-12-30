@@ -4,6 +4,8 @@
 use ferry_core::WarningReport;
 use savvy::{OwnedListSexp, OwnedRealSexp, OwnedStringSexp, Sexp};
 
+use crate::error::named_text;
+
 /// `reports` as an unnamed list with a named list per report: `id` (the
 /// kind, e.g. `"corrupt_row_length"`), `count`, `locations` (its first
 /// places) and `details` (a named character vector of the kind's fields,
@@ -19,14 +21,7 @@ pub fn reports_list(reports: &[WarningReport]) -> savvy::Result<Sexp> {
 
 fn report_list(report: &WarningReport) -> savvy::Result<OwnedListSexp> {
     let locations: Vec<f64> = report.locations.iter().map(|&l| l as f64).collect();
-    let fields = report.kind.details();
-    let mut details = OwnedStringSexp::new(fields.len())?;
-    let mut names = Vec::with_capacity(fields.len());
-    for (i, (name, value)) in fields.iter().enumerate() {
-        details.set_elt(i, value)?;
-        names.push(*name);
-    }
-    details.set_names(names)?;
+    let details = named_text(&report.kind.details())?;
 
     let mut out = OwnedListSexp::new(4, true)?;
     out.set_name_and_value(0, "id", OwnedStringSexp::try_from_scalar(report.kind.id())?)?;

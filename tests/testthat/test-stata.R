@@ -405,7 +405,7 @@ test_that("Stata value labels that are cut off are an error (haven leaves them o
 
     for (cut in c(13, 25, 40)) {
       writeBin(utils::head(bytes, -cut), path)
-      expect_error(read_codes(path))
+      expect_truncated(read_codes(path))
     }
   }
 })
@@ -422,7 +422,7 @@ test_that("a Stata value label past the end of the labels' text is an error, lik
   patch_file(path, int32(c(0, 3, 7, 8)), int32(c(0, 300, 7, 8)))
 
   expect_error(read_haven(path))
-  expect_error(read_codes(path), "value labels x are damaged")
+  expect_damaged(read_codes(path), "value labels x are damaged")
 })
 
 test_that("some rows and columns of Stata long strings are read as written", {
@@ -468,7 +468,7 @@ test_that("reading some rows of a Stata file only reads their long strings", {
   bytes[third] <- as.raw(0)
   writeBin(bytes, path)
 
-  expect_error(read_codes(path), "invalid strls tag")
+  expect_damaged(read_codes(path), "invalid strls tag")
   expect_equal_data(read_codes(path, n_max = 0), slice_rows(df, 0))
   expect_equal_data(read_codes(path, n_max = 2), slice_rows(df, 1:2))
 })

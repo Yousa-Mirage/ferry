@@ -6,6 +6,7 @@
 //! [`readstat_metadata`] what it says about it.
 
 mod diagnostics;
+mod error;
 #[cfg(test)]
 mod fixtures;
 mod output;
@@ -19,7 +20,8 @@ mod times;
 mod variables;
 
 pub use diagnostics::{Diagnostics, WarningKind, WarningReport};
-pub use output::{Batches, ReadError, ReadResult};
+pub use error::{ErrorKind, ReadError, ReadResult};
+pub use output::Batches;
 pub use source::{LocalFileSource, ReadSeek, ReadSource};
 pub use times::TimeKind;
 pub use variables::{Code, VariableMetadata, label_of_field};

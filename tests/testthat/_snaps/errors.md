@@ -127,15 +127,14 @@
       ! 'data.zip' is compressed (zip).
       i Decompress it first, and read the file that was in it.
 
-# reader failures name the file and keep the cause
+# reader failures name the file
 
     Code
       read_sav("empty.dta")
     Condition
       Error in `read_sav()`:
-      ! Can't read 'empty.dta'.
-      Caused by error:
-      ! the file ends too early; it may be truncated or damaged
+      ! 'empty.dta' ends too early.
+      i It may be damaged, or not have been copied or downloaded completely.
 
 # unknown columns in col_select are an error naming them
 
@@ -194,16 +193,14 @@
       read_dta("repeated.dta")
     Condition
       Error in `read_dta()`:
-      ! Can't read 'repeated.dta'.
-      Caused by error:
-      ! the file has more than one column named "var1"
+      ! 'repeated.dta' has more than one column named "var1".
+      i Use `col_select` to read other columns.
     Code
       read_dta("repeated.dta", col_select = c("other", "var1"))
     Condition
       Error in `read_dta()`:
-      ! Can't read 'repeated.dta'.
-      Caused by error:
-      ! the file has more than one column named "var1"
+      ! 'repeated.dta' has more than one column named "var1".
+      i Use `col_select` to read other columns.
 
 # a corrupt file is an R error, not a crash
 
@@ -211,9 +208,8 @@
       read_readstat("sas/data/invalid_magic_number.err", format = "sas")
     Condition
       Error in `read_readstat()`:
-      ! Can't read 'sas/data/invalid_magic_number.err'.
-      Caused by error:
-      ! Invalid magic number in file header
+      ! 'sas/data/invalid_magic_number.err' isn't a SAS data file.
+      i It may have the wrong extension, or be damaged.
 
 # an SPSS file cut off inside a row is an error, like haven
 
@@ -221,11 +217,10 @@
       read_sav("cut.sav")
     Condition
       Error in `read_sav()`:
-      ! Can't read 'cut.sav'.
-      Caused by error:
-      ! the file ends too early; it may be truncated or damaged
+      ! 'cut.sav' ends too early.
+      i It may be damaged, or not have been copied or downloaded completely.
 
-# metadata reader failures name the file and keep the cause
+# metadata reader failures name the file
 
     Code
       read_readstat_metadata("missing.dta")
@@ -242,9 +237,8 @@
       read_readstat_metadata("empty.dta")
     Condition
       Error in `read_readstat_metadata()`:
-      ! Can't read 'empty.dta'.
-      Caused by error:
-      ! the file ends too early; it may be truncated or damaged
+      ! 'empty.dta' ends too early.
+      i It may be damaged, or not have been copied or downloaded completely.
 
 # metadata errors name the metadata reader called and suggest the others
 
@@ -259,9 +253,8 @@
       read_sav_metadata("empty.dta")
     Condition
       Error in `read_sav_metadata()`:
-      ! Can't read 'empty.dta'.
-      Caused by error:
-      ! the file ends too early; it may be truncated or damaged
+      ! 'empty.dta' ends too early.
+      i It may be damaged, or not have been copied or downloaded completely.
     Code
       read_stata_metadata("missing.dta")
     Condition
@@ -311,16 +304,14 @@
       read_readstat(data, catalog_file = not_catalog)
     Condition
       Error in `read_readstat()`:
-      ! Can't read 'sas/haven/hadley.sas7bdat'.
-      Caused by error:
-      ! can't read the SAS format catalog: Invalid magic number in file header
+      ! 'stata/sample.dta' isn't a SAS format catalog.
+      i It may have the wrong extension, or be damaged.
     Code
       read_readstat_metadata(data, catalog_file = not_catalog)
     Condition
       Error in `read_readstat_metadata()`:
-      ! Can't read 'sas/haven/hadley.sas7bdat'.
-      Caused by error:
-      ! can't read the SAS format catalog: Invalid magic number in file header
+      ! 'stata/sample.dta' isn't a SAS format catalog.
+      i It may have the wrong extension, or be damaged.
 
 # user_na goes with an SPSS file
 
@@ -441,9 +432,8 @@
       read_readstat("stata/sample.dta", missing_codes = "col_21")
     Condition
       Error in `read_readstat()`:
-      ! Can't read 'stata/sample.dta'.
-      Caused by error:
-      ! `missing_codes` names column "col_21", which can't have special or user-defined missing values: only numeric Stata and SAS columns and SPSS columns with user-defined missing values can
+      ! `missing_codes` names a column that can't have codes of missing values: "col_21".
+      i Only numeric columns can.
 
 # a column of the file isn't taken for the codes that missing_codes asks for
 
@@ -451,9 +441,8 @@
       read_readstat("data.dta", missing_codes = "x")
     Condition
       Error in `read_readstat()`:
-      ! Can't read 'data.dta'.
-      Caused by error:
-      ! `missing_codes` names column "x", which can't have special or user-defined missing values: only numeric Stata and SAS columns and SPSS columns with user-defined missing values can
+      ! `missing_codes` names a column that can't have codes of missing values: "x".
+      i Only numeric columns can.
 
 # missing_codes is an R error when the file has a column named like a codes column
 
@@ -461,7 +450,104 @@
       read_readstat("data.dta", missing_codes = TRUE)
     Condition
       Error in `read_readstat()`:
+      ! `missing_codes` can't add a column "x_missing" for "x": 'data.dta' already has one of that name.
+      i Name the columns to add codes for, without "x".
+
+# a file of another format is an error saying so, in every format
+
+    Code
+      read_readstat(file)
+    Condition
+      Error in `read_readstat()`:
+      ! 'text.dta' isn't a Stata data file.
+      i It may have the wrong extension, or be damaged.
+
+---
+
+    Code
+      read_readstat(file)
+    Condition
+      Error in `read_readstat()`:
+      ! 'text.sas7bdat' isn't a SAS data file.
+      i It may have the wrong extension, or be damaged.
+
+---
+
+    Code
+      read_readstat(file)
+    Condition
+      Error in `read_readstat()`:
+      ! 'text.xpt' isn't a SAS transport file.
+      i It may have the wrong extension, or be damaged.
+
+---
+
+    Code
+      read_readstat(file)
+    Condition
+      Error in `read_readstat()`:
+      ! 'text.sav' isn't an SPSS data file.
+      i It may have the wrong extension, or be damaged.
+
+---
+
+    Code
+      read_readstat(file)
+    Condition
+      Error in `read_readstat()`:
+      ! 'text.por' isn't an SPSS portable file.
+      i It may have the wrong extension, or be damaged.
+
+# a Stata file of a version newer than those known is an error naming it
+
+    Code
+      read_dta("new.dta")
+    Condition
+      Error in `read_dta()`:
+      ! 'new.dta' is in version 121 of Stata's file format, which ferry can't read.
+      i In Stata, `saveold` saves data in an older version.
+
+# a file the user may not read is an error with what the system says
+
+    Code
+      read_dta("secret.dta")
+    Condition
+      Error in `read_dta()`:
+      ! The operating system can't read 'secret.dta'.
+      x Permission denied
+
+# data that R can't hold is an error saying so
+
+    Code
+      fail_with("too_many_rows", c(rows = "3000000000"))
+    Condition
+      Error in `read_dta()`:
+      ! 'data.dta' has 3,000,000,000 rows, more than a data frame can have.
+      i Use `skip` and `n_max` to read some of them.
+    Code
+      fail_with("text_too_long")
+    Condition
+      Error in `read_dta()`:
+      ! 'data.dta' has a text of 2 GB or more, which R can't hold.
+      i Use `col_select` to read other columns.
+
+# a bug is an error asking to report it
+
+    Code
+      fail_with("bug")
+    Condition
+      Error in `read_dta()`:
+      ! Can't read 'data.dta' because of a bug in ferry.
+      i Please report it at <https://github.com/Yousa-Mirage/ferry/issues>, with `rlang::last_error()$detail`.
+
+# an error of R while reading is kept
+
+    Code
+      run_read(stop("cannot allocate vector of size 8.0 Gb", call. = FALSE),
+      ReadWarnings$new(), read)
+    Condition
+      Error in `read_dta()`:
       ! Can't read 'data.dta'.
       Caused by error:
-      ! can't add column 'x_missing' for the missing values of 'x': the file already has a column of that name
+      ! cannot allocate vector of size 8.0 Gb
 

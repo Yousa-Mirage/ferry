@@ -60,7 +60,7 @@ test_that("compressed files are an error saying to decompress them", {
   )
 })
 
-test_that("reader failures name the file and keep the cause", {
+test_that("reader failures name the file", {
   withr::local_dir(withr::local_tempdir())
   file.create("empty.dta")
 
@@ -164,7 +164,7 @@ test_that("an SPSS file cut off inside a row is an error, like haven", {
   expect_snapshot(read_sav("cut.sav"), error = TRUE)
 })
 
-test_that("metadata reader failures name the file and keep the cause", {
+test_that("metadata reader failures name the file", {
   withr::local_dir(withr::local_tempdir())
   file.create("empty.dta")
 
@@ -337,8 +337,87 @@ test_that("a file that is cut off says that it may be truncated, in every format
       cut <- withr::local_tempfile(fileext = paste0(".", tools::file_ext(path)))
       writeBin(readBin(path, "raw", size), cut)
 
-      expect_error(read_readstat(cut), "may be truncated or damaged")
-      expect_error(read_readstat_metadata(cut), "may be truncated or damaged")
+      expect_truncated(read_readstat(cut))
+      expect_truncated(read_readstat_metadata(cut))
     }
   }
+})
+
+# Raise the failure of a read of "data.dta" that is of kind `id`, as if Rust had
+# returned it.
+fail_with <- function(id, details = character()) {
+  failure <- list(
+    id = id,
+    details = details,
+    in_catalog = FALSE,
+    text = "what the parser found"
+  )
+  read <- list(path = "data.dta", format = "stata", call = quote(read_dta()))
+  run_read(list(failure = failure), ReadWarnings$new(), read)
+}
+
+test_that("a file of another format is an error saying so, in every format", {
+  withr::local_dir(withr::local_tempdir())
+  text <- strrep("This is not a data file. ", 100)
+  files <- paste0("text.", c("dta", "sas7bdat", "xpt", "sav", "por"))
+  for (file in files) {
+    writeLines(text, file)
+
+    expect_snapshot(read_readstat(file), error = TRUE)
+  }
+})
+
+test_that("a Stata file of a version newer than those known is an error naming it", {
+  withr::local_dir(withr::local_tempdir())
+  haven::write_dta(data.frame(x = 1), "new.dta", version = 15)
+  patch_file("new.dta", "<release>119", charToRaw("<release>121"))
+
+  expect_snapshot(read_dta("new.dta"), error = TRUE)
+})
+
+test_that("a file the user may not read is an error with what the system says", {
+  skip_on_os("windows")
+  withr::local_dir(withr::local_tempdir())
+  haven::write_dta(data.frame(x = 1), "secret.dta")
+  Sys.chmod("secret.dta", "000")
+  skip_if(file.access("secret.dta", 4) == 0, "may read every file")
+
+  expect_snapshot(read_dta("secret.dta"), error = TRUE)
+})
+
+test_that("data that R can't hold is an error saying so", {
+  # Files of more than 2 GB.
+  expect_snapshot(
+    {
+      fail_with("too_many_rows", c(rows = "3000000000"))
+      fail_with("text_too_long")
+    },
+    error = TRUE
+  )
+})
+
+test_that("a bug is an error asking to report it", {
+  expect_snapshot(fail_with("bug"), error = TRUE)
+})
+
+test_that("an error of R while reading is kept", {
+  read <- list(path = "data.dta", format = "stata", call = quote(read_dta()))
+
+  expect_snapshot(
+    run_read(
+      stop("cannot allocate vector of size 8.0 Gb", call. = FALSE),
+      ReadWarnings$new(),
+      read
+    ),
+    error = TRUE
+  )
+})
+
+test_that("errors have a class by their kind, and what the parser found", {
+  path <- withr::local_tempfile(fileext = ".sav")
+  writeBin(raw(200), path)
+  error <- expect_error(read_sav(path), class = "ferry_error_wrong_format")
+
+  expect_s3_class(error, "ferry_error")
+  expect_equal(error$detail, "not an SPSS file")
 })

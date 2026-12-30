@@ -216,41 +216,39 @@ read_impl <- function(
     call = call
   )
 
-  # The read's warnings, raised once its data is read (or failed to be).
+  # Made first, so that there are warnings even of a read that fails.
   read_warnings <- ReadWarnings$new()
-  df <- rlang::try_fetch(
-    {
-      data <- readstat_columns(
-        file,
-        format,
-        list(
-          columns = col_select,
-          skip = skip,
-          n_max = n_max,
-          threads = threads,
-          value_labels = value_labels,
-          empty_as_na = empty_as_na,
-          user_na = user_na,
-          catalog_file = catalog_file,
-          encoding = encoding,
-          missing_codes = missing_codes
-        ),
-        read_warnings
-      )
-      tibble::new_tibble(data$columns, nrow = data$n_rows)
-    },
-    error = function(cnd) {
-      warn_read(read_warnings$take(), path, format, catalog_path, call = call)
-      if (is.character(col_select) || is.character(missing_codes)) {
-        names <- column_names(file, format, encoding)
-        check_columns_exist(col_select, names, path, format, call = call)
-        check_columns_exist(missing_codes, names, path, format, call = call)
-      }
-      cli::cli_abort("Can't read {.file {path}}.", parent = cnd, call = call)
-    }
+  data <- run_read(
+    readstat_columns(
+      file,
+      format,
+      list(
+        columns = col_select,
+        skip = skip,
+        n_max = n_max,
+        threads = threads,
+        value_labels = value_labels,
+        empty_as_na = empty_as_na,
+        user_na = user_na,
+        catalog_file = catalog_file,
+        encoding = encoding,
+        missing_codes = missing_codes
+      ),
+      read_warnings
+    ),
+    read_warnings,
+    list(
+      path = path,
+      catalog_file = catalog_path,
+      file = file,
+      format = format,
+      encoding = encoding,
+      col_select = col_select,
+      missing_codes = missing_codes,
+      call = call
+    )
   )
-  warn_read(read_warnings$take(), path, format, catalog_path, call = call)
-  df
+  tibble::new_tibble(data$columns, nrow = data$n_rows)
 }
 
 # Times of day are hms, which needs hms to be printed.

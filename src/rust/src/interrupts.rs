@@ -16,6 +16,8 @@ use std::time::Instant;
 use ferry_core::{LocalFileSource, ReadSeek, ReadSource};
 use savvy_ffi::R_NilValue;
 
+use crate::error::Failure;
+
 /// The least time from one question to the next, in milliseconds.
 const INTERVAL: u64 = 100;
 
@@ -79,10 +81,10 @@ impl Interrupts {
 
     /// `result`, of the read, or what makes R go on with the interrupt if there
     /// was one.
-    pub fn or<T>(&self, result: savvy::Result<T>) -> savvy::Result<T> {
+    pub fn or<T>(&self, result: Result<T, Failure>) -> Result<T, Failure> {
         if self.happened() {
             let token = self.token.load(Ordering::Relaxed);
-            return Err(savvy::Error::Aborted(token.cast()));
+            return Err(Failure::R(savvy::Error::Aborted(token.cast())));
         }
         result
     }

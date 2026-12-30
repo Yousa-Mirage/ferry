@@ -1,5 +1,5 @@
 # Read files damaged at random for a while: each must be read or be an error. Any
-# crash of R, panic or other message that means a bug is reported with the file
+# crash of R, panic or other error that means a bug is reported with the file
 # that causes it. tests/testthat/test-damaged.R does this for fewer files, always
 # damaged in the same way; run this after a change to a parser.
 #
@@ -41,22 +41,30 @@ read_damaged <- function(files, seconds, seed, current) {
     }
     bytes
   }
-  # What errors say that only a bug causes, not a damaged file.
-  bug <- paste(
-    "panic",
-    "embedded nul",
-    "unexpected type",
-    "a text column is too long",
-    "the parser didn't return",
-    sep = "|"
+  # The kinds of errors that a damaged file may be; any other is a bug.
+  known <- paste0(
+    "ferry_error_",
+    c(
+      "damaged",
+      "truncated",
+      "wrong_format",
+      "unsupported_version",
+      "repeated_column"
+    )
   )
-  message_of <- function(expr) {
+  # NA if it works, "" if it is an error it may be, else what it says.
+  error_of <- function(expr) {
     tryCatch(
       {
         suppressWarnings(expr)
         NA_character_
       },
-      error = \(e) conditionMessage(e$parent %||% e)
+      error = function(e) {
+        if (inherits(e, known)) {
+          return("")
+        }
+        paste(c(class(e)[[1L]], conditionMessage(e), e$detail), collapse = ": ")
+      }
     )
   }
 
@@ -69,16 +77,16 @@ read_damaged <- function(files, seconds, seed, current) {
     writeBin(damage(readBin(file, "raw", file.size(file))), path)
     labels <- stats::runif(1) < 0.5
     threads <- sample.int(4L, 1L)
-    messages <- c(
-      message_of(ferry::read_readstat(
+    errors <- c(
+      error_of(ferry::read_readstat(
         path,
         value_labels = labels,
         threads = threads
       )),
-      message_of(ferry::read_readstat_metadata(path))
+      error_of(ferry::read_readstat_metadata(path))
     )
-    n <- n + c(1L, sum(is.na(messages)))
-    found <- grep(bug, messages, value = TRUE)
+    n <- n + c(1L, sum(is.na(errors)))
+    found <- setdiff(errors, c(NA, ""))
     if (length(found) > 0L) {
       kept <- sprintf("%s-%d.%s", current, n[["files"]], tools::file_ext(file))
       file.copy(path, kept)

@@ -1,3 +1,4 @@
+use crate::error::ErrorKind;
 use thiserror::Error;
 
 #[derive(Debug, Error)]
@@ -17,10 +18,10 @@ pub enum Error {
     #[error("Buffer access out of bounds: offset={offset}, length={length}")]
     BufferOutOfBounds { offset: usize, length: usize },
 
-    #[error("no description of the data found; the file may be truncated or damaged")]
+    #[error("no description of the data found")]
     MissingMetadata,
 
-    #[error("{}", crate::source::reason(.0))]
+    #[error(transparent)]
     Io(#[from] std::io::Error),
 
     #[error("UTF-8 conversion error: {0}")]
@@ -34,3 +35,20 @@ pub enum Error {
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
+
+impl Error {
+    pub(crate) fn kind(&self) -> ErrorKind {
+        match self {
+            Self::Io(e) => e.into(),
+            Self::InvalidMagicNumber => ErrorKind::WrongFormat,
+            Self::Catalog(e) => e.kind(),
+            Self::Decompression(_)
+            | Self::InvalidRleCommand(_)
+            | Self::BufferOutOfBounds { .. }
+            | Self::MissingMetadata
+            | Self::Utf8(_)
+            | Self::Encoding(_)
+            | Self::Parse(_) => ErrorKind::Damaged,
+        }
+    }
+}

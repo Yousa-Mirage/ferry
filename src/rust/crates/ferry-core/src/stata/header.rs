@@ -24,14 +24,16 @@ fn read_binary_header<R: Read>(reader: &mut R) -> Result<Header> {
     let _filetype = reader.read_u8()?;
     let _unused = reader.read_u8()?;
 
+    // Newer files begin with a tag; older ones aren't known.
+    if !(102..117).contains(&ds_format) {
+        return Err(Error::NotStata);
+    }
     let endian = match byteorder {
         0x00 => Endian::Little, // legacy 102/103 files
         0x01 => Endian::Big,    // DTA_HILO
         0x02 => Endian::Little, // DTA_LOHI
         _ => {
-            return Err(Error::UnsupportedFormat(format!(
-                "invalid byteorder: {byteorder}"
-            )));
+            return Err(Error::NotStata);
         }
     };
 
@@ -58,7 +60,7 @@ fn read_xmlish_header<R: Read>(reader: &mut R) -> Result<Header> {
     let ds_format = std::str::from_utf8(&release)
         .ok()
         .and_then(|digits| digits.parse().ok())
-        .ok_or_else(|| Error::UnsupportedFormat("invalid release tag".to_string()))?;
+        .ok_or_else(|| Error::Parse("invalid release tag".to_string()))?;
 
     let mut byteorder = [0u8; 3];
     read_chunk(reader, b"<byteorder>", &mut byteorder, b"</byteorder>")?;
@@ -67,9 +69,7 @@ fn read_xmlish_header<R: Read>(reader: &mut R) -> Result<Header> {
     } else if &byteorder == b"LSF" {
         Endian::Little
     } else {
-        return Err(Error::UnsupportedFormat(
-            "invalid byteorder tag".to_string(),
-        ));
+        return Err(Error::Parse("invalid byteorder tag".to_string()));
     };
 
     let nvars = if ds_format >= 119 {

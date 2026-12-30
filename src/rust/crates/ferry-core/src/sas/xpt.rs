@@ -1,10 +1,10 @@
 use crate::ScanOptions;
 use crate::diagnostics::TextTally;
-use crate::output::{
-    Batches, OutputColumn, ReadError, ReadResult, RowDecoder, TextDecoder, select_columns,
-};
+use crate::error::{ReadError, ReadResult};
+use crate::output::{Batches, OutputColumn, RowDecoder, TextDecoder, select_columns};
 use crate::parallel::FixedRows;
 use crate::sas::columns::{sas_time, time_kind};
+use crate::sas::error::Error;
 use crate::source::{ReadSource, read_bytes};
 use crate::text_utils::{first_8_bytes, trim_trailing_pad};
 use crate::variables::VariableMetadata;
@@ -74,10 +74,9 @@ fn read_line(reader: &mut impl Read) -> ReadResult<[u8; LINE_LEN]> {
 
 fn parse_5digit(bytes: &[u8]) -> ReadResult<usize> {
     let s = std::str::from_utf8(bytes)
-        .map_err(|_| ReadError::Message("XPT: invalid UTF-8 in header".to_string()))?;
-    s.trim()
-        .parse::<usize>()
-        .map_err(|_| ReadError::Message(format!("XPT: bad number {:?}", s)))
+        .map_err(|_| Error::Parse("invalid UTF-8 in header".to_string()))?;
+    let number = s.trim().parse::<usize>();
+    Ok(number.map_err(|_| Error::Parse(format!("bad number {s:?}")))?)
 }
 
 // Header record format: "HEADER RECORD*******<8s> HEADER RECORD!!!!!!!"
@@ -106,10 +105,7 @@ fn detect_version(record: &[u8; LINE_LEN]) -> ReadResult<u8> {
     } else if record[20..].starts_with(b"LIBV8") {
         Ok(8)
     } else {
-        Err(ReadError::Message(format!(
-            "Not a SAS XPORT file (got {:?})",
-            bytes_to_string(&record[20..28])
-        )))
+        Err(Error::InvalidMagicNumber.into())
     }
 }
 
@@ -437,10 +433,7 @@ fn count_rows(source: &dyn ReadSource, meta: &XptMetadata) -> ReadResult<usize> 
     };
     if let Some(recorded) = meta.row_count {
         if recorded > rows {
-            return Err(ReadError::Message(format!(
-                "SAS transport file: expected {recorded} rows (as its header records), found \
-                 {rows}; the file may be truncated or damaged"
-            )));
+            return Err(ReadError::MissingRows(recorded as u64));
         }
         return Ok(recorded);
     }

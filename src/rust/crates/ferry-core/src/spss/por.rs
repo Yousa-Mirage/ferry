@@ -1,5 +1,6 @@
 use crate::ScanOptions;
-use crate::output::{Batches, NumberLabels, ReadResult, append_number, select_columns};
+use crate::error::ReadResult;
+use crate::output::{Batches, NumberLabels, append_number, select_columns};
 use crate::source::ReadSource;
 use crate::spss::base30;
 use crate::spss::columns::number_labels;
@@ -344,10 +345,7 @@ fn read_por_header<R: Read>(stream: &mut PorStream<R>) -> Result<PorMetadata> {
         .map(|_| stream.read_char())
         .collect::<Result<Vec<u8>>>()?;
     if sig_bytes != b"SPSSPORT" {
-        return Err(Error::Parse(format!(
-            "not a POR file: signature {:?}",
-            String::from_utf8_lossy(&sig_bytes)
-        )));
+        return Err(Error::NotSpss);
     }
 
     // 4. Version byte + date string + time string.

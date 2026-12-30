@@ -19,8 +19,8 @@ damaged <- function(path, n) {
   })
 }
 
-# What reading `bytes` as a file of type `ext` gives: "read", "error" or
-# "panic".
+# What reading `bytes` as a file of type `ext` gives: "read", or the kind of its
+# error.
 outcome <- function(bytes, ext, ...) {
   path <- withr::local_tempfile(fileext = paste0(".", ext))
   writeBin(bytes, path)
@@ -29,12 +29,21 @@ outcome <- function(bytes, ext, ...) {
       suppressWarnings(read_readstat(path, ...))
       "read"
     },
-    error = function(e) {
-      message <- conditionMessage(e$parent %||% e)
-      if (grepl("panic", message, fixed = TRUE)) message else "error"
-    }
+    error = function(e) class(e)[[1]]
   )
 }
+
+# The errors that a damaged file may be. A bug, as all panics are, is another.
+damaged_file_errors <- paste0(
+  "ferry_error_",
+  c(
+    "damaged",
+    "truncated",
+    "wrong_format",
+    "unsupported_version",
+    "repeated_column"
+  )
+)
 
 test_that("damaged data files are read or are an error", {
   skip_on_cran()
@@ -46,7 +55,7 @@ test_that("damaged data files are read or are an error", {
     })
   })
 
-  expect_setequal(unlist(outcomes), c("read", "error"))
+  expect_in(unlist(outcomes), c("read", damaged_file_errors))
 })
 
 test_that("damaged SAS catalogs are read or are an error", {
@@ -66,7 +75,7 @@ test_that("damaged SAS catalogs are read or are an error", {
     lapply(catalogs, \(path) vapply(damaged(path, 40L), read, character(1)))
   })
 
-  expect_setequal(unlist(outcomes), c("read", "error"))
+  expect_in(unlist(outcomes), c("read", damaged_file_errors))
 })
 
 # How reading the file at `path` goes when it's cut off after each number of

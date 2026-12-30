@@ -209,7 +209,7 @@ test_that("a SAS column past the end of the rows is an error, like in haven", {
   corrupt_sas_column(path, 3, offset = 1000)
 
   expect_error(read_haven(path))
-  expect_error(read_codes(path), "column 3 has 8 bytes at 1000, past the end")
+  expect_damaged(read_codes(path), "column 3 has 8 bytes at 1000, past the end")
 })
 
 test_that("a SAS numeric column of more than 8 bytes is an error, like in haven", {
@@ -218,7 +218,7 @@ test_that("a SAS numeric column of more than 8 bytes is an error, like in haven"
   corrupt_sas_column(path, 1, length = 9)
 
   expect_error(read_haven(path))
-  expect_error(read_codes(path), "column 1 has numbers of 9 bytes")
+  expect_damaged(read_codes(path), "column 1 has numbers of 9 bytes")
 })
 
 test_that("a SAS file whose dataset name isn't ASCII is read, like in haven", {
@@ -251,7 +251,7 @@ test_that("a SAS row moved to a page no file can have is an error, like in haven
   writeBin(bytes, path)
 
   expect_error(read_haven(path))
-  expect_error(read_codes(path), "no file has a page 281474976710656")
+  expect_damaged(read_codes(path), "no file has a page 281474976710656")
 })
 
 # Write `df` with haven to a compressed SAS file at `path`, and make its rows
@@ -302,7 +302,7 @@ test_that("compressed SAS rows too short for the length of a row are an error", 
   df <- data.frame(x = 1:3, y = c("a", "b", "c"))
   write_long_sas_rows(df, path, longer = 1e5, stored = FALSE)
 
-  expect_error(read_codes(path), "bytes can't decode to 411200")
+  expect_damaged(read_codes(path), "bytes can't decode to 411200")
 })
 
 test_that("SAS transport files have the same numbers as in haven, of any size", {

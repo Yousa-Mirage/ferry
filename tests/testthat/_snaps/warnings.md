@@ -28,9 +28,8 @@
       i It was read up to the end of the row, but its values may be wrong.
       i In row 2 of the file.
       Error in `read_sas()`:
-      ! Can't read 'corrupt.sas7bdat'.
-      Caused by error:
-      ! Decompression failed: compressed row length 12860 exceeds the row length 809, and the row's data decodes to only 0 bytes
+      ! 'corrupt.sas7bdat' is damaged, or isn't a valid SAS data file.
+      i If other software can read it, please report this at <https://github.com/Yousa-Mirage/ferry/issues>, with `rlang::last_error()$detail`.
 
 # the corrupt row length warning names rows of the file with any threads
 
@@ -82,9 +81,8 @@
       i It was read up to the end of the row, but its values may be wrong.
       i In row 3 of the file.
       Error in `read_sas()`:
-      ! Can't read 'pages.sas7bdat'.
-      Caused by error:
-      ! Decompression failed: compressed row length 12296 exceeds the row length 2008, and the row's data decodes to only 0 bytes
+      ! 'pages.sas7bdat' is damaged, or isn't a valid SAS data file.
+      i If other software can read it, please report this at <https://github.com/Yousa-Mirage/ferry/issues>, with `rlang::last_error()$detail`.
 
 ---
 
@@ -96,9 +94,8 @@
       i It was read up to the end of the row, but its values may be wrong.
       i In row 3 of the file.
       Error in `read_sas()`:
-      ! Can't read 'pages.sas7bdat'.
-      Caused by error:
-      ! Decompression failed: compressed row length 12296 exceeds the row length 2008, and the row's data decodes to only 0 bytes
+      ! 'pages.sas7bdat' is damaged, or isn't a valid SAS data file.
+      i If other software can read it, please report this at <https://github.com/Yousa-Mirage/ferry/issues>, with `rlang::last_error()$detail`.
 
 # only text that is read is counted as invalid with any threads
 
@@ -161,9 +158,8 @@
       'arabic.sas7bdat' is in the SAS encoding MACARABIC (code 70), which can't be decoded exactly.
       i Its text was decoded as macintosh instead, so text other than ASCII may be wrong.
       Error in `read_sas_metadata()`:
-      ! Can't read 'arabic.sas7bdat'.
-      Caused by error:
-      ! can't read the SAS format catalog: Invalid magic number in file header
+      ! 'formats.sas7bcat' isn't a SAS format catalog.
+      i It may have the wrong extension, or be damaged.
 
 # a SAS encoding decoded as another is warned about
 

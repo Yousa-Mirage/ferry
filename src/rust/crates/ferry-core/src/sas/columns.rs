@@ -2,9 +2,9 @@
 
 use crate::ScanOptions;
 use crate::diagnostics::TextTally;
+use crate::error::ReadResult;
 use crate::output::{
-    BatchDiagnostics, NumberLabels, OutputColumn, ReadResult, TextDecoder, missing_code_columns,
-    select_columns,
+    BatchDiagnostics, NumberLabels, OutputColumn, TextDecoder, missing_code_columns, select_columns,
 };
 use crate::sas::catalog::{CatalogKey, CatalogMap};
 use crate::sas::constants::{

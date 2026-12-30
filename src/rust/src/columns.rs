@@ -25,7 +25,7 @@ use savvy::{
 };
 use savvy_ffi::{INTEGER, R_NaString, R_NilValue, REAL, Rf_mkCharLenCE, SET_STRING_ELT, SEXP};
 
-use crate::error::ResultExt;
+use crate::error::Failure;
 use crate::interrupts::Interrupts;
 
 /// Reads with fewer rows than this aren't worth handing to other threads.
@@ -38,7 +38,7 @@ pub fn read_columns(
     batches: Batches,
     threads: usize,
     interrupts: &Interrupts,
-) -> savvy::Result<Sexp> {
+) -> Result<Sexp, Failure> {
     let schema = batches.schema();
     let row_count = batches.row_count();
     let batches = batches.map(|batch| {
@@ -48,16 +48,12 @@ pub fn read_columns(
     let (rows, batches): (usize, BatchIter) = match row_count {
         Some(rows) => (rows, Box::new(batches)),
         None => {
-            let batches: Vec<RecordBatch> = batches.collect::<Result<_, _>>().r_err()?;
+            let batches: Vec<RecordBatch> = batches.collect::<Result<_, _>>()?;
             let rows = batches.iter().map(RecordBatch::num_rows).sum();
             (rows, Box::new(batches.into_iter().map(Ok)))
         }
     };
-    let n_rows = i32::try_from(rows).map_err(|_| {
-        savvy::Error::new(format!(
-            "it has {rows} rows, more than an R data frame can have"
-        ))
-    })?;
+    let n_rows = i32::try_from(rows).map_err(|_| Failure::TooManyRows(rows))?;
 
     let mut vectors = schema
         .fields()
@@ -74,7 +70,7 @@ pub fn read_columns(
     let mut out = OwnedListSexp::new(2, true)?;
     out.set_name_and_value(0, "columns", columns)?;
     out.set_name_and_value(1, "n_rows", OwnedIntegerSexp::try_from_scalar(n_rows)?)?;
-    out.into()
+    Ok(out.into())
 }
 
 type BatchIter<'a> = Box<dyn Iterator<Item = Result<RecordBatch, ReadError>> + 'a>;
@@ -181,7 +177,7 @@ fn fill(
     batches: BatchIter,
     rows: usize,
     threads: usize,
-) -> savvy::Result<()> {
+) -> Result<(), Failure> {
     let mut unfilled = Vec::with_capacity(vectors.len());
     let mut texts = Vec::new();
     for vector in vectors {
@@ -204,7 +200,7 @@ fn fill(
         let (sender, receiver) = channel::<Converted>();
         let mut running = 0;
         for batch in batches {
-            let batch = batch.r_err()?;
+            let batch = batch?;
             let first_row = filled;
             filled += batch.num_rows();
             if filled > rows {
@@ -215,7 +211,7 @@ fn fill(
                 .map(|slot| slot.split_off_first(batch.num_rows()))
                 .collect();
             if threads <= 1 {
-                let converted = convert(batch, slots, na).r_err()?;
+                let converted = convert(batch, slots, na).map_err(Failure::Bug)?;
                 write_text(&mut texts, first_row, &converted)?;
                 continue;
             }
@@ -226,20 +222,20 @@ fn fill(
                 receiver.recv().ok()
             } {
                 running -= 1;
-                write_text(&mut texts, first_row, &converted.r_err()?)?;
+                write_text(&mut texts, first_row, &converted.map_err(Failure::Bug)?)?;
             }
             running += 1;
             let sender = sender.clone();
             scope.spawn(move |_| {
                 let converted = catch_unwind(AssertUnwindSafe(|| convert(batch, slots, na)))
-                    .unwrap_or_else(|_| Err("a thread converting it panicked".to_string()));
+                    .unwrap_or_else(|_| Err("a thread panicked".to_string()));
                 // Nobody receives it if the read has failed.
                 let _ = sender.send((first_row, converted));
             });
         }
         drop(sender);
         for (first_row, converted) in receiver {
-            write_text(&mut texts, first_row, &converted.r_err()?)?;
+            write_text(&mut texts, first_row, &converted.map_err(Failure::Bug)?)?;
         }
         Ok(())
     })?;
@@ -250,8 +246,8 @@ fn fill(
 }
 
 /// The parsers check it, so that this is a bug.
-fn wrong_row_count(expected: usize) -> savvy::Error {
-    savvy::Error::new(format!("the parser didn't return {expected} rows"))
+fn wrong_row_count(expected: usize) -> Failure {
+    Failure::Bug(format!("the parser didn't return {expected} rows"))
 }
 
 /// The first row of a batch, and its text columns, or what went wrong.
@@ -407,7 +403,7 @@ fn write_text(
     vectors: &mut [&mut OwnedStringSexp],
     first_row: usize,
     texts: &[EncodedText],
-) -> savvy::Result<()> {
+) -> Result<(), Failure> {
     for (vector, text) in vectors.iter_mut().zip(texts) {
         write_strings(vector, first_row, text)?;
     }
@@ -418,20 +414,19 @@ fn write_strings(
     vector: &mut OwnedStringSexp,
     first_row: usize,
     text: &EncodedText,
-) -> savvy::Result<()> {
+) -> Result<(), Failure> {
     let distinct = text
         .first_rows
         .iter()
         .map(|&row| {
             let value = text.values.value(row as usize);
-            let len = i32::try_from(value.len())
-                .map_err(|_| savvy::Error::new("it has text too long for R"))?;
+            let len = i32::try_from(value.len()).map_err(|_| Failure::TextTooLong)?;
             Ok((first_row + row as usize, value.as_ptr(), len))
         })
-        .collect::<savvy::Result<Vec<_>>>()?;
+        .collect::<Result<Vec<_>, Failure>>()?;
     let end = first_row + text.codes.len();
     if end > vector.len() {
-        return Err(savvy::Error::new("a text column is too long"));
+        return Err(Failure::Bug("a text column is too long".to_string()));
     }
 
     // The R string of each code.

@@ -17,9 +17,9 @@ use crate::interrupts::Interrupts;
 /// Read the data of a SAS/Stata/SPSS file.
 ///
 /// `options` is the named list of read options built by `read_impl()`. Returns
-/// a list: `columns`, a named list with a vector each, and `n_rows`. The read
-/// records its warnings in `warnings`, which R creates first so that it has
-/// them even when this call fails.
+/// a list: `columns`, a named list with a vector each, and `n_rows`; or only
+/// `failure` if the read failed (see `abort_read()`). The read its
+/// warnings in `warnings`, which R creates first so that it has them even then.
 /// @noRd
 #[savvy]
 fn readstat_columns(
@@ -28,7 +28,7 @@ fn readstat_columns(
     options: ListSexp,
     warnings: &ReadWarnings,
 ) -> savvy::Result<savvy::Sexp> {
-    panics::as_errors(|| {
+    error::or_failure(panics::as_failures(|| {
         let format = options::parse_format(format)?;
         let options = options::ReadOptions::try_from(options)?;
         let diagnostics = warnings.diagnostics.clone();
@@ -36,7 +36,7 @@ fn readstat_columns(
         let columns = read::read_batches(path, format, &options, diagnostics, &interrupts)
             .and_then(|(batches, threads)| columns::read_columns(batches, threads, &interrupts));
         interrupts.or(columns)
-    })
+    }))
 }
 
 /// The warnings of a read, recorded while its data is decoded.
@@ -66,7 +66,8 @@ impl ReadWarnings {
 /// `catalog_file` is a SAS format catalog with the value labels, or `NULL`;
 /// `encoding` the text encoding of a Stata file, or `NULL`. Returns a named
 /// list: the file-level fields, the variables table as a list of columns, and
-/// the value labels and SPSS missing values as named lists keyed by variable.
+/// the value labels and SPSS missing values as named lists keyed by variable; or
+/// only `failure`, as `readstat_columns()`.
 /// The warnings are recorded in `warnings`, as by `readstat_columns()`.
 /// @noRd
 #[savvy]
@@ -77,7 +78,7 @@ fn readstat_metadata(
     catalog_file: Option<&str>,
     encoding: Option<&str>,
 ) -> savvy::Result<savvy::Sexp> {
-    panics::as_errors(|| {
+    error::or_failure(panics::as_failures(|| {
         let format = options::parse_format(format)?;
         let diagnostics = warnings.diagnostics.clone();
         let interrupts = Arc::new(Interrupts::new());
@@ -89,8 +90,8 @@ fn readstat_metadata(
             diagnostics,
             &interrupts,
         );
-        metadata::metadata_list(&interrupts.or(meta)?)
-    })
+        Ok(metadata::metadata_list(&interrupts.or(meta)?)?)
+    }))
 }
 
 /// The canonical name of the encoding `label` names (e.g. `"windows-1252"`

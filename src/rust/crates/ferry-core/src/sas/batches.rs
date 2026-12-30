@@ -1,11 +1,13 @@
 //! Reads the rows of a SAS7BDAT file in batches, in parallel where the file's
 //! layout allows it.
 
-use crate::output::{BatchBuilder, BatchIter, Batches, ReadError, ReadResult, RowDecoder};
+use crate::error::{ReadError, ReadResult};
+use crate::output::{BatchBuilder, BatchIter, Batches, RowDecoder};
 use crate::parallel::{BatchJob, job_batches};
 use crate::sas::catalog::CatalogMap;
 use crate::sas::columns::columns;
 use crate::sas::data::DataReader;
+use crate::sas::error::Error;
 use crate::sas::page::PageReader;
 use crate::sas::reader::{Sas7bdatReader, data_reader_at_page_range};
 use crate::sas::types::{Compression, Endian, Format, Header, Metadata};
@@ -435,16 +437,6 @@ struct RowCountChecked {
     header_rows: usize,
 }
 
-impl RowCountChecked {
-    fn mismatch(&self, found: &str) -> ReadError {
-        ReadError::Message(format!(
-            "SAS file: expected {} rows (the header records {} rows), {found}; \
-             the file may be truncated or damaged",
-            self.expected, self.header_rows
-        ))
-    }
-}
-
 impl Iterator for RowCountChecked {
     type Item = ReadResult<RecordBatch>;
 
@@ -459,7 +451,9 @@ impl Iterator for RowCountChecked {
                     return Some(Ok(batch));
                 }
                 self.done = true;
-                Some(Err(self.mismatch("but the file holds more")))
+                let recorded = self.header_rows;
+                let problem = format!("more rows than the {recorded} its header records");
+                Some(Err(Error::Parse(problem).into()))
             }
             Some(Err(e)) => {
                 self.done = true;
@@ -468,7 +462,7 @@ impl Iterator for RowCountChecked {
             None => {
                 self.done = true;
                 (self.seen < self.expected)
-                    .then(|| Err(self.mismatch(&format!("found {}", self.seen))))
+                    .then(|| Err(ReadError::MissingRows(self.header_rows as u64)))
             }
         }
     }

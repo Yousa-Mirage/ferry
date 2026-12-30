@@ -16,7 +16,7 @@ use savvy::{
     NotAvailableValue, OwnedIntegerSexp, OwnedListSexp, OwnedRealSexp, OwnedStringSexp, Sexp,
 };
 
-use crate::error::ResultExt;
+use crate::error::Failure;
 use crate::interrupts::{InterruptibleFile, Interrupts};
 use crate::options;
 
@@ -30,7 +30,7 @@ pub fn read_metadata(
     encoding: Option<&str>,
     diagnostics: Arc<Diagnostics>,
     interrupts: &Arc<Interrupts>,
-) -> savvy::Result<ReadStatMetadata> {
+) -> Result<ReadStatMetadata, Failure> {
     let opts = ScanOptions {
         sas_catalog: options::catalog(catalog_file, interrupts),
         stata_encoding: options::encoding(encoding)?,
@@ -38,7 +38,7 @@ pub fn read_metadata(
         ..ScanOptions::default()
     };
     let file = InterruptibleFile::new(path, interrupts);
-    readstat_metadata(Arc::new(file), format, &opts).r_err()
+    Ok(readstat_metadata(Arc::new(file), format, &opts)?)
 }
 
 /// The metadata as a named R list: `n_rows`, `label`, `encoding`,

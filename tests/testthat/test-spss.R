@@ -64,9 +64,9 @@ test_that("an SPSS file that is cut off inside a row is an error, with or withou
     )
     for (cut in c(4L, 8L, 12L, if (compress == "byte") 16L)) {
       writeBin(utils::head(bytes, -cut), path)
-      expect_error(read_codes(path), "the file ends too early")
+      expect_truncated(read_codes(path))
       set_sav_row_count(path, -1L)
-      expect_error(read_codes(path), "the file ends too early")
+      expect_truncated(read_codes(path))
     }
   }
 })
@@ -252,7 +252,7 @@ test_that("an SPSS string that isn't as long as its segments is an error (haven 
     file.copy(path, damaged)
     patch_file(damaged, "S=00400", charToRaw(paste0("S=", length)))
 
-    expect_error(read_codes(damaged), "aren't the rest of a string of")
+    expect_damaged(read_codes(damaged), "aren't the rest of a string of")
   }
 })
 

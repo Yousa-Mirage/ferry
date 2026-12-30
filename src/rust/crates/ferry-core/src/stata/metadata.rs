@@ -159,9 +159,7 @@ struct Layout {
 
 fn layout_for_version(ds_format: u16) -> Result<Layout> {
     if !(102..=119).contains(&ds_format) {
-        return Err(Error::UnsupportedFormat(format!(
-            "unsupported Stata version: {ds_format}"
-        )));
+        return Err(Error::UnsupportedVersion(ds_format));
     }
 
     let fmtlist_entry_len = if ds_format < 105 {

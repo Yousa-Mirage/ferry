@@ -7,43 +7,19 @@
 
 use crate::ScanOptions;
 use crate::diagnostics::{Diagnostics, TextTally};
+use crate::error::{ReadError, ReadResult};
 use crate::text_utils::{decode_field_into, up_to_nul};
 use crate::times::TimeKind;
 use crate::variables::label_field;
 use arrow_array::builder::{NullBufferBuilder, StringViewBuilder};
 use arrow_array::types::{ArrowPrimitiveType, Float64Type};
 use arrow_array::{ArrayRef, PrimitiveArray, RecordBatch, RecordBatchOptions};
-use arrow_schema::{ArrowError, DataType, Field, Schema, SchemaRef};
+use arrow_schema::{DataType, Field, Schema, SchemaRef};
 use encoding_rs::Encoding;
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write;
 use std::ops::Range;
 use std::sync::Arc;
-
-/// Why a file couldn't be read.
-#[derive(Debug, thiserror::Error)]
-pub enum ReadError {
-    #[error("{0}")]
-    Message(String),
-    #[error("not found: {0}")]
-    ColumnNotFound(String),
-    #[error("{}", crate::source::reason(.0))]
-    Io(#[from] std::io::Error),
-    #[error(transparent)]
-    Sas(#[from] crate::sas::Error),
-    #[error(transparent)]
-    Stata(#[from] crate::stata::Error),
-    #[error(transparent)]
-    Spss(#[from] crate::spss::Error),
-}
-
-impl From<ArrowError> for ReadError {
-    fn from(e: ArrowError) -> Self {
-        Self::Message(e.to_string())
-    }
-}
-
-pub type ReadResult<T> = std::result::Result<T, ReadError>;
 
 pub(crate) type BatchIter = Box<dyn Iterator<Item = ReadResult<RecordBatch>> + Send>;
 
@@ -345,12 +321,10 @@ pub(crate) fn select_columns(names: &[&str], opts: &ScanOptions) -> ReadResult<V
     }
     let position = |name: &str| {
         if repeated.contains(name) {
-            return Err(ReadError::Message(format!(
-                "the file has more than one column named {name:?}"
-            )));
+            return Err(ReadError::RepeatedColumn(name.to_string()));
         }
         let position = positions.get(name).copied();
-        position.ok_or_else(|| ReadError::ColumnNotFound(name.to_string()))
+        position.ok_or_else(|| ReadError::UnknownColumn(name.to_string()))
     };
     match opts.columns.as_deref() {
         None | Some([]) => names.iter().map(|name| position(name)).collect(),
@@ -380,14 +354,8 @@ pub(crate) fn missing_code_columns(
         Some(wanted) => {
             let positions: HashMap<&str, usize> = selected.iter().map(|&i| (names[i], i)).collect();
             let position = |name: &String| match positions.get(name.as_str()) {
-                None => Err(ReadError::Message(format!(
-                    "`missing_codes` names column {name:?}, which doesn't exist"
-                ))),
-                Some(&i) if !can_have_codes(i) => Err(ReadError::Message(format!(
-                    "`missing_codes` names column {name:?}, which can't have special or \
-                     user-defined missing values: only numeric Stata and SAS columns and SPSS \
-                     columns with user-defined missing values can"
-                ))),
+                None => Err(ReadError::UnknownColumn(name.clone())),
+                Some(&i) if !can_have_codes(i) => Err(ReadError::NoMissingCodes(name.clone())),
                 Some(&i) => Ok(i),
             };
             wanted.iter().map(position).collect::<ReadResult<_>>()?
@@ -403,10 +371,10 @@ pub(crate) fn missing_code_columns(
             let name = names[*i];
             let codes_name = format!("{name}{}", codes.suffix);
             if file_names.contains(codes_name.as_str()) {
-                return Err(ReadError::Message(format!(
-                    "can't add column '{codes_name}' for the missing values of '{name}': the \
-                     file already has a column of that name"
-                )));
+                return Err(ReadError::MissingCodesName {
+                    column: name.to_string(),
+                    codes_name,
+                });
             }
             Ok(Some(codes_name))
         })
@@ -515,7 +483,7 @@ mod tests {
         assert_eq!(select(&["a", "b", "c"], &["c", "a"]).unwrap(), [2, 0]);
         assert_eq!(select(&["a", "b", "c"], &[]).unwrap(), [0, 1, 2]);
         let error = error(select(&["a", "b"], &["a", "z"]));
-        assert_eq!(error, "not found: z");
+        assert_eq!(error, "the file has no column named \"z\"");
     }
 
     #[test]
@@ -552,14 +520,14 @@ mod tests {
     #[test]
     fn missing_codes_of_a_column_that_cannot_have_them_are_an_error() {
         let names = ["x", "text", "text_missing"];
-        assert!(error(codes(&names, Some(&["text"]))).contains("\"text\", which can't have"));
-        assert!(error(codes(&names, Some(&["z"]))).contains("\"z\", which doesn't exist"));
+        assert!(error(codes(&names, Some(&["text"]))).contains("\"text\" can't have"));
+        assert!(error(codes(&names, Some(&["z"]))).contains("no column named \"z\""));
     }
 
     #[test]
     fn a_column_named_like_the_missing_codes_of_another_is_an_error() {
         let names = ["x", "y", "x_missing"];
-        assert!(error(codes(&names, None)).contains("can't add column 'x_missing'"));
+        assert!(error(codes(&names, None)).contains("has a column named \"x_missing\""));
         assert_eq!(codes(&names, Some(&["y"])).unwrap().len(), 3);
     }
 }

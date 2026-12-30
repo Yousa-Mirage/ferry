@@ -77,3 +77,15 @@ without_invalid_text_warnings <- function(expr) {
     }
   )
 }
+
+# Expect that reading a file with `code` fails as it is damaged, with what the
+# parser found, which users aren't shown, matching `detail`.
+expect_damaged <- function(code, detail) {
+  error <- expect_error({{ code }}, class = "ferry_error_damaged")
+  expect_match(error$detail, detail)
+}
+
+# Expect that reading a file with `code` fails as it ends too early.
+expect_truncated <- function(code) {
+  expect_error({{ code }}, class = "ferry_error_truncated")
+}

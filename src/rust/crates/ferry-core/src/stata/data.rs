@@ -2,8 +2,9 @@
 
 use crate::ScanOptions;
 use crate::diagnostics::TextTally;
+use crate::error::ReadResult;
 use crate::output::{
-    Batches, NumberLabels, OutputColumn, ReadResult, RowDecoder, TextDecoder, missing_code_columns,
+    Batches, NumberLabels, OutputColumn, RowDecoder, TextDecoder, missing_code_columns,
     select_columns,
 };
 use crate::parallel::FixedRows;

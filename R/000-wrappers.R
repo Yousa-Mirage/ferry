@@ -40,9 +40,9 @@ NULL
 #' Read the data of a SAS/Stata/SPSS file.
 #'
 #' `options` is the named list of read options built by `read_impl()`. Returns
-#' a list: `columns`, a named list with a vector each, and `n_rows`. The read
-#' records its warnings in `warnings`, which R creates first so that it has
-#' them even when this call fails.
+#' a list: `columns`, a named list with a vector each, and `n_rows`; or only
+#' `failure` if the read failed (see `abort_read()`). The read its
+#' warnings in `warnings`, which R creates first so that it has them even then.
 #' @noRd
 `readstat_columns` <- function(`path`, `format`, `options`, `warnings`) {
   `warnings` <- .savvy_extract_ptr(`warnings`, "ferry::ReadWarnings")
@@ -61,7 +61,8 @@ NULL
 #' `catalog_file` is a SAS format catalog with the value labels, or `NULL`;
 #' `encoding` the text encoding of a Stata file, or `NULL`. Returns a named
 #' list: the file-level fields, the variables table as a list of columns, and
-#' the value labels and SPSS missing values as named lists keyed by variable.
+#' the value labels and SPSS missing values as named lists keyed by variable; or
+#' only `failure`, as `readstat_columns()`.
 #' The warnings are recorded in `warnings`, as by `readstat_columns()`.
 #' @noRd
 `readstat_metadata` <- function(`path`, `format`, `warnings`, `catalog_file` = NULL, `encoding` = NULL) {

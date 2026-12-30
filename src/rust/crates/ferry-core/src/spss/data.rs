@@ -1,7 +1,8 @@
 //! The rows of an SPSS .sav or .zsav file's data.
 
 use crate::ScanOptions;
-use crate::output::{Batches, ReadResult, RowDecoder};
+use crate::error::ReadResult;
+use crate::output::{Batches, RowDecoder};
 use crate::parallel::FixedRows;
 use crate::source::ReadSource;
 use crate::spss::columns::columns;

@@ -10,7 +10,7 @@ pub fn read_header<R: Read>(reader: &mut R) -> Result<Header> {
 
     let rec_type = &buf[0..4];
     if rec_type != b"$FL2" && rec_type != b"$FL3" {
-        return Err(Error::Parse("invalid SPSS header".to_string()));
+        return Err(Error::NotSpss);
     }
 
     let layout_little = read_i32(&buf[64..68], Endian::Little);

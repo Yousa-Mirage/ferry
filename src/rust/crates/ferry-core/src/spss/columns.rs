@@ -2,9 +2,9 @@
 
 use crate::ScanOptions;
 use crate::diagnostics::TextTally;
+use crate::error::ReadResult;
 use crate::output::{
-    NumberLabels, OutputColumn, ReadResult, TextDecoder, append_number, missing_code_columns,
-    select_columns,
+    NumberLabels, OutputColumn, TextDecoder, append_number, missing_code_columns, select_columns,
 };
 use crate::spss::spss_time;
 use crate::spss::types::{
