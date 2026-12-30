@@ -19,6 +19,7 @@
 ^jarl\.toml$
 ^justfile$
 ^tools/build-site\.R$
+^tools/checks$
 ^tools/download-fixtures\.R$
 ^tools/readstat-cases$
 ^[^/]*\.xml$
