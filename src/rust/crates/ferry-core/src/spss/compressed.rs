@@ -37,6 +37,10 @@ pub(crate) fn batches(
     };
     // Rows can be much longer than the columns that are read of them.
     let kept = decoder.keep_only_cells();
+    // To uncompress rows in parallel, one thread has to go over all of them
+    // first, to find where the ones of each batch start. If it keeps little of
+    // them, it can as well uncompress that, which takes less memory.
+    let index = threads > 1 && decoder.row_len() > row_len / 8;
     let compressed =
         CompressedRows::open(source.as_ref(), metadata, reader.header(), &kept, threads)?;
     let row_count = plausible_rows(rows.len(), row_len, source.byte_len()?, MAX_COMPRESSION);
@@ -49,6 +53,7 @@ pub(crate) fn batches(
             recorded: metadata.row_count,
             batch_rows,
             batches: threads,
+            index,
         },
         decoder,
         parallel: threads > 1,
@@ -74,7 +79,14 @@ pub(crate) fn batches(
     Ok(Batches::new(schema, row_count, batches))
 }
 
-/// The rows of a compressed file, uncompressed in groups of a few batches.
+/// The rows of a batch.
+enum BatchRows {
+    Uncompressed(Vec<u8>),
+    /// This many rows, in memory but compressed.
+    Compressed(Box<CompressedRows>, usize),
+}
+
+/// The rows of a compressed file, in groups of a few batches.
 struct RowGroups {
     rows: CompressedRows,
     to_skip: usize,
@@ -84,11 +96,13 @@ struct RowGroups {
     batch_rows: usize,
     /// Batches in a group.
     batches: usize,
+    /// Whether to only find where the rows of each batch are.
+    index: bool,
 }
 
 impl RowGroups {
-    /// The rows of the next group, one buffer per batch: none at the end.
-    fn next_group(&mut self) -> Result<Vec<Vec<u8>>> {
+    /// The batches of the next group: none at the end.
+    fn next_group(&mut self) -> Result<Vec<BatchRows>> {
         if self.to_skip > 0 {
             let n = self.rows.skip_rows(self.to_skip)?;
             self.check_read(n, self.to_skip)?;
@@ -97,11 +111,17 @@ impl RowGroups {
         let mut group = Vec::with_capacity(self.batches);
         while group.len() < self.batches && self.remaining > 0 {
             let want = self.batch_rows.min(self.remaining);
-            let mut rows = Vec::with_capacity(want * self.rows.kept_len);
-            let n = self.rows.read_rows(&mut rows, want)?;
+            let (n, batch) = if self.index {
+                let (n, rows) = self.rows.index_rows(want)?;
+                (n, BatchRows::Compressed(Box::new(rows), n))
+            } else {
+                let mut rows = Vec::with_capacity(want * self.rows.kept_len);
+                let n = self.rows.read_rows(&mut rows, want)?;
+                (n, BatchRows::Uncompressed(rows))
+            };
             self.check_read(n, want)?;
             self.remaining -= want;
-            group.push(rows);
+            group.push(batch);
         }
         Ok(group)
     }
@@ -119,16 +139,16 @@ impl RowGroups {
     }
 }
 
-/// The batches of a compressed file, in groups. Its rows have to be uncompressed
-/// in order, as nothing says where one starts, but can then be decoded in
-/// parallel: while the batches of one group are decoded, the rows of the next
-/// are uncompressed.
+/// The batches of a compressed file, in groups. One thread has to go over its
+/// rows in order, as nothing says where one starts, but they can then be
+/// decoded in parallel: while the batches of one group are, it goes over the
+/// next.
 struct BatchGroups {
     input: RowGroups,
     decoder: RowDecoder,
     parallel: bool,
-    /// The rows to decode next, which have been read ahead.
-    group: Vec<Vec<u8>>,
+    /// The batches to decode next, which have been read ahead.
+    group: Vec<BatchRows>,
     /// What stopped the rows from being read, once the ones before it are out.
     failed: Option<ReadError>,
 }
@@ -141,29 +161,52 @@ impl BatchGroups {
         }
         let group = std::mem::take(&mut self.group);
         let (input, decoder) = (&mut self.input, &self.decoder);
-        let decode = |rows: &Vec<u8>| {
-            let mut batch = decoder.batch(rows.len() / decoder.row_len());
-            batch.push(rows);
-            batch.finish()
-        };
+        let decode = |rows: BatchRows| decode_batch(rows, decoder);
         if !self.parallel {
-            let decoded = group.iter().map(decode).collect();
+            let decoded = group.into_iter().map(decode).collect();
             let next = input.next_group();
             self.set_next(next);
             return decoded;
         }
         let (next, decoded) = rayon::join(
             || input.next_group(),
-            || group.par_iter().map(decode).collect::<ReadResult<Vec<_>>>(),
+            || {
+                let batches = group.into_par_iter().map(decode);
+                batches.collect::<ReadResult<Vec<_>>>()
+            },
         );
         self.set_next(next);
         decoded
     }
 
-    fn set_next(&mut self, group: Result<Vec<Vec<u8>>>) {
+    fn set_next(&mut self, group: Result<Vec<BatchRows>>) {
         match group {
             Ok(group) => self.group = group,
             Err(e) => self.failed = Some(e.into()),
+        }
+    }
+}
+
+fn decode_batch(rows: BatchRows, decoder: &RowDecoder) -> ReadResult<RecordBatch> {
+    match rows {
+        BatchRows::Uncompressed(rows) => {
+            let mut batch = decoder.batch(rows.len() / decoder.row_len());
+            batch.push(&rows);
+            batch.finish()
+        }
+        BatchRows::Compressed(mut rows, n_rows) => {
+            let mut batch = decoder.batch(n_rows);
+            let block_rows = decoder.block_rows().min(n_rows);
+            let mut block = Vec::with_capacity(block_rows * decoder.row_len());
+            while batch.rows() < n_rows {
+                block.clear();
+                let n = rows.read_rows(&mut block, block_rows.min(n_rows - batch.rows()))?;
+                if n == 0 {
+                    return Err(ReadError::Bug("indexed rows are missing".to_string()));
+                }
+                batch.push(&block);
+            }
+            batch.finish()
         }
     }
 }
@@ -187,18 +230,23 @@ enum BytecodeBlocks {
         ahead: usize,
         pending: VecDeque<Vec<u8>>,
     },
+    /// Blocks that have been read.
+    Loaded(VecDeque<Block>),
 }
+
+/// A block of bytecode, shared by the batches whose rows are in it.
+type Block = Arc<Vec<u8>>;
 
 impl BytecodeBlocks {
     /// The next block of bytecode, or `None` at the end of the data.
-    fn next_block(&mut self) -> Result<Option<Vec<u8>>> {
+    fn next_block(&mut self) -> Result<Option<Block>> {
         match self {
             BytecodeBlocks::Sav { reader } => {
                 let mut block = Vec::with_capacity(SAV_READ_BLOCK);
                 (&mut *reader)
                     .take(SAV_READ_BLOCK as u64)
                     .read_to_end(&mut block)?;
-                Ok((!block.is_empty()).then_some(block))
+                Ok((!block.is_empty()).then(|| Arc::new(block)))
             }
             BytecodeBlocks::Zsav {
                 reader,
@@ -222,8 +270,9 @@ impl BytecodeBlocks {
                         .collect::<Result<Vec<_>>>()?;
                     pending.extend(inflated);
                 }
-                Ok(pending.pop_front())
+                Ok(pending.pop_front().map(Arc::new))
             }
+            BytecodeBlocks::Loaded(blocks) => Ok(blocks.pop_front()),
         }
     }
 }
@@ -248,11 +297,13 @@ fn inflate_zsav_block(compressed: &[u8], size: usize) -> Result<Vec<u8>> {
 pub(crate) struct CompressedRows {
     blocks: BytecodeBlocks,
     stream: SavRowStream,
-    block: Vec<u8>,
+    block: Block,
     block_pos: usize,
+    /// The blocks after `block` that were gone over since `index_rows()` began.
+    indexed: Option<VecDeque<Block>>,
     record_len: usize,
     /// The parts of a row, and the bytes of those that are kept.
-    parts: Vec<RowPart>,
+    parts: Arc<[RowPart]>,
     kept_len: usize,
     done: bool,
     /// The file ended without the code that ends the data of a .sav.
@@ -294,10 +345,11 @@ impl CompressedRows {
         Ok(Self {
             blocks,
             stream: SavRowStream::new(header.endian, header.bias),
-            block: Vec::new(),
+            block: Block::default(),
             block_pos: 0,
+            indexed: None,
             record_len,
-            parts: row_parts(record_len, kept),
+            parts: row_parts(record_len, kept).into(),
             kept_len: kept.iter().map(Range::len).sum(),
             done: false,
             cut_off: false,
@@ -308,16 +360,29 @@ impl CompressedRows {
     /// Append what is kept of up to `max_rows` rows to `out`; returns how many
     /// rows were added (fewer only at the end of the data).
     pub(crate) fn read_rows(&mut self, out: &mut Vec<u8>, max_rows: usize) -> Result<usize> {
+        // Whole rows are uncompressed many at a time, but few enough to stay in
+        // the CPU's cache since they were allocated.
+        const RUN_BYTES: usize = 64 << 10;
+        let whole_rows = self.kept_len == self.record_len;
+        let run_rows = if whole_rows {
+            (RUN_BYTES / self.record_len.max(1)).max(1)
+        } else {
+            1
+        };
         let mut added = 0;
-        while added < max_rows {
+        while added < max_rows && !self.done {
+            let rows = run_rows.min(max_rows - added);
             let start = out.len();
-            out.resize(start + self.kept_len, 0);
-            if !self.read_row(Some(&mut out[start..]))? {
-                // Drop the partial row.
-                out.truncate(start);
-                break;
-            }
-            added += 1;
+            out.resize(start + rows * self.kept_len, 0);
+            let read = if whole_rows {
+                let len = self.run(rows * self.record_len, Some(&mut out[start..]))?;
+                self.end_row(len)
+            } else {
+                usize::from(self.read_parts(&mut out[start..])?)
+            };
+            // Drop a partial row.
+            out.truncate(start + read * self.kept_len);
+            added += read;
         }
         Ok(added)
     }
@@ -325,70 +390,97 @@ impl CompressedRows {
     /// Skip up to `max_rows` rows; returns how many there were (fewer only at
     /// the end of the data).
     pub(crate) fn skip_rows(&mut self, max_rows: usize) -> Result<usize> {
-        let mut skipped = 0;
-        while skipped < max_rows && self.read_row(None)? {
-            skipped += 1;
-        }
-        Ok(skipped)
+        let max_rows = max_rows.min(usize::MAX / self.record_len.max(1));
+        let len = self.run(max_rows * self.record_len, None)?;
+        Ok(self.end_row(len))
     }
 
-    /// Write what is kept of the next row to `out`, or skip the row if there
-    /// is none. `false` if the data ends before the end of a row.
-    fn read_row(&mut self, mut out: Option<&mut [u8]>) -> Result<bool> {
-        if self.done {
-            return Ok(false);
-        }
-        let whole_row = [RowPart {
-            len: self.record_len,
-            kept: false,
-        }];
-        let parts = match out {
-            Some(_) => &self.parts[..],
-            None => &whole_row[..],
+    /// Skip up to `max_rows` rows, and return how many there were, and a reader
+    /// of these rows, which are in memory.
+    fn index_rows(&mut self, max_rows: usize) -> Result<(usize, Self)> {
+        let (stream, block) = (self.stream.clone(), Arc::clone(&self.block));
+        let block_pos = self.block_pos;
+        self.indexed = Some(VecDeque::new());
+        let n = self.skip_rows(max_rows)?;
+        let rows = Self {
+            blocks: BytecodeBlocks::Loaded(self.indexed.take().unwrap_or_default()),
+            stream,
+            block,
+            block_pos,
+            indexed: None,
+            record_len: self.record_len,
+            parts: Arc::clone(&self.parts),
+            kept_len: self.kept_len,
+            done: false,
+            cut_off: false,
+            ended_in_row: false,
         };
+        Ok((n, rows))
+    }
+
+    /// Write what is kept of the next row to `out`. `false` if the data ends
+    /// before the end of the row.
+    fn read_parts(&mut self, out: &mut [u8]) -> Result<bool> {
+        let parts = Arc::clone(&self.parts);
         // Bytes of the row that are done, and of `out` that are written.
         let (mut row_pos, mut out_pos) = (0, 0);
-        for part in parts {
-            let mut part_pos = 0;
-            loop {
-                let (input, input_pos) = (&self.block[..], &mut self.block_pos);
-                let status = match &mut out {
-                    Some(out) if part.kept => {
-                        let out = &mut out[out_pos..out_pos + part.len];
-                        self.stream.decompress(input, input_pos, out, &mut part_pos)
-                    }
-                    _ => self.stream.skip(input, input_pos, part.len, &mut part_pos),
-                };
-                match status {
-                    StreamStatus::Finished => break,
-                    StreamStatus::NeedData => match self.blocks.next_block()? {
-                        Some(block) => {
-                            self.block = block;
-                            self.block_pos = 0;
-                        }
-                        None => {
-                            self.done = true;
-                            self.cut_off = matches!(self.blocks, BytecodeBlocks::Sav { .. });
-                            // With a code whose value is missing, the row has begun too.
-                            self.ended_in_row = row_pos + part_pos > 0
-                                || self.block_pos < self.block.len()
-                                || self.stream.control_i < 8;
-                            return Ok(false);
-                        }
-                    },
-                    StreamStatus::FinishedAll => {
-                        self.done = true;
-                        self.ended_in_row = row_pos + part_pos > 0;
-                        return Ok(false);
-                    }
-                }
-            }
-            row_pos += part.len;
-            if part.kept {
+        for part in parts.iter() {
+            let len = if part.kept {
+                let start = out_pos;
                 out_pos += part.len;
+                self.run(part.len, Some(&mut out[start..out_pos]))?
+            } else {
+                self.run(part.len, None)?
+            };
+            row_pos += len;
+            if len < part.len {
+                self.end_row(row_pos);
+                return Ok(false);
             }
         }
         Ok(true)
+    }
+
+    /// The whole rows in `len` bytes, the last ones read. If there is part of
+    /// another, the data ended in it.
+    fn end_row(&mut self, len: usize) -> usize {
+        self.ended_in_row |= !len.is_multiple_of(self.record_len.max(1));
+        len / self.record_len.max(1)
+    }
+
+    /// Uncompress the next `len` bytes of the rows to `out`, or skip them if
+    /// there is none. Returns how many there were: fewer only at the end of
+    /// the data.
+    fn run(&mut self, len: usize, mut out: Option<&mut [u8]>) -> Result<usize> {
+        let mut pos = 0;
+        while !self.done {
+            let (input, input_pos) = (&self.block[..], &mut self.block_pos);
+            let status = match &mut out {
+                Some(out) => self.stream.decompress(input, input_pos, out, &mut pos),
+                None => self.stream.skip(input, input_pos, len, &mut pos),
+            };
+            match status {
+                StreamStatus::Finished => break,
+                StreamStatus::NeedData => match self.blocks.next_block()? {
+                    Some(block) => {
+                        if let Some(indexed) = &mut self.indexed {
+                            indexed.push_back(Arc::clone(&block));
+                        }
+                        self.block = block;
+                        self.block_pos = 0;
+                    }
+                    None => {
+                        self.done = true;
+                        self.cut_off = matches!(self.blocks, BytecodeBlocks::Sav { .. });
+                        // With a code whose value is missing, a row has begun too.
+                        self.ended_in_row =
+                            self.block_pos < self.block.len() || self.stream.control_i < 8;
+                    }
+                },
+                StreamStatus::FinishedAll => self.done = true,
+            }
+        }
+        Ok(pos)
     }
 }
 
@@ -422,34 +514,40 @@ fn row_parts(row_len: usize, kept: &[Range<usize>]) -> Vec<RowPart> {
 }
 
 enum StreamStatus {
-    /// The input ends before the part of the row does.
+    /// The input ends before the bytes asked for do.
     NeedData,
-    /// The part of the row is done.
+    /// The bytes asked for are done.
     Finished,
     /// The data ends here.
     FinishedAll,
 }
 
+#[derive(Clone)]
 struct SavRowStream {
     control_chunk: [u8; 8],
     control_i: usize,
-    missing_bytes: [u8; 8],
-    bias: f64,
-    endian: Endian,
+    /// What each code stands for, but for 0, 252 and 253.
+    values: Arc<[[u8; 8]; 256]>,
 }
 
 impl SavRowStream {
     fn new(endian: Endian, bias: f64) -> Self {
-        let missing_bytes = match endian {
-            Endian::Little => SAV_MISSING_DOUBLE.to_le_bytes(),
-            Endian::Big => SAV_MISSING_DOUBLE.to_be_bytes(),
+        let to_bytes = |bits: u64| match endian {
+            Endian::Little => bits.to_le_bytes(),
+            Endian::Big => bits.to_be_bytes(),
         };
+        let mut values = [[0; 8]; 256];
+        for (value, code) in values.iter_mut().zip(0..=u8::MAX) {
+            *value = match code {
+                254 => [b' '; 8],
+                255 => to_bytes(SAV_MISSING_DOUBLE),
+                _ => to_bytes((f64::from(code) - bias).to_bits()),
+            };
+        }
         Self {
             control_chunk: [0u8; 8],
             control_i: 8,
-            missing_bytes,
-            bias,
-            endian,
+            values: Arc::new(values),
         }
     }
 
@@ -469,7 +567,13 @@ impl SavRowStream {
         true
     }
 
-    /// Go over `len` bytes of a row, of which `done` are, without writing them.
+    /// Whether the next 8 codes are all left, and none of them ends the data.
+    #[inline]
+    fn has_whole_chunk(&self) -> bool {
+        self.control_i == 0 && !self.control_chunk.contains(&252)
+    }
+
+    /// Go over `len` bytes of rows, of which `done` are, without writing them.
     fn skip(
         &mut self,
         input: &[u8],
@@ -485,14 +589,16 @@ impl SavRowStream {
                 return StreamStatus::NeedData;
             }
 
-            // Usually, each of 8 codes is a value: skip them at once.
-            if self.control_i == 0 && len - *done >= 64 {
-                let codes = &self.control_chunk;
-                let values = codes.iter().all(|&code| code != 0 && code != 252);
-                let stored = 8 * codes.iter().filter(|&&code| code == 253).count();
-                if values && *input_offset + stored <= input.len() {
+            // Usually, skip the values of 8 codes at once.
+            if len - *done >= 64 && self.has_whole_chunk() {
+                let count = |is: fn(u8) -> bool| {
+                    let codes = self.control_chunk.iter();
+                    codes.map(|&code| usize::from(is(code))).sum::<usize>()
+                };
+                let stored = 8 * count(|code| code == 253);
+                if *input_offset + stored <= input.len() {
                     *input_offset += stored;
-                    *done += 64;
+                    *done += 8 * count(|code| code != 0);
                     self.control_i = 8;
                     continue;
                 }
@@ -519,7 +625,7 @@ impl SavRowStream {
         }
     }
 
-    /// Write a part of a row to `out`, of which `out_offset` bytes are.
+    /// Write the next bytes of rows to `out`, of which `out_offset` bytes are.
     fn decompress(
         &mut self,
         input: &[u8],
@@ -535,44 +641,54 @@ impl SavRowStream {
                 return StreamStatus::NeedData;
             }
 
-            while self.control_i < 8 {
+            // Usually, write the values of 8 codes at once.
+            if self.has_whole_chunk()
+                && let Some(stored) = input.get(*input_offset..*input_offset + 64)
+                && let Some(cells) = out.get_mut(*out_offset..*out_offset + 64)
+            {
+                let (stored, cells) = (stored.as_chunks::<8>().0, cells.as_chunks_mut::<8>().0);
+                let (mut used, mut written) = (0, 0);
+                // Without branches, as which codes come next is random: a code
+                // to be ignored is written too, but then overwritten.
+                for &code in &self.control_chunk {
+                    let is_stored = code == 253;
+                    cells[written] = if is_stored {
+                        stored[used]
+                    } else {
+                        self.values[usize::from(code)]
+                    };
+                    used += usize::from(is_stored);
+                    written += usize::from(code != 0);
+                }
+                *input_offset += 8 * used;
+                *out_offset += 8 * written;
+                self.control_i = 8;
+                continue;
+            }
+
+            while self.control_i < 8 && *out_offset < out.len() {
                 let code = self.control_chunk[self.control_i];
-                self.control_i += 1;
+                let cell = *out_offset..*out_offset + 8;
                 match code {
                     0 => {}
-                    252 => return StreamStatus::FinishedAll,
+                    252 => {
+                        self.control_i += 1;
+                        return StreamStatus::FinishedAll;
+                    }
                     253 => {
-                        if *input_offset + 8 > input.len() {
-                            self.control_i -= 1;
+                        let Some(value) = input.get(*input_offset..*input_offset + 8) else {
                             return StreamStatus::NeedData;
-                        }
-                        out[*out_offset..*out_offset + 8]
-                            .copy_from_slice(&input[*input_offset..*input_offset + 8]);
+                        };
+                        out[cell].copy_from_slice(value);
                         *input_offset += 8;
                         *out_offset += 8;
                     }
-                    254 => {
-                        out[*out_offset..*out_offset + 8].fill(b' ');
-                        *out_offset += 8;
-                    }
-                    255 => {
-                        out[*out_offset..*out_offset + 8].copy_from_slice(&self.missing_bytes);
-                        *out_offset += 8;
-                    }
-                    v => {
-                        let fp = (v as f64) - self.bias;
-                        let bytes = match self.endian {
-                            Endian::Little => fp.to_le_bytes(),
-                            Endian::Big => fp.to_be_bytes(),
-                        };
-                        out[*out_offset..*out_offset + 8].copy_from_slice(&bytes);
+                    _ => {
+                        out[cell].copy_from_slice(&self.values[usize::from(code)]);
                         *out_offset += 8;
                     }
                 }
-
-                if *out_offset >= out.len() {
-                    return StreamStatus::Finished;
-                }
+                self.control_i += 1;
             }
         }
     }
@@ -832,6 +948,31 @@ mod tests {
                         .copied()
                         .collect();
                     assert_eq!(out, expected, "{kept:?}, {skip} rows skipped");
+
+                    // Found by one reader, and read by others, in another order.
+                    let mut reader = open().unwrap();
+                    reader.skip_rows(skip).unwrap();
+                    let mut batches = Vec::new();
+                    for n in [7, 7, 7] {
+                        batches.push(reader.index_rows(n).unwrap());
+                    }
+                    let n_rows: Vec<usize> = batches.iter().map(|(n, _)| *n).collect();
+                    let left = [
+                        20 - skip,
+                        13_usize.saturating_sub(skip),
+                        6_usize.saturating_sub(skip),
+                    ];
+                    assert_eq!(n_rows, left.map(|n| n.min(7)));
+                    let read = batches.into_iter().rev().map(|(n, mut rows)| {
+                        let mut out = Vec::new();
+                        // One row, then the others.
+                        let first = rows.read_rows(&mut out, n.min(1)).unwrap();
+                        assert_eq!(first + rows.read_rows(&mut out, n - first).unwrap(), n);
+                        out
+                    });
+                    let mut read: Vec<Vec<u8>> = read.collect();
+                    read.reverse();
+                    assert_eq!(read.concat(), expected, "{kept:?}, {skip} rows skipped");
                 }
             }
         }
