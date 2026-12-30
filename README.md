@@ -11,6 +11,7 @@
 [![GitHub
 Stars](https://img.shields.io/github/stars/Yousa-Mirage/ferry?style=social)](https://github.com/Yousa-Mirage/ferry)
 [![R-CMD-check](https://github.com/Yousa-Mirage/ferry/actions/workflows/R-CMD-check.yaml/badge.svg)](https://github.com/Yousa-Mirage/ferry/actions/workflows/R-CMD-check.yaml)
+[![Codecov](https://codecov.io/gh/Yousa-Mirage/ferry/graph/badge.svg)](https://app.codecov.io/gh/Yousa-Mirage/ferry)
 [![License:
 MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 

@@ -1,0 +1,52 @@
+# Measure which R and Rust code the tests run, and upload it to Codecov.
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+
+name: test-coverage
+
+jobs:
+  test-coverage:
+    runs-on: ubuntu-latest
+
+    # Codecov knows by the id-token who uploads, without a secret.
+    permissions:
+      contents: read
+      id-token: write
+
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: llvm-tools
+
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          extra-packages: any::covr, any::xml2
+
+      - name: Cache the test fixtures
+        uses: actions/cache@v6
+        with:
+          path: tests/testthat/fixtures
+          key: fixtures-coverage-${{ hashFiles('tests/testthat/helper-fixtures.R') }}
+
+      - name: Run the tests
+        run: tools/checks/coverage.sh coverage
+
+      # Pull requests from forks get no id-token, and need none.
+      - uses: codecov/codecov-action@v7
+        with:
+          files: coverage/r.xml,coverage/rust.lcov
+          disable_search: true
+          use_oidc: ${{ !github.event.pull_request.head.repo.fork }}
+          fail_ci_if_error: ${{ github.event_name != 'pull_request' }}
