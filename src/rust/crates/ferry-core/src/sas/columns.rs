@@ -77,14 +77,31 @@ pub(crate) fn columns(
         metadata.columns[i].col_type == ColumnType::Numeric
     })?;
     let catalog = catalog.filter(|_| opts.value_labels_as_strings);
+    // The sets of value labels in use, by the names of their formats: many
+    // columns can have one.
+    let mut number_sets = HashMap::new();
+    let mut text_sets = HashMap::new();
 
     let mut columns = Vec::with_capacity(selected.len());
     for (&i, codes_name) in selected.iter().zip(codes) {
         let column = &metadata.columns[i];
-        let labels = catalog.and_then(|catalog| catalog_format(catalog, &column.format));
+        let set = catalog.and_then(|catalog| catalog_format(catalog, &column.format));
         let values = match column.col_type {
-            ColumnType::Numeric => number_column(column, endian, labels),
+            ColumnType::Numeric => {
+                let kind = time_kind(&column.format);
+                // Labels apply to plain numbers, not e.g. to dates.
+                let set = set.filter(|_| kind.is_none());
+                let labels = set.map(|(name, labels)| {
+                    let new = || Arc::new(number_labels(labels));
+                    Arc::clone(number_sets.entry(name).or_insert_with(new))
+                });
+                number_column(column, endian, kind, labels)
+            }
             ColumnType::Character => {
+                let labels = set.map(|(name, labels)| {
+                    let new = || Arc::new(text_labels(labels));
+                    Arc::clone(text_sets.entry(name).or_insert_with(new))
+                });
                 let tally = {
                     let name = column.name.clone();
                     let encoding = get_encoding(metadata.encoding_byte);
@@ -118,37 +135,49 @@ fn field(column: &Column) -> Range<usize> {
     column.offset..column.offset + column.length
 }
 
-/// A numeric column. The labels of a catalog apply to plain numbers, not e.g.
-/// to dates; values without one are written out as text.
+/// The labels of numbers in a set of a catalog. Those of missing values never
+/// apply, as these values are null.
+fn number_labels(labels: &[(CatalogKey, String)]) -> NumberLabels {
+    let labels = labels.iter().filter_map(|(key, label)| match key {
+        CatalogKey::Numeric(value) => Some((*value, label.clone())),
+        _ => None,
+    });
+    labels.collect()
+}
+
+/// The labels of texts in a set of a catalog.
+fn text_labels(labels: &[(CatalogKey, String)]) -> HashMap<String, String> {
+    let labels = labels.iter().filter_map(|(key, label)| match key {
+        CatalogKey::Text(value) => Some((value.clone(), label.clone())),
+        _ => None,
+    });
+    labels.collect()
+}
+
+/// A numeric column of dates or times of this `kind`, or of plain numbers. Of
+/// these, those without a label are written out as text if there are `labels`.
 fn number_column(
     column: &Column,
     endian: Endian,
-    labels: Option<&[(CatalogKey, String)]>,
+    kind: Option<TimeKind>,
+    labels: Option<Arc<NumberLabels>>,
 ) -> OutputColumn {
     let name = column.name.as_str();
     let field = field(column);
     let read = move |cell: &[u8]| decode_number(endian, cell);
-    match (time_kind(&column.format), labels) {
+    match (kind, labels) {
         (Some(kind), _) => OutputColumn::times(name, field, kind, move |b| {
             read(b).map(|value| sas_time(kind, value))
         }),
         (None, None) => OutputColumn::values::<Float64Type>(name, field, read),
-        (None, Some(labels)) => {
-            // Labels of missing values never apply: those values are null.
-            let labels = labels.iter().filter_map(|(key, label)| match key {
-                CatalogKey::Numeric(v) => Some((*v, label.clone())),
-                _ => None,
-            });
-            let labels: Arc<NumberLabels> = Arc::new(labels.collect());
-            OutputColumn::text(name, field, move || {
-                let labels = Arc::clone(&labels);
-                let mut buf = String::new();
-                move |cell, out| match read(cell) {
-                    Some(value) => labels.append(value, &mut buf, out),
-                    None => out.append_null(),
-                }
-            })
-        }
+        (None, Some(labels)) => OutputColumn::text(name, field, move || {
+            let labels = Arc::clone(&labels);
+            let mut buf = String::new();
+            move |cell, out| match read(cell) {
+                Some(value) => labels.append(value, &mut buf, out),
+                None => out.append_null(),
+            }
+        }),
     }
 }
 
@@ -156,16 +185,9 @@ fn text_column(
     column: &Column,
     encoding_byte: u8,
     null_if_empty: bool,
-    labels: Option<&[(CatalogKey, String)]>,
+    labels: Option<Arc<HashMap<String, String>>>,
     tally: impl Fn(BatchDiagnostics) -> TextTally + Send + Sync + 'static,
 ) -> OutputColumn {
-    let labels: Option<Arc<HashMap<String, String>>> = labels.map(|labels| {
-        let labels = labels.iter().filter_map(|(key, label)| match key {
-            CatalogKey::Text(value) => Some((value.clone(), label.clone())),
-            _ => None,
-        });
-        Arc::new(labels.collect())
-    });
     OutputColumn::reporting_text(column.name.as_str(), field(column), move |diagnostics| {
         let mut text = SasText {
             latin1: (encoding_byte == LATIN1).then(String::new),

@@ -19,22 +19,25 @@ fn catalog_key_text(key: &CatalogKey) -> String {
     }
 }
 
-/// The catalog format a column with display format `format` uses, if any.
+/// The name and the labels of the catalog format a column with display format
+/// `format` uses, if any.
 pub(crate) fn catalog_format<'a>(
     catalog: &'a CatalogMap,
     format: &str,
-) -> Option<&'a [(CatalogKey, String)]> {
+) -> Option<(&'a str, &'a [(CatalogKey, String)])> {
     let name = format.trim_end_matches('.').to_uppercase();
     if name.is_empty() {
         return None;
     }
-    catalog.get(&name).map(Vec::as_slice)
+    let (name, labels) = catalog.get_key_value(&name)?;
+    Some((name, labels))
 }
 
 /// The value labels `catalog` gives `column`: its values as text, and their
 /// labels.
 pub(crate) fn catalog_labels(catalog: &CatalogMap, column: &Column) -> Vec<(String, String)> {
-    catalog_format(catalog, &column.format)
+    let labels = catalog_format(catalog, &column.format).map(|(_, labels)| labels);
+    labels
         .unwrap_or_default()
         .iter()
         .map(|(key, label)| (catalog_key_text(key), label.clone()))

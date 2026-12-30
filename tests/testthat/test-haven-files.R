@@ -95,6 +95,24 @@ test_that("a SAS catalog labels numeric and character columns", {
   )
 })
 
+test_that("a SAS catalog labels all columns that have the same format", {
+  with_format <- function(x, format) structure(x, format.sas = format)
+  df <- data.frame(
+    number1 = with_format(c(1, 2, 3, NA), "WORKSHOP"),
+    text1 = with_format(c("f", "m", "x", ""), "$GENDER"),
+    number2 = with_format(c(2, 9, 1, 1), "WORKSHOP"),
+    text2 = with_format(c("m", "m", "f", "y"), "$GENDER"),
+    plain = c(1, 2, 1, 2)
+  )
+  path <- local_written(df, "sas7bdat")
+  catalog <- test_file("haven/sas/formats.sas7bcat")
+  expected <- read_haven(path, catalog_file = catalog, value_labels = TRUE)
+
+  expect_equal_data(read_sas(path, catalog_file = catalog), expected)
+  expect_equal(expected$number2, c("SAS", "9", "R", "R"))
+  expect_equal(expected$text2, c("Male", "Male", "Female", "y"))
+})
+
 test_that("a SAS catalog that doesn't record its encoding is read in the data file's", {
   meta <- read_sas_metadata(
     test_file("haven/sas/utf8-catalog.sas7bdat"),
