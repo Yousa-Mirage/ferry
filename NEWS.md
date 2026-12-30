@@ -5,8 +5,9 @@ First version, split off from
 
 - `read_readstat()` reads SAS (`.sas7bdat`, `.xpt`), Stata (`.dta`) and SPSS
   (`.sav`, `.zsav`, `.por`) files into tibbles, or only some of their columns
-  and rows. `read_dta()`, `read_sas()`, `read_xpt()`, `read_sav()` and
-  `read_por()` read one format.
+  and rows. `read_dta()` (or `read_stata()`), `read_sas()`, `read_xpt()`,
+  `read_sav()` and `read_por()` read one format, and `read_spss()` reads all
+  those of SPSS.
 
 - Columns have the labels of their variables as the `"label"` attribute. Value
   labels become text, or are left out with `value_labels = FALSE`.
