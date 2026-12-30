@@ -24,6 +24,7 @@ fn sas_encoding_name(encoding_byte: u8) -> Option<&'static str> {
         35 => "ISO-8859-7",
         36 => "ISO-8859-8",
         37 => "ISO-8859-9",
+        38 => "ISO-8859-10",
         39 => "ISO-8859-11",
         40 => "ISO-8859-15",
         // Code pages
@@ -70,7 +71,7 @@ fn sas_encoding_name(encoding_byte: u8) -> Option<&'static str> {
         126 => "CP936",   // Simplified Chinese
         128 => "CP1381",
         134 => "EUC-JP", // Japanese
-        136 => "CP949",
+        136 => "CP932",
         137 => "CP942",
         138 => "CP932",
         140 => "EUC-KR",
