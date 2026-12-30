@@ -44,7 +44,12 @@ pub(crate) fn batches(
     let compressed =
         CompressedRows::open(source.as_ref(), metadata, reader.header(), &kept, threads)?;
     let row_count = plausible_rows(rows.len(), row_len, source.byte_len()?, MAX_COMPRESSION);
-    let n_jobs = rows.len().div_ceil(batch_rows.saturating_mul(threads));
+    let group_batches = (GROUP_BYTES / batch_rows.saturating_mul(row_len))
+        .max(MIN_GROUP_BATCHES)
+        .min(threads);
+    let n_jobs = rows
+        .len()
+        .div_ceil(batch_rows.saturating_mul(group_batches));
     let mut groups = BatchGroups {
         input: RowGroups {
             rows: compressed,
@@ -52,7 +57,7 @@ pub(crate) fn batches(
             remaining: rows.len(),
             recorded: metadata.row_count,
             batch_rows,
-            batches: threads,
+            batches: group_batches,
             index,
         },
         decoder,
@@ -78,6 +83,12 @@ pub(crate) fn batches(
     };
     Ok(Batches::new(schema, row_count, batches))
 }
+
+/// How many bytes of rows a group of batches has at most, as long as it has
+/// `MIN_GROUP_BATCHES`: a few groups are in memory at a time, and the batches
+/// of wide files are large.
+const GROUP_BYTES: usize = 128 << 20;
+const MIN_GROUP_BATCHES: usize = 2;
 
 /// The rows of a batch.
 enum BatchRows {
