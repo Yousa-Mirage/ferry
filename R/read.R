@@ -62,6 +62,9 @@
 #' lists the warnings, and explains how rarer kinds of data are read.
 #'
 #' @param path Path to the file.
+#' @param ... The arguments after `path` must be named, such as `n_max = 10`.
+#'   In `read_readstat()`, `...` must be empty; the functions for one format take
+#'   the other arguments of `read_readstat()` here.
 #' @param col_select <[`tidy-select`][tidyselect::language]> The columns to
 #'   read, in the order you want them, selected as in `dplyr::select()`: such as
 #'   `c(id, age)`, `starts_with("inc")`, `where(is.numeric)` or `c(new = old)`,
@@ -110,6 +113,7 @@
 #' @export
 read_readstat <- function(
   path,
+  ...,
   col_select = NULL,
   skip = 0,
   n_max = NULL,
@@ -124,6 +128,7 @@ read_readstat <- function(
 ) {
   read_impl(
     path,
+    ...,
     col_select = {{ col_select }},
     skip = skip,
     n_max = n_max,
@@ -139,37 +144,30 @@ read_readstat <- function(
 }
 
 #' @rdname read_readstat
-#' @param ... Passed on to `read_readstat()`.
 #' @export
 read_dta <- function(path, ...) read_impl(path, ..., format = "stata")
 
 #' @rdname read_readstat
-#' @param ... Passed on to `read_readstat()`.
 #' @export
 read_sas <- function(path, ...) read_impl(path, ..., format = "sas")
 
 #' @rdname read_readstat
-#' @param ... Passed on to `read_readstat()`.
 #' @export
 read_xpt <- function(path, ...) read_impl(path, ..., format = "xpt")
 
 #' @rdname read_readstat
-#' @param ... Passed on to `read_readstat()`.
 #' @export
 read_sav <- function(path, ...) read_impl(path, ..., format = "spss")
 
 #' @rdname read_readstat
-#' @param ... Passed on to `read_readstat()`.
 #' @export
 read_por <- function(path, ...) read_impl(path, ..., format = "por")
 
 #' @rdname read_readstat
-#' @param ... Passed on to `read_readstat()`.
 #' @export
 read_stata <- function(path, ...) read_impl(path, ..., format = "stata")
 
 #' @rdname read_readstat
-#' @param ... Passed on to `read_readstat()`.
 #' @export
 read_spss <- function(path, ...) {
   check_path(path)
@@ -177,9 +175,12 @@ read_spss <- function(path, ...) {
 }
 
 # Shared body of the exported readers. `call` is the exported function the
-# user called, so errors name it. `col_select` is evaluated by tidyselect.
+# user called, so errors name it. `col_select` is evaluated by tidyselect. `...`
+# has what that function was given without the name of an argument, or with an
+# unknown one.
 read_impl <- function(
   path,
+  ...,
   col_select = NULL,
   skip = 0,
   n_max = NULL,
@@ -193,6 +194,7 @@ read_impl <- function(
   format = NULL,
   call = rlang::caller_env()
 ) {
+  rlang::check_dots_empty(call = call)
   file <- check_path(path, call = call)
 
   col_select <- rlang::enquo(col_select)

@@ -217,20 +217,57 @@
       Error in `read_dta()`:
       ! `col_select` can't rename a column to "a_missing": `missing_codes` adds one of that name.
 
-# arguments given in the order of haven's are an error suggesting their names
+# arguments after the path must be named
 
     Code
+      read_readstat("data.dta", x)
+    Condition
+      Error in `read_readstat()`:
+      ! `...` must be empty.
+      x Problematic argument:
+      * ..1 = x
+      i Did you forget to name an argument?
+    Code
       read_sas("data.sas7bdat", "formats.sas7bcat")
-    Condition <ferry_error_unknown_column>
+    Condition
       Error in `read_sas()`:
-      ! `col_select` names a column that isn't in 'data.sas7bdat': "formats.sas7bcat".
-      i Did you mean `catalog_file = "formats.sas7bcat"`?
+      ! `...` must be empty.
+      x Problematic argument:
+      * ..1 = "formats.sas7bcat"
+      i Did you forget to name an argument?
     Code
       read_dta("data.dta", "latin1")
-    Condition <ferry_error_unknown_column>
+    Condition
       Error in `read_dta()`:
-      ! `col_select` names a column that isn't in 'data.dta': "latin1".
-      i Did you mean `encoding = "latin1"`?
+      ! `...` must be empty.
+      x Problematic argument:
+      * ..1 = "latin1"
+      i Did you forget to name an argument?
+    Code
+      read_spss("data.sav", 1)
+    Condition
+      Error in `read_spss()`:
+      ! `...` must be empty.
+      x Problematic argument:
+      * ..1 = 1
+      i Did you forget to name an argument?
+
+# unknown and abbreviated names of arguments are an error
+
+    Code
+      read_readstat("data.dta", n_rows = 1)
+    Condition
+      Error in `read_readstat()`:
+      ! `...` must be empty.
+      x Problematic argument:
+      * n_rows = 1
+    Code
+      read_dta("data.dta", n = 1)
+    Condition
+      Error in `read_dta()`:
+      ! `...` must be empty.
+      x Problematic argument:
+      * n = 1
 
 # a column name the file has twice is an R error
 

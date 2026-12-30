@@ -141,18 +141,33 @@ test_that("a damaged file is the same error with col_select as without", {
   )
 })
 
-test_that("arguments given in the order of haven's are an error suggesting their names", {
+test_that("arguments after the path must be named", {
   withr::local_dir(withr::local_tempdir())
   suppressWarnings(haven::write_sas(data.frame(x = 1), "data.sas7bdat"))
+  haven::write_dta(data.frame(x = 1), "data.dta")
+  haven::write_sav(data.frame(x = 1), "data.sav")
+
+  expect_snapshot(
+    {
+      read_readstat("data.dta", x)
+      read_sas("data.sas7bdat", "formats.sas7bcat")
+      read_dta("data.dta", "latin1")
+      read_spss("data.sav", 1)
+    },
+    error = TRUE
+  )
+})
+
+test_that("unknown and abbreviated names of arguments are an error", {
+  withr::local_dir(withr::local_tempdir())
   haven::write_dta(data.frame(x = 1), "data.dta")
 
   expect_snapshot(
     {
-      read_sas("data.sas7bdat", "formats.sas7bcat")
-      read_dta("data.dta", "latin1")
+      read_readstat("data.dta", n_rows = 1)
+      read_dta("data.dta", n = 1)
     },
-    error = TRUE,
-    cnd_class = TRUE
+    error = TRUE
   )
 })
 

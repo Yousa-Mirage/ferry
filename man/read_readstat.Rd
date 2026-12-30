@@ -13,6 +13,7 @@
 \usage{
 read_readstat(
   path,
+  ...,
   col_select = NULL,
   skip = 0,
   n_max = NULL,
@@ -42,6 +43,10 @@ read_spss(path, ...)
 }
 \arguments{
 \item{path}{Path to the file.}
+
+\item{...}{The arguments after \code{path} must be named, such as \code{n_max = 10}.
+In \code{read_readstat()}, \code{...} must be empty; the functions for one format take
+the other arguments of \code{read_readstat()} here.}
 
 \item{col_select}{<\code{\link[tidyselect:language]{tidy-select}}> The columns to
 read, in the order you want them, selected as in \code{dplyr::select()}: such as
@@ -85,8 +90,6 @@ physical core.}
 \item{format}{The format of the file: \code{"sas"}, \code{"xpt"}, \code{"stata"}, \code{"spss"}
 (\code{.sav}, \code{.zsav}) or \code{"por"}. \code{NULL} (default) detects it from the file
 extension.}
-
-\item{...}{Passed on to \code{read_readstat()}.}
 }
 \value{
 A \link[tibble:tibble]{tibble}.

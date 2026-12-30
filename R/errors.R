@@ -176,18 +176,13 @@ unknown_column_values <- function(read) {
     }
   }
   similar <- similar_names(unknown, names)
-  meant_arg <- meant_argument(asked, read$format)
   list(
     arg = arg,
     unknown = unknown,
-    asked = asked,
     similar = similar,
-    meant_arg = meant_arg,
     n_columns = length(names),
     columns = cli::cli_vec(names, list("vec-trunc" = 5)),
-    hint = if (!is.null(meant_arg)) {
-      "Did you mean {.code {meant_arg} = {.str {asked}}}?"
-    } else if (length(similar) > 0L) {
+    hint = if (length(similar) > 0L) {
       "Did you mean {.val {similar}}?"
     } else if (length(names) > 0L) {
       "The file has {n_columns} column{?s}: {.val {columns}}."
@@ -195,19 +190,6 @@ unknown_column_values <- function(read) {
       "The file has no columns."
     }
   )
-}
-
-# The argument that `x`, given as columns, may have been meant for, or NULL:
-# haven's readers have others second.
-meant_argument <- function(x, format) {
-  if (length(x) != 1L) {
-    return(NULL)
-  }
-  if (format == "sas" && grepl("[.]sas7bcat$", x, ignore.case = TRUE)) {
-    "catalog_file"
-  } else if (format == "stata" && !is.na(readstat_encoding_name(x))) {
-    "encoding"
-  }
 }
 
 # The names of the columns of the file.
