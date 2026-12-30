@@ -85,6 +85,48 @@
       Error in `read_readstat()`:
       ! `col_select` can't name a column more than once.
 
+# URLs are an error saying to download the file
+
+    Code
+      read_sav("https://example.com/data.sav")
+    Condition
+      Error in `read_sav()`:
+      ! `path` must be a file on this computer, not a URL.
+      i Download <https://example.com/data.sav> first, e.g. with `utils::download.file()` and `mode = "wb"`.
+    Code
+      read_readstat_metadata("ftp://example.com/data.dta")
+    Condition
+      Error in `read_readstat_metadata()`:
+      ! `path` must be a file on this computer, not a URL.
+      i Download <ftp://example.com/data.dta> first, e.g. with `utils::download.file()` and `mode = "wb"`.
+
+# compressed files are an error saying to decompress them
+
+    Code
+      read_readstat("data.dta.bz2")
+    Condition
+      Error in `read_readstat()`:
+      ! 'data.dta.bz2' is compressed (bzip2).
+      i Decompress it first, and read the file that was in it.
+    Code
+      read_dta("data.dta.xz")
+    Condition
+      Error in `read_dta()`:
+      ! 'data.dta.xz' is compressed (xz).
+      i Decompress it first, and read the file that was in it.
+    Code
+      read_dta_metadata("gzip.dta")
+    Condition
+      Error in `read_dta_metadata()`:
+      ! 'gzip.dta' is compressed (gzip).
+      i Decompress it first, and read the file that was in it.
+    Code
+      read_sav("data.zip")
+    Condition
+      Error in `read_sav()`:
+      ! 'data.zip' is compressed (zip).
+      i Decompress it first, and read the file that was in it.
+
 # reader failures name the file and keep the cause
 
     Code

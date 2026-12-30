@@ -26,6 +26,40 @@ test_that("arguments are checked before reading, naming the function called", {
   )
 })
 
+test_that("URLs are an error saying to download the file", {
+  expect_snapshot(
+    {
+      read_sav("https://example.com/data.sav")
+      read_readstat_metadata("ftp://example.com/data.dta")
+    },
+    error = TRUE
+  )
+})
+
+test_that("compressed files are an error saying to decompress them", {
+  withr::local_dir(withr::local_tempdir())
+  haven::write_dta(data.frame(x = 1), "data.dta")
+  bytes <- readBin("data.dta", "raw", file.size("data.dta"))
+  writeBin(memCompress(bytes, "bzip2"), "data.dta.bz2")
+  writeBin(memCompress(bytes, "xz"), "data.dta.xz")
+  # Compressed whatever its extension.
+  gzip <- gzfile("gzip.dta", "wb")
+  writeBin(bytes, gzip)
+  close(gzip)
+  # The start of a zip file, which not every system can make.
+  writeBin(as.raw(c(0x50, 0x4b, 3, 4, 20, 0)), "data.zip")
+
+  expect_snapshot(
+    {
+      read_readstat("data.dta.bz2")
+      read_dta("data.dta.xz")
+      read_dta_metadata("gzip.dta")
+      read_sav("data.zip")
+    },
+    error = TRUE
+  )
+})
+
 test_that("reader failures name the file and keep the cause", {
   withr::local_dir(withr::local_tempdir())
   file.create("empty.dta")

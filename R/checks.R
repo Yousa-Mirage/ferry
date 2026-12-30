@@ -12,14 +12,57 @@ check_path <- function(
       call = call
     )
   }
+  if (grepl("^(https?|ftps?)://", path)) {
+    cli::cli_abort(
+      c(
+        "{.arg {arg}} must be a file on this computer, not a URL.",
+        "i" = "Download {.url {path}} first, e.g. with
+               {.fn utils::download.file} and {.code mode = \"wb\"}."
+      ),
+      call = call
+    )
+  }
   if (!file.exists(path)) {
     cli::cli_abort("File {.file {path}} doesn't exist.", call = call)
   }
   if (dir.exists(path)) {
     cli::cli_abort("{.file {path}} is a directory, not a file.", call = call)
   }
+  compression <- compression_of(path)
+  if (!is.null(compression)) {
+    cli::cli_abort(
+      c(
+        "{.file {path}} is compressed ({compression}).",
+        "i" = "Decompress it first, and read the file that was in it."
+      ),
+      call = call
+    )
+  }
   path <- enc2utf8(normalizePath(path))
   invisible(path)
+}
+
+# How file `path` is compressed, from its first bytes, whatever its extension.
+# NULL if it isn't, or can't be read, which the read itself reports. (The
+# compression that .zsav and .sas7bdat files have inside is something else.)
+compression_of <- function(path) {
+  start <- tryCatch(
+    suppressWarnings(readBin(path, "raw", 6L)),
+    error = function(cnd) raw()
+  )
+  signatures <- list(
+    gzip = as.raw(c(0x1f, 0x8b)),
+    bzip2 = charToRaw("BZh"),
+    xz = as.raw(c(0xfd, 0x37, 0x7a, 0x58, 0x5a, 0x00)),
+    zip = as.raw(c(0x50, 0x4b, 0x03, 0x04))
+  )
+  for (name in names(signatures)) {
+    signature <- signatures[[name]]
+    if (identical(utils::head(start, length(signature)), signature)) {
+      return(name)
+    }
+  }
+  NULL
 }
 
 check_whole_number <- function(
