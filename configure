@@ -68,13 +68,14 @@ fi
 # Export only what R looks up, R_init_ferry(), like ferry-win.def does on
 # Windows. Otherwise, the shared library exports every public symbol of the Rust
 # code, and so the linker has to keep code that nothing uses. This and leaving
-# out the symbol table make the library a third as large. Debug builds keep
-# everything, for debuggers.
+# out local symbols and debug information make the library a third as large. The
+# global symbols have to stay, as R CMD check looks for those of R's API. Debug
+# builds keep everything, for debuggers.
 LINK_FLAGS=""
 if [ "${PROFILE}" = "release" ]; then
   case "$(uname)" in
     Darwin) LINK_FLAGS="-Wl,-exported_symbol,_R_init_ferry -Wl,-dead_strip -Wl,-x" ;;
-    Linux) LINK_FLAGS="-Wl,--exclude-libs,ALL -Wl,--gc-sections -Wl,-s" ;;
+    Linux) LINK_FLAGS="-Wl,--exclude-libs,ALL -Wl,--gc-sections -Wl,--strip-debug -Wl,--discard-all" ;;
   esac
 fi
 
