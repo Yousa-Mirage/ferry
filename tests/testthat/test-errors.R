@@ -36,11 +36,44 @@ test_that("reader failures name the file and keep the cause", {
   )
 })
 
-test_that("an unknown column in col_select is an R error naming it", {
-  local_fixtures_dir()
+test_that("unknown columns in col_select are an error naming them", {
+  withr::local_dir(withr::local_tempdir())
+  haven::write_sav(iris, "iris.sav")
+  haven::write_sav(data.frame(x = 1), "one.sav")
 
   expect_snapshot(
-    read_readstat("stata/sample.dta", col_select = "no_such_column"),
+    {
+      read_sav("iris.sav", col_select = c("Species", "no_such_column"))
+      read_sav("iris.sav", col_select = c("nope", "{neither}"))
+      read_sav("one.sav", col_select = "nope")
+    },
+    error = TRUE
+  )
+})
+
+test_that("unknown columns with a name like that of another one suggest it", {
+  withr::local_dir(withr::local_tempdir())
+  haven::write_sav(iris, "iris.sav")
+
+  expect_snapshot(
+    {
+      read_sav("iris.sav", col_select = "species")
+      read_sav("iris.sav", col_select = c("Sepal.Lenght", "Petal.width"))
+    },
+    error = TRUE
+  )
+})
+
+test_that("arguments given in the order of haven's are an error suggesting their names", {
+  withr::local_dir(withr::local_tempdir())
+  suppressWarnings(haven::write_sas(data.frame(x = 1), "data.sas7bdat"))
+  haven::write_dta(data.frame(x = 1), "data.dta")
+
+  expect_snapshot(
+    {
+      read_sas("data.sas7bdat", "formats.sas7bcat")
+      read_dta("data.dta", "latin1")
+    },
     error = TRUE
   )
 })
@@ -202,7 +235,7 @@ test_that("missing_codes doesn't go with transport and portable files or user_na
   )
 })
 
-test_that("missing_codes naming a column that isn't in the file is an R error naming it", {
+test_that("unknown columns in missing_codes are an error naming them", {
   local_fixtures_dir()
 
   expect_snapshot(

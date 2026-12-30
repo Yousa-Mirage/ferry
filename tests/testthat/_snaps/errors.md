@@ -95,15 +95,56 @@
       Caused by error:
       ! the file ends too early; it may be truncated or damaged
 
-# an unknown column in col_select is an R error naming it
+# unknown columns in col_select are an error naming them
 
     Code
-      read_readstat("stata/sample.dta", col_select = "no_such_column")
+      read_sav("iris.sav", col_select = c("Species", "no_such_column"))
     Condition
-      Error in `read_readstat()`:
-      ! Can't read 'stata/sample.dta'.
-      Caused by error:
-      ! not found: no_such_column
+      Error in `read_sav()`:
+      ! `col_select` names a column that isn't in 'iris.sav': "no_such_column".
+      i The file has 5 columns: "Sepal.Length", "Sepal.Width", "Petal.Length", "Petal.Width", and "Species".
+    Code
+      read_sav("iris.sav", col_select = c("nope", "{neither}"))
+    Condition
+      Error in `read_sav()`:
+      ! `col_select` names columns that aren't in 'iris.sav': "nope" and "{neither}".
+      i The file has 5 columns: "Sepal.Length", "Sepal.Width", "Petal.Length", "Petal.Width", and "Species".
+    Code
+      read_sav("one.sav", col_select = "nope")
+    Condition
+      Error in `read_sav()`:
+      ! `col_select` names a column that isn't in 'one.sav': "nope".
+      i The file has 1 column: "x".
+
+# unknown columns with a name like that of another one suggest it
+
+    Code
+      read_sav("iris.sav", col_select = "species")
+    Condition
+      Error in `read_sav()`:
+      ! `col_select` names a column that isn't in 'iris.sav': "species".
+      i Did you mean "Species"?
+    Code
+      read_sav("iris.sav", col_select = c("Sepal.Lenght", "Petal.width"))
+    Condition
+      Error in `read_sav()`:
+      ! `col_select` names columns that aren't in 'iris.sav': "Sepal.Lenght" and "Petal.width".
+      i Did you mean "Sepal.Length" and "Petal.Width"?
+
+# arguments given in the order of haven's are an error suggesting their names
+
+    Code
+      read_sas("data.sas7bdat", "formats.sas7bcat")
+    Condition
+      Error in `read_sas()`:
+      ! `col_select` names a column that isn't in 'data.sas7bdat': "formats.sas7bcat".
+      i Did you mean `catalog_file = "formats.sas7bcat"`?
+    Code
+      read_dta("data.dta", "latin1")
+    Condition
+      Error in `read_dta()`:
+      ! `col_select` names a column that isn't in 'data.dta': "latin1".
+      i Did you mean `encoding = "latin1"`?
 
 # a column name the file has twice is an R error
 
@@ -323,15 +364,14 @@
       ! `missing_codes` can't be used with `user_na = TRUE`.
       i With `user_na = TRUE`, user-defined missing values are kept as values, not null.
 
-# missing_codes naming a column that isn't in the file is an R error naming it
+# unknown columns in missing_codes are an error naming them
 
     Code
       read_readstat("stata/missing_test.dta", missing_codes = "no_such_column")
     Condition
       Error in `read_readstat()`:
-      ! Can't read 'stata/missing_test.dta'.
-      Caused by error:
-      ! `missing_codes` names column "no_such_column", which doesn't exist
+      ! `missing_codes` names a column that isn't in 'stata/missing_test.dta': "no_such_column".
+      i The file has 9 columns: "var1", "var2", "var3", ..., "var8", and "var9".
 
 # missing_codes naming a column that can't have missing values is an R error
 

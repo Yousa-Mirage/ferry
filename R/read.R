@@ -241,6 +241,11 @@ read_impl <- function(
     },
     error = function(cnd) {
       warn_read(read_warnings$take(), path, format, catalog_path, call = call)
+      if (is.character(col_select) || is.character(missing_codes)) {
+        names <- column_names(file, format, encoding)
+        check_columns_exist(col_select, names, path, format, call = call)
+        check_columns_exist(missing_codes, names, path, format, call = call)
+      }
       cli::cli_abort("Can't read {.file {path}}.", parent = cnd, call = call)
     }
   )
