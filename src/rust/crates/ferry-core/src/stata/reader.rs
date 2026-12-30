@@ -6,6 +6,7 @@ use crate::stata::metadata::{label_codes, read_metadata};
 use crate::stata::types::{Header, Metadata};
 use crate::stata::value::missing_rules;
 use crate::variables::VariableMetadata;
+use std::io::BufReader;
 use std::sync::Arc;
 
 /// Main reader for Stata .dta files
@@ -19,7 +20,8 @@ impl StataReader {
     /// Decodes the file's text with `encoding` instead of the format's default
     /// (UTF-8 from format 118, else Windows-1252) if given.
     pub fn open(source: Arc<dyn ReadSource>, encoding: Option<TextEncoding>) -> Result<Self> {
-        let mut file = source.open_reader()?;
+        // A file may have thousands of sets of value labels, each read in parts.
+        let mut file = BufReader::with_capacity(1 << 16, source.open_reader()?);
 
         let header = read_header(&mut file)?;
         let metadata = read_metadata(&mut file, &header, encoding)?;

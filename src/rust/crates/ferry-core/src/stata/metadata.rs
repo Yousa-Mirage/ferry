@@ -475,9 +475,8 @@ fn read_value_label_set<R: Read + Seek>(
     };
     let name = read_bytes(reader, layout.value_label_table_labname_len)?;
     let name = read_string(&name, encoding);
-    reader.seek(SeekFrom::Current(
-        layout.value_label_table_padding_len as i64,
-    ))?;
+    // Unlike `seek()`, this keeps what a `BufReader` has read ahead.
+    reader.seek_relative(layout.value_label_table_padding_len as i64)?;
     let table = read_bytes(reader, len)?;
     if layout.file_is_xmlish {
         read_tag(reader, b"</lbl>")?;
