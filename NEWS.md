@@ -1,4 +1,4 @@
-# ferry (development version)
+# ferry 0.1.0
 
 First version, split off from
 [`polarsreadstat`](https://github.com/Yousa-Mirage/PolarsReadStat) 0.2.2.
