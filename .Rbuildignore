@@ -21,7 +21,6 @@
 ^pkgdown$
 ^air\.toml$
 ^jarl\.toml$
-^codecov\.yml$
 ^justfile$
 ^tools/build-site\.R$
 ^tools/checks$
