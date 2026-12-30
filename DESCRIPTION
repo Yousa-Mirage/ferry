@@ -31,7 +31,6 @@ Imports:
     rlang (>= 1.0.0),
     tibble
 Suggests:
-    bench,
     haven (>= 2.6.1),
     spelling,
     testthat (>= 3.1.5),
