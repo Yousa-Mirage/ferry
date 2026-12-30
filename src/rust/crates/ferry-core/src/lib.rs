@@ -22,7 +22,7 @@ pub use diagnostics::{Diagnostics, WarningKind, WarningReport};
 pub use output::{Batches, ReadError, ReadResult};
 pub use source::{LocalFileSource, ReadSeek, ReadSource};
 pub use times::TimeKind;
-pub use variables::{VariableMetadata, label_of_field};
+pub use variables::{Code, VariableMetadata, label_of_field};
 
 use std::ops::Range;
 use std::sync::Arc;

@@ -7,15 +7,15 @@
 
 use crate::sas::catalog::{CatalogKey, CatalogMap};
 use crate::sas::types::Column;
+use crate::variables::Code;
 
-/// A catalog key as text: the number, the string, or SAS's missing-value
-/// notation (`.`, `.A` to `.Z`, `._`).
-fn catalog_key_text(key: &CatalogKey) -> String {
+/// The value a catalog key stands for.
+fn code(key: &CatalogKey) -> Code {
     match key {
-        CatalogKey::Numeric(v) => v.to_string(),
-        CatalogKey::Text(s) => s.clone(),
-        CatalogKey::Missing(None) => ".".to_string(),
-        CatalogKey::Missing(Some(tag)) => format!(".{tag}"),
+        CatalogKey::Numeric(value) => Code::Number(*value),
+        CatalogKey::Text(text) => Code::Text(text.clone()),
+        CatalogKey::Missing(None) => Code::Missing(".".to_string()),
+        CatalogKey::Missing(Some(tag)) => Code::Missing(format!(".{tag}")),
     }
 }
 
@@ -33,14 +33,13 @@ pub(crate) fn catalog_format<'a>(
     Some((name, labels))
 }
 
-/// The value labels `catalog` gives `column`: its values as text, and their
-/// labels.
-pub(crate) fn catalog_labels(catalog: &CatalogMap, column: &Column) -> Vec<(String, String)> {
+/// The value labels `catalog` gives `column`: its values and their labels.
+pub(crate) fn catalog_labels(catalog: &CatalogMap, column: &Column) -> Vec<(Code, String)> {
     let labels = catalog_format(catalog, &column.format).map(|(_, labels)| labels);
     labels
         .unwrap_or_default()
         .iter()
-        .map(|(key, label)| (catalog_key_text(key), label.clone()))
+        .map(|(key, label)| (code(key), label.clone()))
         .collect()
 }
 
@@ -50,9 +49,10 @@ mod tests {
 
     #[test]
     fn missing_keys_use_sas_notation() {
-        assert_eq!(catalog_key_text(&CatalogKey::Missing(None)), ".");
-        assert_eq!(catalog_key_text(&CatalogKey::Missing(Some('A'))), ".A");
-        assert_eq!(catalog_key_text(&CatalogKey::Numeric(2.0)), "2");
+        let missing = |text: &str| Code::Missing(text.to_string());
+        assert_eq!(code(&CatalogKey::Missing(None)), missing("."));
+        assert_eq!(code(&CatalogKey::Missing(Some('A'))), missing(".A"));
+        assert_eq!(code(&CatalogKey::Missing(Some('_'))), missing("._"));
     }
 
     #[test]

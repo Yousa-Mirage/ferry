@@ -1,5 +1,5 @@
 use crate::times::TimeKind;
-use crate::variables::VariableMetadata;
+use crate::variables::{Code, VariableMetadata};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Endian {
@@ -19,11 +19,11 @@ pub enum ValueLabelKey {
     Str(String),
 }
 
-impl std::fmt::Display for ValueLabelKey {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Double(value) => write!(f, "{value}"),
-            Self::Str(value) => f.write_str(value),
+impl From<&ValueLabelKey> for Code {
+    fn from(key: &ValueLabelKey) -> Self {
+        match key {
+            ValueLabelKey::Double(value) => Self::Number(*value),
+            ValueLabelKey::Str(value) => Self::Text(value.clone()),
         }
     }
 }
@@ -98,7 +98,7 @@ impl Metadata {
             variable.value_labels = labels
                 .into_iter()
                 .flatten()
-                .map(|(key, label)| (key.to_string(), label.clone()))
+                .map(|(key, label)| (key.into(), label.clone()))
                 .collect();
         }
         variables

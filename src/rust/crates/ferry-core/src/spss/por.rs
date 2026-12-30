@@ -8,7 +8,7 @@ use crate::spss::types::{ValueLabelKey, ValueLabels};
 use crate::spss::{spss_time, time_kind_of_format};
 use crate::text_utils::up_to_nul;
 use crate::times::TimeKind;
-use crate::variables::{VariableMetadata, label_field};
+use crate::variables::{Code, VariableMetadata, label_field};
 use arrow_array::builder::{Float64Builder, StringViewBuilder};
 use arrow_array::{ArrayRef, RecordBatch};
 use arrow_schema::{Field, Schema};
@@ -669,10 +669,10 @@ fn read_por_data<R: Read>(
 }
 
 /// What the file says about a variable, its missing values and value labels
-/// written as those of a .sav.
+/// like those of a .sav.
 fn describe(var: &PorVariable) -> VariableMetadata {
     let value_labels = var.value_labels.iter();
-    let value_labels = value_labels.map(|(key, label)| (key.to_string(), label.clone()));
+    let value_labels = value_labels.map(|(key, label)| (key.into(), label.clone()));
     VariableMetadata {
         name: var.name.clone(),
         label: var.label().map(str::to_string),
@@ -686,9 +686,19 @@ fn describe(var: &PorVariable) -> VariableMetadata {
         // Portable files have no display width; ReadStat uses the print width.
         display_width: Some(var.print_format_width as i32),
         missing_values: if var.is_string() {
-            var.missing.strings.clone()
+            var.missing
+                .strings
+                .iter()
+                .cloned()
+                .map(Code::Text)
+                .collect()
         } else {
-            var.missing.values.iter().map(f64::to_string).collect()
+            var.missing
+                .values
+                .iter()
+                .copied()
+                .map(Code::Number)
+                .collect()
         },
         missing_range: var.missing.ranges.first().copied(),
         ..VariableMetadata::default()

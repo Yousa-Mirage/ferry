@@ -1,6 +1,28 @@
 //! The variables of a file, as its metadata describes them.
 
 use arrow_schema::Field;
+use std::borrow::Cow;
+
+/// A value that a file says something about: that it has a label, or that it is
+/// defined as missing.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Code {
+    Number(f64),
+    Text(String),
+    /// A special missing value, written as Stata and SAS do: `.`, `.a` to `.z`
+    /// or `.A` to `.Z`, and `._`.
+    Missing(String),
+}
+
+impl Code {
+    /// The value as text.
+    pub fn text(&self) -> Cow<'_, str> {
+        match self {
+            Self::Number(value) => value.to_string().into(),
+            Self::Text(text) | Self::Missing(text) => text.into(),
+        }
+    }
+}
 
 /// What a file records about one of its variables.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -11,14 +33,14 @@ pub struct VariableMetadata {
     pub format: Option<String>,
     /// Whether the variable holds text rather than numbers.
     pub is_string: bool,
-    /// Pairs of a value, as text, and its label, in the file's order.
-    pub value_labels: Vec<(String, String)>,
+    /// Pairs of a value and its label, in the file's order.
+    pub value_labels: Vec<(Code, String)>,
     /// SPSS's level of measurement.
     pub measure: Option<&'static str>,
     pub display_width: Option<i32>,
     pub alignment: Option<&'static str>,
-    /// SPSS's user-defined missing values, as text.
-    pub missing_values: Vec<String>,
+    /// SPSS's user-defined missing values.
+    pub missing_values: Vec<Code>,
     /// SPSS's user-defined range of missing values; its open ends are infinite.
     pub missing_range: Option<(f64, f64)>,
 }

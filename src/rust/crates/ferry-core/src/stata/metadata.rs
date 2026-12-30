@@ -3,7 +3,7 @@ use crate::stata::encoding;
 use crate::stata::error::{Error, Result};
 use crate::stata::types::{Endian, Header, Metadata, NumericType, ValueLabels, VarType, Variable};
 use crate::stata::value::{MissingRules, offset_to_stata_label, read_i32_tagged};
-use crate::variables::VariableMetadata;
+use crate::variables::{Code, VariableMetadata};
 use byteorder::{BigEndian, LittleEndian, ReadBytesExt};
 use std::collections::HashMap;
 use std::io::{Read, Seek, SeekFrom};
@@ -129,8 +129,8 @@ pub fn read_metadata<R: Read + Seek>(
     Ok(metadata)
 }
 
-/// `labels` with their values as text (see [`value_label_code`]).
-pub(crate) fn label_codes(labels: &ValueLabels, rules: MissingRules) -> Vec<(String, String)> {
+/// `labels` with their values as users see them (see [`value_label_code`]).
+pub(crate) fn label_codes(labels: &ValueLabels, rules: MissingRules) -> Vec<(Code, String)> {
     labels
         .iter()
         .map(|(value, label)| (value_label_code(*value, rules), label.clone()))
@@ -610,37 +610,41 @@ fn skip_expansion_fields<R: Read + Seek>(
     Ok(reader.stream_position()?)
 }
 
-/// A value-label key as text: the number, or Stata's missing-value notation
-/// (`.`, `.a` to `.z`) if the data's integers of that value are missing.
-fn value_label_code(v: i32, rules: MissingRules) -> String {
+/// The value a value-label key stands for: a missing one if the data's integers
+/// of that value are.
+fn value_label_code(v: i32, rules: MissingRules) -> Code {
     match read_i32_tagged(&v.to_le_bytes(), Endian::Little, rules) {
-        (Some(v), _) => v.to_string(),
-        (None, code) => offset_to_stata_label(code.unwrap_or(0)),
+        (Some(v), _) => Code::Number(v.into()),
+        (None, code) => Code::Missing(offset_to_stata_label(code.unwrap_or(0))),
     }
 }
 
 #[cfg(test)]
 mod value_label_code_tests {
-    use super::value_label_code;
+    use super::{Code, value_label_code};
     use crate::stata::value::missing_rules;
 
-    fn code(v: i32, version: u16) -> String {
+    fn code(v: i32, version: u16) -> Code {
         value_label_code(v, missing_rules(version))
+    }
+
+    fn missing(text: &str) -> Code {
+        Code::Missing(text.to_string())
     }
 
     #[test]
     fn missing_value_codes_use_stata_notation() {
-        assert_eq!(code(-3, 113), "-3");
-        assert_eq!(code(2_147_483_620, 113), "2147483620");
-        assert_eq!(code(2_147_483_621, 113), ".");
-        assert_eq!(code(2_147_483_622, 113), ".a");
-        assert_eq!(code(2_147_483_647, 113), ".z");
+        assert_eq!(code(-3, 113), Code::Number(-3.0));
+        assert_eq!(code(2_147_483_620, 113), Code::Number(2147483620.0));
+        assert_eq!(code(2_147_483_621, 113), missing("."));
+        assert_eq!(code(2_147_483_622, 113), missing(".a"));
+        assert_eq!(code(2_147_483_647, 113), missing(".z"));
     }
 
     #[test]
     fn only_the_largest_code_is_missing_before_format_113() {
-        assert_eq!(code(2_147_483_621, 111), "2147483621");
-        assert_eq!(code(2_147_483_646, 111), "2147483646");
-        assert_eq!(code(2_147_483_647, 111), ".");
+        assert_eq!(code(2_147_483_621, 111), Code::Number(2147483621.0));
+        assert_eq!(code(2_147_483_646, 111), Code::Number(2147483646.0));
+        assert_eq!(code(2_147_483_647, 111), missing("."));
     }
 }

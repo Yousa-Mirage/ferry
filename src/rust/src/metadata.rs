@@ -5,10 +5,12 @@
 //! and SAS's special missing values, which haven puts on tagged NAs, are kept
 //! apart, keyed by their codes (`.a`, `.A`, `._`).
 
+use std::borrow::Cow;
 use std::sync::Arc;
 
 use ferry_core::{
-    Diagnostics, ReadStatFormat, ReadStatMetadata, ScanOptions, VariableMetadata, readstat_metadata,
+    Code, Diagnostics, ReadStatFormat, ReadStatMetadata, ScanOptions, VariableMetadata,
+    readstat_metadata,
 };
 use savvy::{
     NotAvailableValue, OwnedIntegerSexp, OwnedListSexp, OwnedRealSexp, OwnedStringSexp, Sexp,
@@ -108,20 +110,18 @@ fn value_labels(vars: &[VariableMetadata]) -> savvy::Result<(OwnedListSexp, Owne
     let mut values = Vec::new();
     let mut missing = Vec::new();
     for var in vars {
-        // Strings have no special missing values: `.a` is just text there.
-        let (missing_codes, value_codes): (Vec<_>, Vec<_>) = var
-            .value_labels
-            .iter()
-            .map(|(code, label)| (code.as_str(), label.as_str()))
-            .partition(|(code, _)| !var.is_string && is_missing_code(code));
+        let labels = var.value_labels.iter();
+        let (missing_codes, value_codes): (Vec<_>, Vec<_>) = labels
+            .map(|(code, label)| (code, label.as_str()))
+            .partition(|(code, _)| !var.is_string && matches!(code, Code::Missing(_)));
         if !value_codes.is_empty() {
             let (codes, labels): (Vec<_>, Vec<_>) = value_codes.into_iter().unzip();
-            let codes = Values::of_variable(&codes, var);
+            let codes = Values::of_variable(codes, var);
             values.push((var.name.as_str(), codes, Some(labels)));
         }
         if !missing_codes.is_empty() {
             let (codes, labels): (Vec<_>, Vec<_>) = missing_codes.into_iter().unzip();
-            missing.push((var.name.as_str(), Values::Text(codes), Some(labels)));
+            missing.push((var.name.as_str(), Values::text(codes), Some(labels)));
         }
     }
     Ok((named_list(values)?, named_list(missing)?))
@@ -131,8 +131,7 @@ fn value_labels(vars: &[VariableMetadata]) -> savvy::Result<(OwnedListSexp, Owne
 fn na_values(vars: &[VariableMetadata]) -> savvy::Result<OwnedListSexp> {
     let mut entries = Vec::new();
     for var in vars.iter().filter(|v| !v.missing_values.is_empty()) {
-        let values: Vec<&str> = var.missing_values.iter().map(String::as_str).collect();
-        let values = Values::of_variable(&values, var);
+        let values = Values::of_variable(&var.missing_values, var);
         entries.push((var.name.as_str(), values, None));
     }
     named_list(entries)
@@ -165,19 +164,26 @@ fn lower_case_strings(
 
 /// The values of an R vector.
 enum Values<'a> {
-    Text(Vec<&'a str>),
+    Text(Vec<Cow<'a, str>>),
     Numbers(Vec<f64>),
 }
 
 impl<'a> Values<'a> {
-    /// `values` (codes as text) typed like `var`, whose they are: text for a
-    /// string variable, else numbers (see `numeric_code`).
-    fn of_variable(values: &[&'a str], var: &VariableMetadata) -> Self {
+    /// `codes` typed like `var`, whose they are: text for a string variable,
+    /// else numbers. Text that a damaged file gives a number is NA.
+    fn of_variable(codes: impl IntoIterator<Item = &'a Code>, var: &VariableMetadata) -> Self {
         if var.is_string {
-            Self::Text(values.to_vec())
-        } else {
-            Self::Numbers(values.iter().map(|value| numeric_code(value)).collect())
+            return Self::text(codes);
         }
+        let numbers = codes.into_iter().map(|code| match code {
+            Code::Number(value) => *value,
+            Code::Text(_) | Code::Missing(_) => r_na(),
+        });
+        Self::Numbers(numbers.collect())
+    }
+
+    fn text(codes: impl IntoIterator<Item = &'a Code>) -> Self {
+        Self::Text(codes.into_iter().map(Code::text).collect())
     }
 }
 
@@ -223,46 +229,4 @@ const R_NA_BITS: u64 = 0x7FF0_0000_0000_07A2;
 
 fn r_na() -> f64 {
     f64::from_bits(R_NA_BITS)
-}
-
-/// Whether `code`, a value-label code of a numeric variable, is a Stata or SAS
-/// missing value: `.`, or a special one (`.a` to `.z`, `.A` to `.Z`, `._`).
-fn is_missing_code(code: &str) -> bool {
-    match code.as_bytes() {
-        [b'.'] => true,
-        [b'.', tag] => tag.is_ascii_alphabetic() || *tag == b'_',
-        _ => false,
-    }
-}
-
-/// The number a value-label code or SPSS missing value of a numeric variable
-/// stands for; NA if it isn't one.
-fn numeric_code(code: &str) -> f64 {
-    code.parse().unwrap_or_else(|_| r_na())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn numbers_are_parsed() {
-        assert_eq!(numeric_code("1").to_bits(), 1.0f64.to_bits());
-        assert_eq!(numeric_code("-2.5").to_bits(), (-2.5f64).to_bits());
-        assert_eq!(numeric_code(".5").to_bits(), 0.5f64.to_bits());
-    }
-
-    #[test]
-    fn stata_and_sas_missing_values_are_missing_codes() {
-        for code in [".", ".a", ".z", ".A", ".Z", "._"] {
-            assert!(is_missing_code(code), "{code}");
-        }
-    }
-
-    #[test]
-    fn numbers_are_not_missing_codes() {
-        for code in ["1", "-2.5", ".5", "..", ".ab", ""] {
-            assert!(!is_missing_code(code), "{code}");
-        }
-    }
 }

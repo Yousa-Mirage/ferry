@@ -4,7 +4,7 @@ use crate::spss::types::{
     ColumnPlan, Endian, Header, Metadata, ValueLabelKey, ValueLabels, VarType,
 };
 use crate::text_utils::{decode_field, trim_trailing_pad};
-use crate::variables::VariableMetadata;
+use crate::variables::{Code, VariableMetadata};
 use std::io::{Read, Seek, SeekFrom};
 
 /// Discard `n` bytes by reading them into a stack buffer.
@@ -443,8 +443,9 @@ fn read_variable_record<R: Read + Seek>(
     } else {
         &missing_doubles[..]
     };
-    let mut missing_values: Vec<String> = single.iter().map(f64::to_string).collect();
-    missing_values.extend_from_slice(&missing_strings);
+    let numbers = single.iter().copied().map(Code::Number);
+    let texts = missing_strings.iter().cloned().map(Code::Text);
+    let missing_values = numbers.chain(texts).collect();
     table.push(VariableMetadata {
         name: name.clone(),
         label,
@@ -843,7 +844,7 @@ fn parse_long_string_missing_values(
         }
         let idx = name_to_idx.get(name.as_str()).copied();
         if let Some(idx) = idx.filter(|&i| table[i].is_string) {
-            table[idx].missing_values.clone_from(&values);
+            table[idx].missing_values = values.iter().cloned().map(Code::Text).collect();
             variables[idx].missing_strings = values;
         }
     }
@@ -1094,8 +1095,10 @@ mod tests {
             &mut table,
         )
         .unwrap();
-        assert_eq!(variables[0].missing_strings, table[0].missing_values);
-        table[0].missing_values.clone()
+        let strings = std::mem::take(&mut variables[0].missing_strings);
+        let codes: Vec<Code> = strings.iter().cloned().map(Code::Text).collect();
+        assert_eq!(table[0].missing_values, codes);
+        strings
     }
 
     #[test]
