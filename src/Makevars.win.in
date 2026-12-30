@@ -24,13 +24,21 @@ $(STATLIB):
 	  export CC="$(CC)" && \
 	  export CFLAGS="$(CFLAGS)" && \
 	  export RUSTFLAGS="$(RUSTFLAGS)" && \
+	  if [ -f ./rust/vendor.tar.xz ] && [ "$(PROFILE)" = "release" ]; then \
+	    echo "using the vendored Rust dependencies" && \
+	    tar -xf ./rust/vendor.tar.xz && \
+	    mkdir -p .cargo && \
+	    cp ./rust/vendor-config.toml .cargo/config.toml && \
+	    export CARGO_HOME="$(CURDIR)/.cargo" || exit 1; \
+	  fi && \
 	  @GCC_MOCK@ \
 	  cargo build --target $(TARGET) --lib --profile $(PROFILE) $(FEATURE_FLAGS) --manifest-path ./rust/Cargo.toml --target-dir $(TARGET_DIR)
 
 clean_intermediate: $(SHLIB)
 	rm -f $(STATLIB)
+	rm -Rf .cargo vendor
 
 clean:
-	rm -Rf $(SHLIB) $(OBJECTS) $(STATLIB) ./rust/target
+	rm -Rf $(SHLIB) $(OBJECTS) $(STATLIB) ./rust/target .cargo vendor
 
 .PHONY: all clean_intermediate clean

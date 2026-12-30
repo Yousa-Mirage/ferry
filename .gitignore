@@ -27,6 +27,13 @@ ferry.md
 # Site
 docs
 
+# Rust dependencies for offline builds (just vendor)
+src/.cargo
+src/vendor
+src/rust/vendor
+src/rust/vendor.tar.xz
+src/rust/vendor-config.toml
+
 # Test Files
 tests/testthat/fixtures
 tests/testthat/fixtures.lock
