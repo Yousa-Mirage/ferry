@@ -1,13 +1,13 @@
 # Reads that would take long are of files that are nearly all holes: these take
 # no room on disk, and are read as zeros.
 
-# Make the file at `path` `size` bytes long, and the row count at `offset` in it
-# `n_rows`.
-make_long <- function(path, size, offset, n_rows) {
+# Make the file at `path` `size` bytes long, and the count at `offset` in it (of
+# rows, or of pages) `n`.
+make_long <- function(path, size, offset, n) {
   con <- file(path, "r+b")
   on.exit(close(con))
   seek(con, offset, rw = "write")
-  writeBin(as.integer(n_rows), con)
+  writeBin(as.integer(n), con)
   seek(con, size - 1, rw = "write")
   writeBin(raw(1L), con)
 }
@@ -62,7 +62,7 @@ test_that("a read of many batches can be interrupted", {
   path <- local_written(df, "dta", version = 12)
   n_rows <- 1e6
   size <- file.size(path) + (n_rows - 1) * (1 + 800 * 244)
-  make_long(path, size, offset = 6, n_rows = n_rows)
+  make_long(path, size, offset = 6, n = n_rows)
 
   for (threads in c(1, 4)) {
     expect_interruptible(function() {
@@ -80,7 +80,7 @@ local_late_rows <- function(n_rows = 1e6, env = parent.frame()) {
   end <- max(which(bytes == as.raw(252)))
   bytes[end] <- as.raw(0)
   writeBin(bytes, path)
-  make_long(path, 5e10, offset = 80, n_rows = n_rows)
+  make_long(path, 5e10, offset = 80, n = n_rows)
   path
 }
 
@@ -99,6 +99,22 @@ test_that("a read of metadata can be interrupted", {
   path <- local_late_rows(n_rows = -1)
 
   expect_interruptible(function() read_sav_metadata(path))
+})
+
+test_that("a read of a SAS catalog can be interrupted", {
+  skip_on_cran()
+  skip_if_not_interruptible()
+  data <- test_file("haven", "sas", "hadley.sas7bdat")
+  catalog <- withr::local_tempfile(fileext = ".sas7bcat")
+  file.copy(test_file("haven", "sas", "formats.sas7bcat"), catalog)
+  # It has pages of 4096 bytes, whose number is at byte 208 of its header.
+  n_pages <- 2e7
+  make_long(catalog, n_pages * 4096 + 1024, offset = 208, n = n_pages)
+
+  expect_interruptible(function() read_sas(data, catalog_file = catalog))
+  expect_interruptible(function() {
+    read_sas_metadata(data, catalog_file = catalog)
+  })
 })
 
 test_that("files can be read after an interrupt", {

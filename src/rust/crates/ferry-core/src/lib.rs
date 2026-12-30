@@ -25,7 +25,6 @@ pub use times::TimeKind;
 pub use variables::{VariableMetadata, label_of_field};
 
 use std::ops::Range;
-use std::path::PathBuf;
 use std::sync::Arc;
 
 /// Default rows per batch for rows of `row_bytes` raw bytes: about 4MB of row data, the
@@ -40,7 +39,7 @@ fn default_batch_rows(row_bytes: usize) -> usize {
 }
 
 /// What to read of a file, and how.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct ScanOptions {
     /// The columns to read, in this order; all of them if `None` or empty.
     pub columns: Option<Vec<String>>,
@@ -61,9 +60,9 @@ pub struct ScanOptions {
     /// Add a column with the special (Stata, SAS) or user-defined (SPSS)
     /// missing values of a column, which read as null in the column itself.
     pub missing_codes: Option<MissingCodeOptions>,
-    /// The path of a SAS format catalog (`.sas7bcat`) holding the value
-    /// labels of SAS columns, applied when `value_labels_as_strings`.
-    pub sas_catalog: Option<PathBuf>,
+    /// A SAS format catalog (`.sas7bcat`) holding the value labels of SAS
+    /// columns, applied when `value_labels_as_strings`.
+    pub sas_catalog: Option<Arc<dyn ReadSource>>,
     /// The text encoding of Stata files, instead of the format's default
     /// (UTF-8 from format 118, else Windows-1252, as formats before 118
     /// don't record theirs).
@@ -172,12 +171,11 @@ fn sas_catalog(
     reader: &sas::Sas7bdatReader,
     opts: &ScanOptions,
 ) -> sas::Result<Option<sas::catalog::CatalogMap>> {
-    let Some(path) = &opts.sas_catalog else {
+    let Some(source) = &opts.sas_catalog else {
         return Ok(None);
     };
-    let source = LocalFileSource::new(path);
     let encoding = reader.metadata().encoding_byte;
-    sas::catalog::read_catalog(&source, encoding, opts.diagnostics.as_deref())
+    sas::catalog::read_catalog(source.as_ref(), encoding, opts.diagnostics.as_deref())
         .map(Some)
         .map_err(|e| sas::Error::Catalog(Box::new(e)))
 }
@@ -289,7 +287,7 @@ mod tests {
 
     /// A Stata 118 file holding Latin-1 text: all 151 values of its one
     /// column have a byte that isn't valid UTF-8.
-    fn latin1_in_utf8_fixture() -> Option<PathBuf> {
+    fn latin1_in_utf8_fixture() -> Option<std::path::PathBuf> {
         fixtures::fixture("stata/stata1_encoding_118.dta")
     }
 

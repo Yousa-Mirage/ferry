@@ -1,11 +1,12 @@
 //! Read options passed from R.
 
-use std::path::PathBuf;
 use std::sync::Arc;
 
 use encoding_rs::Encoding;
-use ferry_core::{Diagnostics, MissingCodeOptions, ReadStatFormat, ScanOptions};
+use ferry_core::{Diagnostics, MissingCodeOptions, ReadSource, ReadStatFormat, ScanOptions};
 use savvy::{ListSexp, NumericScalar, Sexp, StringSexp};
+
+use crate::interrupts::{InterruptibleFile, Interrupts};
 
 /// The suffix of the column that holds a column's missing codes.
 const MISSING_CODES_SUFFIX: &str = "_missing";
@@ -88,9 +89,13 @@ impl TryFrom<ListSexp> for ReadOptions {
 }
 
 impl ReadOptions {
-    /// The crate's options for this read, recording its warnings in
-    /// `diagnostics`.
-    pub fn scan_options(&self, diagnostics: Arc<Diagnostics>) -> savvy::Result<ScanOptions> {
+    /// The crate's options for this read, which records its warnings in
+    /// `diagnostics` and ends after one of `interrupts`.
+    pub fn scan_options(
+        &self,
+        diagnostics: Arc<Diagnostics>,
+        interrupts: &Arc<Interrupts>,
+    ) -> savvy::Result<ScanOptions> {
         Ok(ScanOptions {
             columns: self.columns.clone(),
             offset: self.skip,
@@ -99,7 +104,7 @@ impl ReadOptions {
             value_labels_as_strings: self.value_labels,
             missing_string_as_null: self.empty_as_na,
             keep_user_missing: self.user_na,
-            sas_catalog: self.catalog_file.as_ref().map(PathBuf::from),
+            sas_catalog: catalog(self.catalog_file.as_deref(), interrupts),
             stata_encoding: encoding(self.encoding.as_deref())?,
             missing_codes: self.missing_codes.as_ref().map(|codes| MissingCodeOptions {
                 columns: match codes {
@@ -112,6 +117,11 @@ impl ReadOptions {
             ..ScanOptions::default()
         })
     }
+}
+
+/// The SAS format catalog at `path`, if one is given.
+pub fn catalog(path: Option<&str>, interrupts: &Arc<Interrupts>) -> Option<Arc<dyn ReadSource>> {
+    path.map(|path| Arc::new(InterruptibleFile::new(path, interrupts)) as _)
 }
 
 /// The encoding an encoding label (e.g. `"latin1"`, `"GBK"`) names, if it's

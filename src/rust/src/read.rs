@@ -19,7 +19,7 @@ pub fn read_batches(
     diagnostics: Arc<Diagnostics>,
     interrupts: &Arc<Interrupts>,
 ) -> savvy::Result<(Batches, usize)> {
-    let scan = opts.scan_options(diagnostics)?;
+    let scan = opts.scan_options(diagnostics, interrupts)?;
     let file = InterruptibleFile::new(path, interrupts);
     let batches = readstat_batches(Arc::new(file), format, &scan).r_err()?;
     Ok((batches, scan.thread_count()))
