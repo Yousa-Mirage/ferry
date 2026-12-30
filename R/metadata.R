@@ -110,6 +110,7 @@ metadata_impl <- function(
   call = rlang::caller_env()
 ) {
   rlang::check_dots_empty(call = call)
+
   file <- check_path(path, call = call)
   format <- resolve_format(format, path, suffix = "_metadata", call = call)
   catalog_path <- catalog_file
@@ -134,6 +135,7 @@ metadata_impl <- function(
   if (!anyDuplicated(variables$name)) {
     rownames(variables) <- variables$name
   }
+
   structure(
     list(
       format = format,

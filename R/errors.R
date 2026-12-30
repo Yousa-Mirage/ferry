@@ -44,18 +44,16 @@ file_kinds <- c(
   por = "SPSS portable file"
 )
 
-incomplete_hint <- "It may be damaged, or not have been copied or downloaded completely."
-
 # The messages of the errors by their kind, with the values of `abort_read()`.
 read_errors <- list(
   truncated = c(
     "{.file {path}} ends too early.",
-    "i" = incomplete_hint
+    "i" = "It may be damaged, or not have been copied or downloaded completely."
   ),
   # `truncated` too, if the file records how many rows it should have.
   missing_rows = c(
     "{.file {path}} has fewer rows than the {recorded_rows} it should have.",
-    "i" = incomplete_hint
+    "i" = "It may be damaged, or not have been copied or downloaded completely."
   ),
   wrong_format = c(
     "{.file {path}} isn't {a_file_kind}.",
@@ -130,9 +128,11 @@ abort_read <- function(failure, read) {
   } else {
     read_errors$bug
   }
+
   for (count in intersect(c("recorded_rows", "rows"), names(details))) {
     details[[count]] <- count_text(as.numeric(details[[count]]))
   }
+
   if (id == "unknown_column") {
     details <- unknown_column_values(read)
     message <- c(message, "i" = details$hint)
@@ -155,6 +155,7 @@ abort_read <- function(failure, read) {
     },
     issues_url = issues_url
   )
+
   cli::cli_abort(
     message,
     class = c(paste0("ferry_error_", id), "ferry_error"),
@@ -175,7 +176,9 @@ unknown_column_values <- function(read) {
       break
     }
   }
+
   similar <- similar_names(unknown, names)
+
   list(
     arg = arg,
     unknown = unknown,

@@ -174,10 +174,7 @@ read_spss <- function(path, ...) {
   read_impl(path, ..., format = spss_format(path))
 }
 
-# Shared body of the exported readers. `call` is the exported function the
-# user called, so errors name it. `col_select` is evaluated by tidyselect. `...`
-# has what that function was given without the name of an argument, or with an
-# unknown one.
+# Shared body of the exported readers.
 read_impl <- function(
   path,
   ...,
@@ -195,9 +192,9 @@ read_impl <- function(
   call = rlang::caller_env()
 ) {
   rlang::check_dots_empty(call = call)
-  file <- check_path(path, call = call)
-
   col_select <- rlang::enquo(col_select)
+
+  file <- check_path(path, call = call)
   check_whole_number(skip, call = call)
   if (identical(n_max, Inf)) {
     n_max <- NULL
@@ -210,9 +207,12 @@ read_impl <- function(
   if (!is.null(threads)) {
     check_whole_number(threads, min = 1, call = call)
   }
+
   format <- resolve_format(format, path, call = call)
+
   catalog_path <- catalog_file
   catalog_file <- check_catalog_file(catalog_file, format, call = call)
+
   encoding <- check_encoding(encoding, format, call = call)
   check_user_na(user_na, format, call = call)
   missing_codes <- check_missing_codes(
@@ -231,6 +231,7 @@ read_impl <- function(
     missing_codes = missing_codes,
     call = call
   )
+
   read_columns <- function(columns, skip, n_max, missing_codes, read_warnings) {
     readstat_columns(
       file,
@@ -266,15 +267,18 @@ read_impl <- function(
   new_tibble <- tibble::new_tibble
   # Made first, so that there are warnings even of a read that fails.
   read_warnings <- ReadWarnings$new()
+
   data <- run_read(
     read_columns(read$col_select, skip, n_max, missing_codes, read_warnings),
     read_warnings,
     read
   )
+
   columns <- data$columns
   if (!identical(names(selected), read$col_select)) {
     names(columns) <- rename_columns(names(columns), selected, call = call)
   }
+
   new_tibble(columns, nrow = data$n_rows)
 }
 

@@ -12,6 +12,7 @@ check_path <- function(
       call = call
     )
   }
+
   if (grepl("^(https?|ftps?)://", path)) {
     cli::cli_abort(
       c(
@@ -22,12 +23,14 @@ check_path <- function(
       call = call
     )
   }
+
   if (!file.exists(path)) {
     cli::cli_abort("File {.file {path}} doesn't exist.", call = call)
   }
   if (dir.exists(path)) {
     cli::cli_abort("{.file {path}} is a directory, not a file.", call = call)
   }
+
   compression <- compression_of(path)
   if (!is.null(compression)) {
     cli::cli_abort(
@@ -38,6 +41,7 @@ check_path <- function(
       call = call
     )
   }
+
   path <- enc2utf8(normalizePath(path))
   invisible(path)
 }
@@ -50,12 +54,14 @@ compression_of <- function(path) {
     suppressWarnings(readBin(path, "raw", 6L)),
     error = function(cnd) raw()
   )
+
   signatures <- list(
     gzip = as.raw(c(0x1f, 0x8b)),
     bzip2 = charToRaw("BZh"),
     xz = as.raw(c(0xfd, 0x37, 0x7a, 0x58, 0x5a, 0x00)),
     zip = as.raw(c(0x50, 0x4b, 0x03, 0x04))
   )
+
   for (name in names(signatures)) {
     signature <- signatures[[name]]
     if (identical(utils::head(start, length(signature)), signature)) {
@@ -76,15 +82,18 @@ check_whole_number <- function(
   } else {
     sprintf("a whole number of at least %s", min)
   }
+
   if (!is.numeric(x) || length(x) != 1L || is.na(x)) {
     cli::cli_abort(
       "{.arg {arg}} must be {what}, not {.obj_type_friendly {x}}.",
       call = call
     )
   }
+
   if (!is.finite(x) || x != trunc(x) || x < min) {
     cli::cli_abort("{.arg {arg}} must be {what}, not {.val {x}}.", call = call)
   }
+
   invisible(x)
 }
 
@@ -154,6 +163,7 @@ resolve_format <- function(
 spss_format <- function(path, suffix = "", call = rlang::caller_env()) {
   ext <- tolower(tools::file_ext(path))
   readers <- paste0("read_", c("sav", "por"), suffix)
+
   switch(
     ext,
     sav = ,
@@ -182,6 +192,7 @@ check_catalog_file <- function(
   if (is.null(catalog_file)) {
     return(NULL)
   }
+
   catalog_file <- check_path(catalog_file, arg = arg, call = call)
   if (format != "sas") {
     cli::cli_abort(
@@ -205,12 +216,14 @@ check_encoding <- function(
   if (is.null(encoding)) {
     return(NULL)
   }
+
   if (!rlang::is_string(encoding)) {
     cli::cli_abort(
       "{.arg {arg}} must be a single string or {.code NULL}, not {.obj_type_friendly {encoding}}.",
       call = call
     )
   }
+
   if (format != "stata") {
     cli::cli_abort(
       c(
@@ -220,6 +233,7 @@ check_encoding <- function(
       call = call
     )
   }
+
   name <- readstat_encoding_name(encoding)
   if (is.na(name)) {
     cli::cli_abort(

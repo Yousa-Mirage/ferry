@@ -49,6 +49,7 @@ warn_unsupported_encoding <- function(reports, read) {
   code <- details["code"]
   name <- details["name"]
   decoded_as <- details[["decoded_as"]]
+
   cli::cli_warn(
     c(
       if (read$format != "sas") {
@@ -78,11 +79,13 @@ warn_column_text_out_of_range <- function(reports, read) {
   report <- reports[[1]]
   count <- report$count
   columns <- report$locations
+
   where <- if (length(columns) == max_shown) {
     "First in {locations_text('column', max_shown, columns)}."
   } else if (length(columns) > 0) {
     "In {locations_text('column', length(columns), columns)}."
   }
+
   cli::cli_warn(
     c(
       "{count_text(count)}{cli::qty(count)} column name{?s}, format{?s} or
@@ -117,6 +120,7 @@ warn_unreadable_catalog_blocks <- function(reports, read) {
 warn_corrupt_row_length <- function(reports, read) {
   report <- reports[[1]]
   count <- report$count
+
   cli::cli_warn(
     c(
       "{count_text(count)}{cli::qty(count)} compressed row{?s} of
@@ -137,6 +141,7 @@ warn_invalid_text <- function(reports, read) {
   columns <- report_columns(reports)
   encoding <- reports[[1]]$details[["encoding"]]
   count <- columns$count
+
   cli::cli_warn(
     c(
       "{count_text(count)}{cli::qty(count)} text value{?s} of
@@ -160,6 +165,7 @@ warn_invalid_text <- function(reports, read) {
 warn_text_after_nul <- function(reports, read) {
   columns <- report_columns(reports)
   count <- columns$count
+
   cli::cli_warn(
     c(
       "{count_text(count)}{cli::qty(count)} text value{?s} of
@@ -178,6 +184,7 @@ warn_text_after_nul <- function(reports, read) {
 warn_missing_long_text <- function(reports, read) {
   columns <- report_columns(reports)
   count <- columns$count
+
   cli::cli_warn(
     c(
       "{count_text(count)}{cli::qty(count)} long string{?s} (strL) of
