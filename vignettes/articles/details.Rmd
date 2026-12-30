@@ -93,3 +93,27 @@ withCallingHandlers(
   ferry_warning = \(w) stop(conditionMessage(w), call. = FALSE)
 )
 ```
+
+## Errors
+
+When a file can't be read, the error has the class `ferry_error`, and a second
+class for what is wrong:
+
+| Class | Problem |
+|---|---|
+| `ferry_error_truncated` | The file ends too early, e.g. as its download was cut off. |
+| `ferry_error_wrong_format` | The file isn't of the format it was read as. |
+| `ferry_error_unsupported_version` | The file is of a newer version of its format than `ferry` knows. |
+| `ferry_error_damaged` | The file has something that its format doesn't allow, or that `ferry` doesn't know. |
+| `ferry_error_unknown_column` | `col_select` or `missing_codes` names a column that the file doesn't have. |
+| `ferry_error_repeated_column` | The file has more than one column of a name. |
+| `ferry_error_no_missing_codes` | `missing_codes` names a column that can't have codes of missing values. |
+| `ferry_error_missing_codes_name` | The file has a column named like one that `missing_codes` adds. |
+| `ferry_error_too_many_rows` | The file has more rows than a data frame can have. |
+| `ferry_error_text_too_long` | A text is too long for R. |
+| `ferry_error_system` | The operating system can't read the file, e.g. as you don't have permission. |
+| `ferry_error_bug` | Something is wrong in `ferry`. |
+
+The field `detail` of the error says exactly what `ferry` found. Please include
+it when you report a problem: after an error, it is
+`rlang::last_error()$detail`.
