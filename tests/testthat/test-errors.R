@@ -223,6 +223,20 @@ test_that("catalog_file must exist, be a catalog and go with a SAS file", {
   )
 })
 
+test_that("user_na goes with an SPSS file", {
+  withr::local_dir(withr::local_tempdir())
+  file.create("data.dta", "data.sas7bdat", "data.xpt")
+
+  expect_snapshot(
+    {
+      read_dta("data.dta", user_na = TRUE)
+      read_sas("data.sas7bdat", user_na = TRUE)
+      read_xpt("data.xpt", user_na = TRUE)
+    },
+    error = TRUE
+  )
+})
+
 test_that("encoding must be a known encoding and go with a Stata file", {
   local_fixtures_dir()
 

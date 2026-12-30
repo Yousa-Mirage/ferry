@@ -322,6 +322,26 @@
       Caused by error:
       ! can't read the SAS format catalog: Invalid magic number in file header
 
+# user_na goes with an SPSS file
+
+    Code
+      read_dta("data.dta", user_na = TRUE)
+    Condition
+      Error in `read_dta()`:
+      ! `user_na` only applies to SPSS files, not format "stata".
+      i To tell the special missing values of Stata and SAS files apart, use `missing_codes`.
+    Code
+      read_sas("data.sas7bdat", user_na = TRUE)
+    Condition
+      Error in `read_sas()`:
+      ! `user_na` only applies to SPSS files, not format "sas".
+      i To tell the special missing values of Stata and SAS files apart, use `missing_codes`.
+    Code
+      read_xpt("data.xpt", user_na = TRUE)
+    Condition
+      Error in `read_xpt()`:
+      ! `user_na` only applies to SPSS files, not format "xpt".
+
 # encoding must be a known encoding and go with a Stata file
 
     Code
@@ -404,7 +424,7 @@
     Condition
       Error in `read_sav()`:
       ! `missing_codes` can't be used with `user_na = TRUE`.
-      i With `user_na = TRUE`, user-defined missing values are kept as values, not null.
+      i With `user_na = TRUE`, user-defined missing values are values, not `NA`.
 
 # unknown columns in missing_codes are an error naming them
 

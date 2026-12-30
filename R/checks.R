@@ -268,6 +268,29 @@ check_encoding <- function(
   name
 }
 
+# Only SPSS files have user-defined missing values.
+check_user_na <- function(
+  user_na,
+  format,
+  arg = rlang::caller_arg(user_na),
+  call = rlang::caller_env()
+) {
+  check_bool(user_na, arg = arg, call = call)
+  if (user_na && !format %in% c("spss", "por")) {
+    cli::cli_abort(
+      c(
+        "{.arg {arg}} only applies to SPSS files, not format {.val {format}}.",
+        "i" = if (format != "xpt") {
+          "To tell the special missing values of Stata and SAS files apart, use
+           {.arg missing_codes}."
+        }
+      ),
+      call = call
+    )
+  }
+  invisible(user_na)
+}
+
 # `missing_codes` as Rust takes it: NULL for FALSE, else TRUE or column names.
 check_missing_codes <- function(
   missing_codes,
@@ -309,7 +332,7 @@ check_missing_codes <- function(
     cli::cli_abort(
       c(
         "{.arg {arg}} can't be used with {.code user_na = TRUE}.",
-        "i" = "With {.code user_na = TRUE}, user-defined missing values are kept as values, not null."
+        "i" = "With {.code user_na = TRUE}, user-defined missing values are values, not {.code NA}."
       ),
       call = call
     )

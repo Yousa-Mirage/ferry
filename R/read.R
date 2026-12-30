@@ -200,7 +200,6 @@ read_impl <- function(
   }
   check_bool(value_labels, call = call)
   check_bool(empty_as_na, call = call)
-  check_bool(user_na, call = call)
   if (!is.null(threads)) {
     check_whole_number(threads, min = 1, call = call)
   }
@@ -208,6 +207,7 @@ read_impl <- function(
   catalog_path <- catalog_file
   catalog_file <- check_catalog_file(catalog_file, format, call = call)
   encoding <- check_encoding(encoding, format, call = call)
+  check_user_na(user_na, format, call = call)
   missing_codes <- check_missing_codes(
     missing_codes,
     format,
