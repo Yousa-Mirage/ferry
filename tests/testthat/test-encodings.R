@@ -40,9 +40,9 @@ expect_read_like_haven <- function(path, encoding) {
   expect_equal_data(read_codes(path), read_haven(path), label = encoding)
 }
 
-# iconv's names of the encodings with a byte for each character, by their codes
-# in SAS files. Not all systems have an iconv with all of them. That of macOS
-# gives haven wrong text in Windows-1258 (code 68).
+# ReadStat's names, which it gives to iconv, of the encodings with a byte for
+# each character, by their codes in SAS files. Not all systems have an iconv with
+# all of them. That of macOS gives haven wrong text in Windows-1258 (code 68).
 sas_single_byte <- c(
   "30" = "ISO-8859-2",
   "31" = "ISO-8859-3",
@@ -76,7 +76,7 @@ sas_single_byte <- c(
   "65" = "CP1255",
   "66" = "CP1256",
   "67" = "CP1257",
-  "69" = "MACINTOSH",
+  "69" = "MACROMAN",
   "227" = "ISO-8859-14",
   "242" = "ISO-8859-13"
 )
@@ -110,7 +110,7 @@ spss_single_byte <- c(
   "1255" = "CP1255",
   "1256" = "CP1256",
   "1257" = "CP1257",
-  "10000" = "MACINTOSH",
+  "10000" = "MACROMAN",
   "20866" = "KOI8-R",
   "28592" = "ISO-8859-2",
   "28593" = "ISO-8859-3",
@@ -140,9 +140,14 @@ korean <- c("\ud55c\uad6d\uc5b4", "a\uac00b")
 simplified <- c("\u4e2d\u6587\u5b57", "a\u5317b")
 traditional <- c("\u4e2d\u6587\u5b57", "a\u81fab")
 
-# Those of `encodings` that this system's iconv, and so haven, has.
+# Those of `encodings` that this system's iconv, and so haven, has. Skips the
+# test if there are none, and on Windows, whose own tables give other characters
+# than Unicode's for some bytes, and control characters for undefined ones.
 known_to_iconv <- function(encodings) {
-  encodings[encodings %in% toupper(iconvlist())]
+  skip_on_os("windows")
+  known <- encodings[encodings %in% toupper(iconvlist())]
+  skip_if(length(known) == 0L, "iconv has none of the encodings")
+  known
 }
 
 test_that("every byte of a SAS file's single-byte encoding is read like haven", {
