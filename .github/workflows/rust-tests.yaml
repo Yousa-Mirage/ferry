@@ -1,0 +1,69 @@
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+
+name: Rust tests
+
+permissions: read-all
+
+jobs:
+  tests:
+    name: Unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src/rust
+
+      - name: Cache the test fixtures
+        id: fixtures
+        uses: actions/cache@v6
+        with:
+          path: tests/testthat/fixtures
+          key: fixtures-rust-${{ hashFiles('tests/testthat/helper-fixtures.R') }}
+
+      - name: Download the test fixtures
+        if: steps.fixtures.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          value() {
+            sed -n "s/^$1 <- \"\(.*\)\"$/\1/p" tests/testthat/helper-fixtures.R
+          }
+          curl -fsSL -o fixtures.tar.xz "$(value fixtures_url)"
+          echo "$(value fixtures_sha256)  fixtures.tar.xz" | shasum -a 256 --check
+          mkdir tests/testthat/fixtures
+          tar -xJf fixtures.tar.xz -C tests/testthat/fixtures
+          rm fixtures.tar.xz
+
+      - name: Run the tests
+        env:
+          FERRY_REQUIRE_FIXTURES: true
+        run: cargo test --manifest-path src/rust/Cargo.toml --workspace
+
+  minimum-rust:
+    name: Minimum Rust version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Read the version from Cargo.toml
+        id: rust
+        run: sed -n 's/^rust-version = "\(.*\)"$/version=\1/p' src/rust/Cargo.toml >> "$GITHUB_OUTPUT"
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ steps.rust.outputs.version }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src/rust
+
+      - name: Check
+        run: cargo check --manifest-path src/rust/Cargo.toml --workspace --locked

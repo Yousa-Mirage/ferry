@@ -3,7 +3,7 @@
 # they come from): `download_fixtures()` fetches them, and `setup-fixtures.R`
 # does so before the tests when they're missing. To change them, make another
 # pre-release, `test-data-2` and so on, and leave the old ones for old commits.
-# lint.yaml reads these two lines, too.
+# rust-tests.yaml reads these two lines, too.
 fixtures_url <- "https://github.com/Yousa-Mirage/ferry/releases/download/test-data-1/test-data.tar.xz"
 fixtures_sha256 <- "04c0692a900bcf3a1ea59fa8d61693a4411b4abe2c07aba5f682d3d7332d5425"
 
