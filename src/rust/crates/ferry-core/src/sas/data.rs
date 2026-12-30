@@ -821,7 +821,7 @@ pub(crate) fn mix_page_data_start(
 }
 
 #[cfg(test)]
-mod corrupt_length_tests {
+mod damaged_file_tests {
     use crate::ScanOptions;
     use crate::fixtures::fixture;
     use crate::output::test_utils;
@@ -1038,6 +1038,23 @@ mod corrupt_length_tests {
                 let error = rows.expect_err(mode).to_string();
                 assert!(error.contains("a compressed row decodes to"), "{error}");
             }
+        }
+    }
+
+    #[test]
+    fn a_file_cut_off_after_its_first_page_of_rows_is_an_error() {
+        // The first page has metadata and most of the rows, and the last page
+        // more metadata, so that all pages are searched for it.
+        let Some(path) = fixture("sas/sas_to_csv/internationalflights.sas7bdat") else {
+            return;
+        };
+        let bytes = std::fs::read(&path).unwrap();
+        let header = reader_of(bytes.clone()).header().clone();
+        let cut = &bytes[..header.header_length + header.page_length];
+
+        for (mode, rows) in read_all_modes(cut) {
+            let error = rows.expect_err(mode).to_string();
+            assert!(error.contains("fewer rows than"), "{mode}: {error}");
         }
     }
 

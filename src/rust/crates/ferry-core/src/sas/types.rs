@@ -105,10 +105,9 @@ pub struct Metadata {
     pub total_row_count: usize,
     pub row_length: usize,
     pub mix_page_row_count: usize,
-    /// The index of the first page with nothing but rows, after the metadata's.
+    /// The index of the first page that can have rows, which may have metadata,
+    /// too; the number of pages if none can.
     pub first_data_page: usize,
-    /// Rows on the MIX pages before `first_data_page`.
-    pub mix_data_rows: usize,
     pub columns: Vec<Column>,
     /// What the file says about each of `columns`.
     pub table: Vec<VariableMetadata>,

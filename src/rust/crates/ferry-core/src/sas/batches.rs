@@ -111,21 +111,14 @@ impl Scan<'_> {
         })
     }
 
-    /// The rows `rows`: those on MIX pages, which come first, read one after
-    /// another, then those on the pages after them, a range of pages per job.
-    /// Each page's place in the file is known whatever its type, and each row
-    /// is uncompressed on its own, so jobs share nothing.
+    /// The rows `rows`, a range of pages per job. Each page's place in the file
+    /// is known whatever its type, and each row is uncompressed on its own, so
+    /// jobs share nothing.
     fn parallel(&self, rows: Range<usize>, threads: usize) -> ReadResult<BatchIter> {
         let Self {
             reader, batch_rows, ..
         } = self;
         let (header, metadata) = (reader.header(), &self.metadata);
-        let mix_rows = metadata.mix_data_rows.min(rows.end);
-        let on_mix_pages: BatchIter = if rows.start < mix_rows {
-            Box::new(self.serial(rows.start..mix_rows)?)
-        } else {
-            Box::new(std::iter::empty())
-        };
 
         let data_len = self
             .source
@@ -134,9 +127,8 @@ impl Scan<'_> {
         let total_pages = (data_len / header.page_length as u64) as usize;
         let first_page = metadata.first_data_page;
         let pages = total_pages.saturating_sub(first_page);
-        let remaining = rows.end - mix_rows;
-        if pages == 0 || remaining == 0 {
-            return Ok(on_mix_pages);
+        if pages == 0 {
+            return Ok(Box::new(std::iter::empty()));
         }
 
         // Jobs of about a batch each.
@@ -146,7 +138,7 @@ impl Scan<'_> {
             reader.endian(),
             reader.format(),
             first_page,
-            metadata.row_count.saturating_sub(metadata.mix_data_rows),
+            metadata.row_count,
             pages,
         );
         let job_pages = (batch_rows / page_rows).max(1);
@@ -169,21 +161,21 @@ impl Scan<'_> {
         } else {
             // The jobs are started as rows are asked for: no more at once than
             // it takes to get to `end`, so a few rows don't start them all.
-            threads.min(remaining.div_ceil(page_rows * job_pages) + 1)
+            threads.min(rows.end.div_ceil(page_rows * job_pages) + 1)
         };
         let run: Arc<BatchJob<PageRows>> = {
             let job = Arc::clone(&job);
             Arc::new(move |i| Ok(vec![job.run(i, 0..usize::MAX)]))
         };
-        Ok(Box::new(on_mix_pages.chain(DataPages {
+        Ok(Box::new(DataPages {
             jobs: job_batches(n_jobs, threads, run).enumerate(),
             job,
             diagnostics: reader.diagnostics().cloned(),
             wanted: rows,
-            row: mix_rows,
+            row: 0,
             batches: VecDeque::new(),
             error: None,
-        })))
+        }))
     }
 }
 

@@ -51,16 +51,11 @@ fn read_metadata_inner<R: Read + Seek>(
         Format::Bit64 => 32,
         Format::Bit32 => 16,
     };
-    let integer_size: usize = match format {
-        Format::Bit64 => 8,
-        Format::Bit32 => 4,
-    };
 
     let mut page_reader = PageReader::new(reader, header.clone(), endian, format);
     let mut metadata_builder = MetadataBuilder::new(header.encoding_byte);
     let mut pages_read = 0usize;
     let mut first_data_page: Option<usize> = None;
-    let mut mix_data_rows = 0usize;
 
     loop {
         if !page_reader.read_page()? {
@@ -91,85 +86,42 @@ fn read_metadata_inner<R: Read + Seek>(
             metadata_builder.process_subheader(&buf, subheader, format)?;
         }
 
-        // For MIX pages in fast mode, stop if we can tell this page is data-bearing.
-        if stop_at_first_data_page
-            && is_fast_stop_on_mix_page(
-                &page_header,
-                &subheaders,
-                page_buffer,
-                format,
-                endian,
-                metadata_builder.row_length,
-                page_bit_offset,
-                header.page_length,
-                header.sas_release.as_str(),
-            )
-        {
-            if first_data_page.is_none() {
-                first_data_page = Some(page_idx);
-            }
-            break;
+        // MIX pages hold rows after their subheaders, and in compressed files any
+        // page can hold rows that are subheaders. Do this after subheader
+        // processing so row_length is known.
+        let is_mix = matches!(page_header.page_type, PageType::Mix);
+        let has_row_subheaders = metadata_builder.compression != Compression::None
+            && metadata_builder.row_length.is_some_and(|row_length| {
+                row_length > 0
+                    && subheaders
+                        .iter()
+                        .any(|sub| is_row_subheader(sub, page_buffer, row_length, format, endian))
+            });
+        if first_data_page.is_none() && (is_mix || has_row_subheaders) {
+            first_data_page = Some(page_idx);
         }
 
-        // For MIX pages, count data rows they contain (uncompressed files only).
-        // Do this AFTER processing subheaders so row_length / mix_page_row_count
-        // are available even when the ROW_SIZE subheader lives on this same page.
-        if matches!(page_header.page_type, PageType::Mix)
-            && let (Some(row_length), Some(mix_row_count)) = (
-                metadata_builder.row_length.filter(|&v| v > 0),
-                metadata_builder.mix_page_row_count,
-            )
-        {
-            let data_start = mix_page_data_start(
-                page_buffer,
-                header.sas_release.as_str(),
-                page_bit_offset,
-                page_header.subheader_count as usize,
-                integer_size,
-            );
-            let available = header.page_length.saturating_sub(data_start);
-            let max_fit = available / row_length;
-            // As the DataReader reads the page: the ROW_SIZE page row count, capped
-            // at the file's rows and at what fits, less deleted rows.
-            let total_rows = metadata_builder.row_count.unwrap_or(mix_row_count);
-            let bitmap_rows = mix_row_count.min(total_rows);
-            let rows = max_fit.min(bitmap_rows);
-            let added = if page_header.has_deleted_rows {
-                crate::sas::data::live_rows_on_flagged_page(
+        // In fast mode, stop at the first page known to hold rows.
+        if stop_at_first_data_page
+            && (has_row_subheaders
+                || is_fast_stop_on_mix_page(
+                    &page_header,
+                    &subheaders,
                     page_buffer,
                     format,
                     endian,
-                    data_start,
-                    bitmap_rows,
-                    row_length,
-                    rows,
-                )?
-                .len()
-            } else {
-                rows
-            };
-            mix_data_rows += added;
-        }
-
-        // For compressed files, first_data_page is the first META page that carries
-        // data subheaders. Do this after subheader processing so row_length is known.
-        if first_data_page.is_none()
-            && metadata_builder.compression != Compression::None
-            && !matches!(page_header.page_type, PageType::Mix)
-            && let Some(row_length) = metadata_builder.row_length.filter(|&v| v > 0)
-            && subheaders
-                .iter()
-                .any(|sub| is_row_subheader(sub, page_buffer, row_length, format, endian))
+                    metadata_builder.row_length,
+                    page_bit_offset,
+                    header.page_length,
+                    header.sas_release.as_str(),
+                ))
         {
-            first_data_page = Some(page_idx);
-            if stop_at_first_data_page {
-                break;
-            }
+            break;
         }
     }
 
-    // If no DATA pages were encountered, fall back to the total pages read.
-    let first_data_page = first_data_page.unwrap_or(pages_read.saturating_sub(1));
+    // Without pages of rows, the data starts at the end.
+    let first_data_page = first_data_page.unwrap_or(pages_read);
 
     // Fast path: require complete metadata before trusting an early-stop result.
     // This catches old SAS files where column subheaders are interleaved with data pages —
@@ -178,7 +130,7 @@ fn read_metadata_inner<R: Read + Seek>(
         return Err(Error::MissingMetadata);
     }
 
-    metadata_builder.build(first_data_page, mix_data_rows)
+    metadata_builder.build(first_data_page)
 }
 
 fn is_fast_stop_on_mix_page(
@@ -791,7 +743,7 @@ impl MetadataBuilder {
         Ok(decoded)
     }
 
-    fn build(self, first_data_page: usize, mix_data_rows: usize) -> Result<Metadata> {
+    fn build(self, first_data_page: usize) -> Result<Metadata> {
         let resolved_column_count = self.resolve_column_count();
         let total_row_count = self.row_count.ok_or(Error::MissingMetadata)?;
         let deleted_row_count = self.deleted_row_count.unwrap_or(0);
@@ -919,7 +871,6 @@ impl MetadataBuilder {
             row_length,
             mix_page_row_count,
             first_data_page,
-            mix_data_rows,
             columns,
             table,
             file_label,
