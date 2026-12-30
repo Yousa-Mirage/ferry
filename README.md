@@ -263,7 +263,7 @@ times faster, and 4 to 70 times faster at reading 3 of the columns.
 `mixed` is typical survey data (numbers, integer codes, short strings, a
 date, a labelled column); `wide` has 2,000 columns; `strings` has 3 long
 text columns. For more information about the benchmark, see
-[`bench/`](bench/).
+[`bench/`](https://github.com/Yousa-Mirage/ferry/tree/main/bench).
 
 ## Acknowledgements
 
@@ -271,8 +271,8 @@ text columns. For more information about the benchmark, see
   [`polars-readstat-rs`](https://crates.io/crates/polars-readstat-rs)
   crate, a pure-Rust reimplementation of `ReadStat`. They have since
   been fixed, extended and rewritten to output Arrow data (see
-  [`ferry-core`](src/rust/crates/ferry-core/)). Its test files are used
-  too.
+  [`ferry-core`](https://github.com/Yousa-Mirage/ferry/tree/main/src/rust/crates/ferry-core)).
+  Its test files are used too.
 - [`ReadStat`](https://github.com/WizardMac/ReadStat) by Evan Miller,
   the C library behind `haven`, `pandas` and `pyreadstat`, documents
   these file formats.

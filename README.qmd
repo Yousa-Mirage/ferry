@@ -223,11 +223,11 @@ knitr::kable(table, align = "lrrrrr")
 
 `ferry` is `r sprintf("%.0f to %.0f", range_speedup[1], range_speedup[2])` times faster than `haven` at the first read of a whole file. Reading a file again in the same session, it is `r sprintf("%.0f to %.0f", range_again[1], range_again[2])` times faster, and `r sprintf("%.0f to %.0f", range_cols[1], range_cols[2])` times faster at reading 3 of the columns.
 
-`mixed` is typical survey data (numbers, integer codes, short strings, a date, a labelled column); `wide` has 2,000 columns; `strings` has 3 long text columns. For more information about the benchmark, see [`bench/`](bench/).
+`mixed` is typical survey data (numbers, integer codes, short strings, a date, a labelled column); `wide` has 2,000 columns; `strings` has 3 long text columns. For more information about the benchmark, see [`bench/`](https://github.com/Yousa-Mirage/ferry/tree/main/bench).
 
 ## Acknowledgements
 
-- The parsers started as [Jon Rothbaum](https://github.com/jrothbaum)'s [`polars-readstat-rs`](https://crates.io/crates/polars-readstat-rs) crate, a pure-Rust reimplementation of `ReadStat`. They have since been fixed, extended and rewritten to output Arrow data (see [`ferry-core`](src/rust/crates/ferry-core/)). Its test files are used too.
+- The parsers started as [Jon Rothbaum](https://github.com/jrothbaum)'s [`polars-readstat-rs`](https://crates.io/crates/polars-readstat-rs) crate, a pure-Rust reimplementation of `ReadStat`. They have since been fixed, extended and rewritten to output Arrow data (see [`ferry-core`](https://github.com/Yousa-Mirage/ferry/tree/main/src/rust/crates/ferry-core)). Its test files are used too.
 - [`ReadStat`](https://github.com/WizardMac/ReadStat) by Evan Miller, the C library behind `haven`, `pandas` and `pyreadstat`, documents these file formats.
 - [`haven`](https://haven.tidyverse.org) defines the standard behavior of reading these files in R, and is what `ferry` is tested against.
 - [`savvy`](https://github.com/yutannihilation/savvy) connects R and Rust.
