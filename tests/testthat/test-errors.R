@@ -301,6 +301,13 @@ test_that("missing_codes naming a column that can't have missing values is an R 
   )
 })
 
+test_that("missing_codes naming an SPSS column without user-defined missing values is an error", {
+  withr::local_dir(withr::local_tempdir())
+  haven::write_sav(data.frame(x = 1), "data.sav")
+
+  expect_snapshot(read_sav("data.sav", missing_codes = "x"), error = TRUE)
+})
+
 test_that("a column of the file isn't taken for the codes that missing_codes asks for", {
   withr::local_dir(withr::local_tempdir())
   haven::write_dta(data.frame(x = "a", x_missing = "b"), "data.dta")

@@ -435,6 +435,15 @@
       ! `missing_codes` names a column that can't have codes of missing values: "col_21".
       i Only numeric columns can.
 
+# missing_codes naming an SPSS column without user-defined missing values is an error
+
+    Code
+      read_sav("data.sav", missing_codes = "x")
+    Condition
+      Error in `read_sav()`:
+      ! `missing_codes` names a column that can't have codes of missing values: "x".
+      i Only columns with user-defined missing values can.
+
 # a column of the file isn't taken for the codes that missing_codes asks for
 
     Code
