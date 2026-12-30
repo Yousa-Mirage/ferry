@@ -13,6 +13,7 @@
 \usage{
 read_readstat_metadata(
   path,
+  ...,
   format = NULL,
   catalog_file = NULL,
   encoding = NULL
@@ -35,6 +36,11 @@ read_spss_metadata(path, ...)
 \arguments{
 \item{path}{Path to the file.}
 
+\item{...}{The arguments after \code{path} must be named, such as
+\code{encoding = "GBK"}. In \code{read_readstat_metadata()}, \code{...} must be empty; the
+functions for one format take the other arguments of
+\code{read_readstat_metadata()} here.}
+
 \item{format}{The format of the file: \code{"sas"}, \code{"xpt"}, \code{"stata"}, \code{"spss"}
 (\code{.sav}, \code{.zsav}) or \code{"por"}. \code{NULL} (default) detects it from the file
 extension.}
@@ -47,8 +53,6 @@ is to read no value labels.}
 such as \code{"GBK"}, \code{"Shift_JIS"} or \code{"UTF-8"}. Files from before Stata 14
 don't record it, so set this if their text comes out wrong. \code{NULL}
 (default) means Windows-1252 for these files, and UTF-8 for newer ones.}
-
-\item{...}{Passed on to \code{read_readstat_metadata()}.}
 }
 \value{
 A \code{readstat_metadata} object: a list with

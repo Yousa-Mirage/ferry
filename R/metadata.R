@@ -9,6 +9,10 @@
 #' `_metadata`: see [read_readstat()].
 #'
 #' @inheritParams read_readstat
+#' @param ... The arguments after `path` must be named, such as
+#'   `encoding = "GBK"`. In `read_readstat_metadata()`, `...` must be empty; the
+#'   functions for one format take the other arguments of
+#'   `read_readstat_metadata()` here.
 #' @returns A `readstat_metadata` object: a list with
 #'
 #'   * `format`: the file format, as for the `format` argument.
@@ -38,12 +42,14 @@
 #' @export
 read_readstat_metadata <- function(
   path,
+  ...,
   format = NULL,
   catalog_file = NULL,
   encoding = NULL
 ) {
   metadata_impl(
     path,
+    ...,
     format = format,
     catalog_file = catalog_file,
     encoding = encoding
@@ -51,49 +57,42 @@ read_readstat_metadata <- function(
 }
 
 #' @rdname read_readstat_metadata
-#' @param ... Passed on to `read_readstat_metadata()`.
 #' @export
 read_dta_metadata <- function(path, ...) {
   metadata_impl(path, ..., format = "stata")
 }
 
 #' @rdname read_readstat_metadata
-#' @param ... Passed on to `read_readstat_metadata()`.
 #' @export
 read_sas_metadata <- function(path, ...) {
   metadata_impl(path, ..., format = "sas")
 }
 
 #' @rdname read_readstat_metadata
-#' @param ... Passed on to `read_readstat_metadata()`.
 #' @export
 read_xpt_metadata <- function(path, ...) {
   metadata_impl(path, ..., format = "xpt")
 }
 
 #' @rdname read_readstat_metadata
-#' @param ... Passed on to `read_readstat_metadata()`.
 #' @export
 read_sav_metadata <- function(path, ...) {
   metadata_impl(path, ..., format = "spss")
 }
 
 #' @rdname read_readstat_metadata
-#' @param ... Passed on to `read_readstat_metadata()`.
 #' @export
 read_por_metadata <- function(path, ...) {
   metadata_impl(path, ..., format = "por")
 }
 
 #' @rdname read_readstat_metadata
-#' @param ... Passed on to `read_readstat_metadata()`.
 #' @export
 read_stata_metadata <- function(path, ...) {
   metadata_impl(path, ..., format = "stata")
 }
 
 #' @rdname read_readstat_metadata
-#' @param ... Passed on to `read_readstat_metadata()`.
 #' @export
 read_spss_metadata <- function(path, ...) {
   check_path(path)
@@ -101,14 +100,16 @@ read_spss_metadata <- function(path, ...) {
 }
 
 # Shared body of the exported metadata readers. `call` is the exported
-# function the user called, so errors name it.
+# function the user called, so errors name it. `...` is as in `read_impl()`.
 metadata_impl <- function(
   path,
+  ...,
   format = NULL,
   catalog_file = NULL,
   encoding = NULL,
   call = rlang::caller_env()
 ) {
+  rlang::check_dots_empty(call = call)
   file <- check_path(path, call = call)
   format <- resolve_format(format, path, suffix = "_metadata", call = call)
   catalog_path <- catalog_file

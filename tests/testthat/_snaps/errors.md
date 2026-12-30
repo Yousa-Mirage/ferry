@@ -251,6 +251,22 @@
       x Problematic argument:
       * ..1 = 1
       i Did you forget to name an argument?
+    Code
+      read_readstat_metadata("data.dta", "stata")
+    Condition
+      Error in `read_readstat_metadata()`:
+      ! `...` must be empty.
+      x Problematic argument:
+      * ..1 = "stata"
+      i Did you forget to name an argument?
+    Code
+      read_sas_metadata("data.sas7bdat", "formats.sas7bcat")
+    Condition
+      Error in `read_sas_metadata()`:
+      ! `...` must be empty.
+      x Problematic argument:
+      * ..1 = "formats.sas7bcat"
+      i Did you forget to name an argument?
 
 # unknown and abbreviated names of arguments are an error
 

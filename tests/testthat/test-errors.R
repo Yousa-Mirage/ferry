@@ -153,6 +153,8 @@ test_that("arguments after the path must be named", {
       read_sas("data.sas7bdat", "formats.sas7bcat")
       read_dta("data.dta", "latin1")
       read_spss("data.sav", 1)
+      read_readstat_metadata("data.dta", "stata")
+      read_sas_metadata("data.sas7bdat", "formats.sas7bcat")
     },
     error = TRUE
   )
