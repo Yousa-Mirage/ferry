@@ -52,8 +52,9 @@ fn read_with(
         .ok()
         .and_then(|metadata| metadata.row_count)
         .unwrap_or(0);
-    // Small batches, but not too many: a damaged file can record many rows.
-    let batch_rows = (rows as usize / 1000).max(3);
+    // Small batches, but not too many: a damaged file can record many rows. No
+    // larger than the default ones either, as memory is allocated for them.
+    let batch_rows = (rows as usize / 1000).clamp(3, 100_000);
     check_read(source, format, &labels, batch_rows);
 
     let codes = ScanOptions {
