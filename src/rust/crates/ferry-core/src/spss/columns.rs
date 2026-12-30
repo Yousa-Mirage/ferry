@@ -34,7 +34,7 @@ pub(crate) fn columns(
         let v = &variables[i];
         !opts.keep_user_missing
             && match v.var_type {
-                VarType::Numeric => !v.missing_doubles.is_empty(),
+                VarType::Numeric => v.missing_range.is_some() || !v.missing_doubles.is_empty(),
                 VarType::Str => !v.missing_strings.is_empty(),
             }
     })?;
@@ -102,18 +102,15 @@ struct NumberCell {
 
 impl NumberCell {
     fn new(variable: &ColumnPlan, endian: Endian, keep_user_missing: bool) -> Self {
-        let values = &variable.missing_doubles[..];
-        // A range is the first two values, with maybe a single value after it.
-        let (range, single) = match values {
-            _ if keep_user_missing => (None, &[][..]),
-            [a, b, single @ ..] if variable.missing_range => (Some((a.min(*b), a.max(*b))), single),
-            _ if variable.missing_range => (None, &[][..]),
-            _ => (None, values),
+        let (missing_values, missing_range) = if keep_user_missing {
+            (Vec::new(), None)
+        } else {
+            (variable.missing_doubles.clone(), variable.missing_range)
         };
         Self {
             endian,
-            missing_values: single.to_vec(),
-            missing_range: range,
+            missing_values,
+            missing_range,
         }
     }
 
@@ -370,7 +367,7 @@ pub(crate) mod tests {
             time_kind: None,
             value_labels: None,
             offset,
-            missing_range: false,
+            missing_range: None,
             missing_doubles: Vec::new(),
             missing_strings: Vec::new(),
         }
@@ -378,7 +375,11 @@ pub(crate) mod tests {
 
     /// How `value` is read in a variable with these missing values: the number,
     /// and whether it is one of them.
-    fn read(missing_doubles: &[f64], missing_range: bool, value: f64) -> Option<(f64, bool)> {
+    fn read(
+        missing_doubles: &[f64],
+        missing_range: Option<(f64, f64)>,
+        value: f64,
+    ) -> Option<(f64, bool)> {
         let variable = ColumnPlan {
             missing_doubles: missing_doubles.to_vec(),
             missing_range,
@@ -397,30 +398,32 @@ pub(crate) mod tests {
             (3.1, false),
             (9.0, true),
         ] {
-            assert_eq!(read(&[1.0, 3.0, 9.0], true, value), Some((value, missing)));
+            let range = Some((1.0, 3.0));
+            assert_eq!(read(&[9.0], range, value), Some((value, missing)));
         }
     }
 
     #[test]
     fn single_missing_values_are_no_range() {
         for (value, missing) in [(1.0, true), (2.0, false), (3.0, true)] {
-            assert_eq!(read(&[1.0, 3.0], false, value), Some((value, missing)));
+            assert_eq!(read(&[1.0, 3.0], None, value), Some((value, missing)));
         }
     }
 
     #[test]
     fn a_system_missing_value_is_not_a_user_defined_one() {
         // `LO THRU 5`: the lowest value SPSS has is the double after the lowest.
-        let range = [f64::MIN.next_up(), 5.0];
-        assert_eq!(read(&range, true, f64::MIN), None);
-        assert_eq!(read(&range, true, -1e300), Some((-1e300, true)));
+        let range = Some((f64::MIN.next_up(), 5.0));
+        assert_eq!(read(&[], range, f64::MIN), None);
+        assert_eq!(read(&[], range, -1e300), Some((-1e300, true)));
     }
 
     #[test]
     fn zeros_are_the_same_missing_value() {
         for (missing, value) in [(0.0, -0.0), (-0.0, 0.0)] {
-            assert_eq!(read(&[missing], false, value), Some((value, true)));
-            assert_eq!(read(&[missing, 1.0], true, value), Some((value, true)));
+            assert_eq!(read(&[missing], None, value), Some((value, true)));
+            let range = Some((missing, 1.0));
+            assert_eq!(read(&[], range, value), Some((value, true)));
         }
     }
 

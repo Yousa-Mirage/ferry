@@ -52,7 +52,10 @@ pub struct ColumnPlan {
     /// The position of its value labels in `Metadata.value_labels`.
     pub value_labels: Option<usize>,
     pub offset: usize, // segment offset within row
-    pub missing_range: bool,
+    /// The lowest and highest number of its range of user-defined missing
+    /// values, as they are stored.
+    pub missing_range: Option<(f64, f64)>,
+    /// Its other user-defined missing values.
     pub missing_doubles: Vec<f64>,
     pub missing_strings: Vec<String>,
 }

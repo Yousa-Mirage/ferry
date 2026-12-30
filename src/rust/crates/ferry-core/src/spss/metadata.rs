@@ -414,36 +414,29 @@ fn read_variable_record<R: Read + Seek>(
         label = Some(decode_text(raw, encoding));
     }
 
-    let mut missing_range = false;
     let mut missing_doubles = Vec::new();
     let mut missing_strings = Vec::new();
-    if n_missing != 0 {
-        let mut n = n_missing;
-        if n < 0 {
-            missing_range = true;
-            n = -n;
-        }
-        let n = n as usize;
-        for _ in 0..n {
-            let mut raw = [0u8; 8];
-            reader.read_exact(&mut raw)?;
-            if var_type == VarType::Numeric {
-                missing_doubles.push(read_f64(&raw, header.endian));
-            } else {
-                let s = decode_text(&raw, encoding);
-                missing_strings.push(s);
-            }
+    for _ in 0..n_missing.unsigned_abs() {
+        let mut raw = [0u8; 8];
+        reader.read_exact(&mut raw)?;
+        if var_type == VarType::Numeric {
+            missing_doubles.push(read_f64(&raw, header.endian));
+        } else {
+            let s = decode_text(&raw, encoding);
+            missing_strings.push(s);
         }
     }
+    let mut missing_range = None;
+    if n_missing < 0 {
+        // The first two values are a range, with maybe a single one after it.
+        let single = missing_doubles.split_off(missing_doubles.len().min(2));
+        if let [a, b] = missing_doubles[..] {
+            missing_range = Some((a.min(b), a.max(b)));
+        }
+        missing_doubles = single;
+    }
 
-    // A range is the first two values, with maybe a single value after it.
-    let range = missing_doubles.get(..2).filter(|_| missing_range);
-    let single = if missing_range {
-        missing_doubles.get(2..).unwrap_or_default()
-    } else {
-        &missing_doubles[..]
-    };
-    let numbers = single.iter().copied().map(Code::Number);
+    let numbers = missing_doubles.iter().copied().map(Code::Number);
     let texts = missing_strings.iter().cloned().map(Code::Text);
     let missing_values = numbers.chain(texts).collect();
     table.push(VariableMetadata {
@@ -456,7 +449,7 @@ fn read_variable_record<R: Read + Seek>(
         ),
         is_string: string_len > 0,
         missing_values,
-        missing_range: range.map(|v| (open_end(v[0].min(v[1])), open_end(v[0].max(v[1])))),
+        missing_range: missing_range.map(|(low, high)| (open_end(low), open_end(high))),
         ..Default::default()
     });
 
@@ -1080,6 +1073,23 @@ mod tests {
             record(0, 0, 0, b"NUMBER  "),
         ]);
         assert_eq!(offsets(&variables), [(0, 2), (2, 1)]);
+    }
+
+    #[test]
+    fn a_negative_number_of_missing_values_stands_for_a_range() {
+        let read = |n_missing: i32, values: &[f64]| {
+            let values = values.iter().flat_map(|v| v.to_le_bytes());
+            let mut record = record(0, 0, n_missing, b"NUMBER  ");
+            record.extend(values);
+            let (mut variables, _) = read_variables(&[record]);
+            let variable = variables.remove(0);
+            (variable.missing_range, variable.missing_doubles)
+        };
+        assert_eq!(read(3, &[1.0, 3.0, 9.0]), (None, vec![1.0, 3.0, 9.0]));
+        assert_eq!(read(-2, &[1.0, 3.0]), (Some((1.0, 3.0)), vec![]));
+        assert_eq!(read(-3, &[3.0, 1.0, 9.0]), (Some((1.0, 3.0)), vec![9.0]));
+        // Not something that SPSS writes.
+        assert_eq!(read(-1, &[1.0]), (None, vec![]));
     }
 
     /// The missing values read from a record 7/22 of variable `V`, whose
