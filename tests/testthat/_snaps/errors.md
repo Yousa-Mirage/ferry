@@ -63,27 +63,6 @@
     Condition
       Error in `read_readstat()`:
       ! `threads` must be a whole number of at least 1, not 0.
-    Code
-      read_readstat("data.dta", col_select = 1:2)
-    Condition
-      Error in `read_readstat()`:
-      ! `col_select` must be a character vector of column names or `NULL`, not an integer vector.
-    Code
-      read_readstat("data.dta", col_select = character())
-    Condition
-      Error in `read_readstat()`:
-      ! `col_select` must name at least one column.
-      i Use `NULL` to read all columns.
-    Code
-      read_readstat("data.dta", col_select = c("a", NA))
-    Condition
-      Error in `read_readstat()`:
-      ! `col_select` can't contain missing values.
-    Code
-      read_readstat("data.dta", col_select = c("a", "b", "a"))
-    Condition
-      Error in `read_readstat()`:
-      ! `col_select` can't name a column more than once.
 
 # URLs are an error saying to download the file
 
@@ -156,6 +135,18 @@
       Error in `read_sav()`:
       ! `col_select` names a column that isn't in 'one.sav': "nope".
       i The file has 1 column: "x".
+    Code
+      read_sav("iris.sav", col_select = c(Species, nope))
+    Condition
+      Error in `read_sav()`:
+      ! `col_select` names a column that isn't in 'iris.sav': "nope".
+      i The file has 5 columns: "Sepal.Length", "Sepal.Width", "Petal.Length", "Petal.Width", and "Species".
+    Code
+      read_sav("iris.sav", col_select = all_of(c("Species", "nope", "no")))
+    Condition
+      Error in `read_sav()`:
+      ! `col_select` names columns that aren't in 'iris.sav': "nope" and "no".
+      i The file has 5 columns: "Sepal.Length", "Sepal.Width", "Petal.Length", "Petal.Width", and "Species".
 
 # unknown columns with a name like that of another one suggest it
 
@@ -171,6 +162,60 @@
       Error in `read_sav()`:
       ! `col_select` names columns that aren't in 'iris.sav': "Sepal.Lenght" and "Petal.width".
       i Did you mean "Sepal.Length" and "Petal.Width"?
+
+# selections that aren't possible are an error
+
+    Code
+      read_sav("iris.sav", col_select = starts_with("x"))
+    Condition
+      Error in `read_sav()`:
+      ! `col_select` selects no columns of 'iris.sav'.
+      i Use `NULL` to read all columns.
+    Code
+      read_sav("iris.sav", col_select = character())
+    Condition
+      Error in `read_sav()`:
+      ! `col_select` selects no columns of 'iris.sav'.
+      i Use `NULL` to read all columns.
+    Code
+      read_sav("iris.sav", col_select = 9)
+    Condition
+      Error in `read_sav()`:
+      ! Can't select columns past the end.
+      i Location 9 doesn't exist.
+      i There are only 5 columns.
+    Code
+      read_sav("iris.sav", col_select = TRUE)
+    Condition
+      Error in `read_sav()`:
+      ! Can't select columns.
+      x Subscript must be numeric or character, not `TRUE`.
+    Code
+      read_sav("iris.sav", col_select = c("Species", NA))
+    Condition
+      Error in `read_sav()`:
+      ! Selections can't have missing values.
+    Code
+      read_sav("iris.sav", col_select = c(x = Species, x = Petal.Width))
+    Condition
+      Error in `read_sav()`:
+      ! Names must be unique.
+      x These names are duplicated:
+        * "x" at locations 1 and 2.
+    Code
+      read_sav("iris.sav", col_select = no_such_helper())
+    Condition
+      Error in `read_sav()`:
+      Caused by error in `no_such_helper()`:
+      ! could not find function "no_such_helper"
+
+# a column can't be renamed to the name of another one's codes
+
+    Code
+      read_dta("data.dta", col_select = c(a, a_missing = b), missing_codes = "a")
+    Condition
+      Error in `read_dta()`:
+      ! `col_select` can't rename a column to "a_missing": `missing_codes` adds one of that name.
 
 # arguments given in the order of haven's are an error suggesting their names
 
@@ -392,10 +437,13 @@
     Condition
       Error in `read_readstat()`:
       ! `missing_codes` can't name a column more than once.
+
+# missing_codes must name columns in col_select
+
     Code
-      read_readstat("data.dta", col_select = "a", missing_codes = c("b", "c"))
+      read_dta("data.dta", col_select = "a", missing_codes = c("b", "c"))
     Condition
-      Error in `read_readstat()`:
+      Error in `read_dta()`:
       ! `missing_codes` names columns not in `col_select`: "b" and "c".
 
 # missing_codes doesn't go with transport and portable files or user_na

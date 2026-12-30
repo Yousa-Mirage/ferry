@@ -12,7 +12,12 @@ test_that("SPSS portable files read a slice of rows and columns", {
   cols <- c("MYORD", "MYCHAR")
 
   expect_equal_data(
-    read_codes(path, skip = 1, n_max = 2, col_select = cols),
+    read_codes(
+      path,
+      skip = 1,
+      n_max = 2,
+      col_select = tidyselect::all_of(cols)
+    ),
     read_haven(path)[cols] |> slice_rows(2:3)
   )
 })

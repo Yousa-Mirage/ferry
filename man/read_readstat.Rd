@@ -43,8 +43,12 @@ read_spss(path, ...)
 \arguments{
 \item{path}{Path to the file.}
 
-\item{col_select}{Character vector of the names of the columns to read, in
-the order you want them. \code{NULL} (default) reads all columns.}
+\item{col_select}{<\code{\link[tidyselect:language]{tidy-select}}> The columns to
+read, in the order you want them, selected as in \code{dplyr::select()}: such as
+\code{c(id, age)}, \code{starts_with("inc")}, \code{where(is.numeric)} or \code{c(new = old)},
+which also renames the column. For names in a character vector, use
+\code{all_of(names)}. Functions in \code{where()} get the columns without their
+values. \code{NULL} (default) reads all columns.}
 
 \item{skip}{Number of rows to skip before reading.}
 
@@ -63,7 +67,7 @@ values as values; if \code{FALSE} (default), read them as \code{NA}.}
 \item{missing_codes}{\emph{\strong{Not for SAS transport and SPSS portable files.}}
 If \code{TRUE}, add a column with the codes of the missing values after each
 column that can have special or user-defined ones; or a character vector of
-the names of the columns to do this for. The default is \code{FALSE}. Can't be
+the names that the columns to do this for have in the file. The default is \code{FALSE}. Can't be
 combined with \code{user_na = TRUE}.}
 
 \item{catalog_file}{\emph{\strong{Only for SAS files.}} Path to the SAS format catalog
@@ -161,7 +165,7 @@ if (nzchar(path)) {
 
   read_sav(
     path,
-    col_select = c("Species", "Petal.Width"),
+    col_select = c(Species, starts_with("Petal")),
     value_labels = FALSE,
     n_max = 3
   )

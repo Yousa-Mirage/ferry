@@ -62,8 +62,12 @@
 #' lists the warnings, and explains how rarer kinds of data are read.
 #'
 #' @param path Path to the file.
-#' @param col_select Character vector of the names of the columns to read, in
-#'   the order you want them. `NULL` (default) reads all columns.
+#' @param col_select <[`tidy-select`][tidyselect::language]> The columns to
+#'   read, in the order you want them, selected as in `dplyr::select()`: such as
+#'   `c(id, age)`, `starts_with("inc")`, `where(is.numeric)` or `c(new = old)`,
+#'   which also renames the column. For names in a character vector, use
+#'   `all_of(names)`. Functions in `where()` get the columns without their
+#'   values. `NULL` (default) reads all columns.
 #' @param skip Number of rows to skip before reading.
 #' @param n_max Maximum number of rows to read. `NULL` (default) or `Inf` reads
 #'   all rows.
@@ -76,7 +80,7 @@
 #' @param missing_codes ***Not for SAS transport and SPSS portable files.***
 #'   If `TRUE`, add a column with the codes of the missing values after each
 #'   column that can have special or user-defined ones; or a character vector of
-#'   the names of the columns to do this for. The default is `FALSE`. Can't be
+#'   the names that the columns to do this for have in the file. The default is `FALSE`. Can't be
 #'   combined with `user_na = TRUE`.
 #' @param catalog_file ***Only for SAS files.*** Path to the SAS format catalog
 #'   (`.sas7bcat`) that has the value labels of the file. The default, `NULL`,
@@ -98,7 +102,7 @@
 #'
 #'   read_sav(
 #'     path,
-#'     col_select = c("Species", "Petal.Width"),
+#'     col_select = c(Species, starts_with("Petal")),
 #'     value_labels = FALSE,
 #'     n_max = 3
 #'   )
@@ -120,7 +124,7 @@ read_readstat <- function(
 ) {
   read_impl(
     path,
-    col_select = col_select,
+    col_select = {{ col_select }},
     skip = skip,
     n_max = n_max,
     value_labels = value_labels,
@@ -173,7 +177,7 @@ read_spss <- function(path, ...) {
 }
 
 # Shared body of the exported readers. `call` is the exported function the
-# user called, so errors name it.
+# user called, so errors name it. `col_select` is evaluated by tidyselect.
 read_impl <- function(
   path,
   col_select = NULL,
@@ -191,7 +195,7 @@ read_impl <- function(
 ) {
   file <- check_path(path, call = call)
 
-  check_col_select(col_select, call = call)
+  col_select <- rlang::enquo(col_select)
   check_whole_number(skip, call = call)
   if (identical(n_max, Inf)) {
     n_max <- NULL
@@ -213,18 +217,24 @@ read_impl <- function(
     missing_codes,
     format,
     user_na,
-    col_select,
     call = call
   )
 
-  # Made first, so that there are warnings even of a read that fails.
-  read_warnings <- ReadWarnings$new()
-  data <- run_read(
+  read <- list(
+    path = path,
+    catalog_file = catalog_path,
+    file = file,
+    format = format,
+    encoding = encoding,
+    missing_codes = missing_codes,
+    call = call
+  )
+  read_columns <- function(columns, skip, n_max, missing_codes, read_warnings) {
     readstat_columns(
       file,
       format,
       list(
-        columns = col_select,
+        columns = columns,
         skip = skip,
         n_max = n_max,
         threads = threads,
@@ -236,20 +246,31 @@ read_impl <- function(
         missing_codes = missing_codes
       ),
       read_warnings
-    ),
-    read_warnings,
-    list(
-      path = path,
-      catalog_file = catalog_path,
-      file = file,
-      format = format,
-      encoding = encoding,
-      col_select = col_select,
-      missing_codes = missing_codes,
-      call = call
     )
+  }
+
+  selected <- eval_col_select(
+    col_select,
+    function(columns, read_warnings) {
+      read_columns(columns, 0, 0, NULL, read_warnings)
+    },
+    read
   )
-  tibble::new_tibble(data$columns, nrow = data$n_rows)
+  check_missing_codes_selected(missing_codes, selected, call = call)
+  read$col_select <- unname(selected)
+
+  # Made first, so that there are warnings even of a read that fails.
+  read_warnings <- ReadWarnings$new()
+  data <- run_read(
+    read_columns(read$col_select, skip, n_max, missing_codes, read_warnings),
+    read_warnings,
+    read
+  )
+  columns <- data$columns
+  if (!identical(names(selected), read$col_select)) {
+    names(columns) <- rename_columns(names(columns), selected, call = call)
+  }
+  tibble::new_tibble(columns, nrow = data$n_rows)
 }
 
 # Times of day are hms, which needs hms to be printed.

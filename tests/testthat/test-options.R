@@ -14,7 +14,7 @@ test_that("col_select reads the columns in the requested order", {
   cols <- rev(names(theirs)[1:3])
 
   expect_equal_data(
-    read_codes(path, col_select = cols),
+    read_codes(path, col_select = tidyselect::all_of(cols)),
     theirs[cols]
   )
 })

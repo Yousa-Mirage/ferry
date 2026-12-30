@@ -17,10 +17,6 @@ test_that("arguments are checked before reading, naming the function called", {
       read_readstat("data.dta", empty_as_na = "yes")
       read_readstat("data.dta", user_na = NA)
       read_readstat("data.dta", threads = 0)
-      read_readstat("data.dta", col_select = 1:2)
-      read_readstat("data.dta", col_select = character())
-      read_readstat("data.dta", col_select = c("a", NA))
-      read_readstat("data.dta", col_select = c("a", "b", "a"))
     },
     error = TRUE
   )
@@ -80,6 +76,8 @@ test_that("unknown columns in col_select are an error naming them", {
       read_sav("iris.sav", col_select = c("Species", "no_such_column"))
       read_sav("iris.sav", col_select = c("nope", "{neither}"))
       read_sav("one.sav", col_select = "nope")
+      read_sav("iris.sav", col_select = c(Species, nope))
+      read_sav("iris.sav", col_select = all_of(c("Species", "nope", "no")))
     },
     error = TRUE
   )
@@ -95,6 +93,48 @@ test_that("unknown columns with a name like that of another one suggest it", {
       read_sav("iris.sav", col_select = c("Sepal.Lenght", "Petal.width"))
     },
     error = TRUE
+  )
+})
+
+test_that("selections that aren't possible are an error", {
+  withr::local_dir(withr::local_tempdir())
+  haven::write_sav(iris, "iris.sav")
+
+  expect_snapshot(
+    {
+      read_sav("iris.sav", col_select = starts_with("x"))
+      read_sav("iris.sav", col_select = character())
+      read_sav("iris.sav", col_select = 9)
+      read_sav("iris.sav", col_select = TRUE)
+      read_sav("iris.sav", col_select = c("Species", NA))
+      read_sav("iris.sav", col_select = c(x = Species, x = Petal.Width))
+      read_sav("iris.sav", col_select = no_such_helper())
+    },
+    error = TRUE
+  )
+})
+
+test_that("a column can't be renamed to the name of another one's codes", {
+  withr::local_dir(withr::local_tempdir())
+  haven::write_dta(data.frame(a = 1, b = 2), "data.dta")
+
+  expect_snapshot(
+    read_dta(
+      "data.dta",
+      col_select = c(a, a_missing = b),
+      missing_codes = "a"
+    ),
+    error = TRUE
+  )
+})
+
+test_that("a damaged file is the same error with col_select as without", {
+  withr::local_dir(withr::local_tempdir())
+  writeLines("not a data file", "data.dta")
+
+  expect_error(
+    read_dta("data.dta", col_select = where(is.numeric)),
+    class = "ferry_error_wrong_format"
   )
 })
 
@@ -141,6 +181,10 @@ test_that("the other columns of a file that has a column name twice can be read"
 
   expect_equal_data(
     read_codes("repeated.dta", col_select = "other"),
+    data.frame(other = 3)
+  )
+  expect_equal_data(
+    read_codes("repeated.dta", col_select = !var1),
     data.frame(other = 3)
   )
 })
@@ -263,8 +307,17 @@ test_that("missing_codes must be TRUE, FALSE or selected column names", {
       read_readstat("data.dta", missing_codes = character())
       read_readstat("data.dta", missing_codes = c("a", NA))
       read_readstat("data.dta", missing_codes = c("a", "a"))
-      read_readstat("data.dta", col_select = "a", missing_codes = c("b", "c"))
     },
+    error = TRUE
+  )
+})
+
+test_that("missing_codes must name columns in col_select", {
+  withr::local_dir(withr::local_tempdir())
+  haven::write_dta(data.frame(a = 1, b = 2, c = 3), "data.dta")
+
+  expect_snapshot(
+    read_dta("data.dta", col_select = "a", missing_codes = c("b", "c")),
     error = TRUE
   )
 })

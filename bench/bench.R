@@ -103,7 +103,7 @@ for (path in files) {
   )
   subset <- time_median(
     haven = haven_read(path, col_select = tidyselect::all_of(cols)),
-    ferry = read_readstat(path, col_select = cols)
+    ferry = read_readstat(path, col_select = tidyselect::all_of(cols))
   )
   one_thread <- time_median(ferry = read_readstat(path, threads = 1))
 

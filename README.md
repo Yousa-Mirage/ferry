@@ -51,8 +51,10 @@ read_readstat(path)
 - **Formats**: SAS (`.sas7bdat`, transport `.xpt` v5/v8), Stata (`.dta`
   formats 102 to 119) and SPSS (`.sav`, compressed `.zsav`, portable
   `.por`).
-- **Reading part of a file**: a subset of columns (`col_select`) or a
-  range of rows (`skip`, `n_max`).
+- **Reading part of a file**: a subset of columns (`col_select`, with
+  the [selection
+  helpers](https://tidyselect.r-lib.org/reference/language.html) of
+  `dplyr::select()`) or a range of rows (`skip`, `n_max`).
 - **Proper types**: dates, datetimes and times become `Date`, `POSIXct`
   (UTC) and `hms`, including Stata’s weekly to yearly periods, and SPSS
   durations become `difftime`; Stata `byte`/`int`/`long` are integers.
@@ -135,17 +137,17 @@ a file:
 ``` r
 read_sav(
   path,
-  col_select = c("Species", "Petal.Width"),
+  col_select = c(Species, starts_with("Petal")),
   value_labels = FALSE,
   skip = 50,
   n_max = 3
 )
-#> # A tibble: 3 × 2
-#>   Species Petal.Width
-#>     <dbl>       <dbl>
-#> 1       2         1.4
-#> 2       2         1.5
-#> 3       2         1.5
+#> # A tibble: 3 × 3
+#>   Species Petal.Length Petal.Width
+#>     <dbl>        <dbl>       <dbl>
+#> 1       2          4.7         1.4
+#> 2       2          4.5         1.5
+#> 3       2          4.9         1.5
 ```
 
 ### Read Metadata
@@ -244,7 +246,6 @@ These differences are on purpose:
 | Bytes that aren’t valid in the file’s encoding | an error, or invalid text | U+FFFD, with a warning |
 | Damaged files | an error, or the data that could be read | an error, or the data with a warning |
 | Empty strings | `""` | `NA`, or their value label (`empty_as_na = FALSE` keeps `""`) |
-| `col_select` | `tidyselect` expressions | column names |
 | `.zip`, `.gz` and other compressed files, URLs | read | download and decompress them first |
 
 [Details and edge

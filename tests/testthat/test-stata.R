@@ -445,7 +445,7 @@ test_that("some rows and columns of Stata long strings are read as written", {
           expect_equal_data(
             read_codes(
               path,
-              col_select = columns,
+              col_select = tidyselect::all_of(columns),
               skip = skip,
               n_max = n_max,
               empty_as_na = FALSE

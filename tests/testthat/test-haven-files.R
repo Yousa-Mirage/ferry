@@ -64,7 +64,10 @@ test_that("each column of haven's test files can be read alone", {
     df <- read_haven(path)
 
     for (name in names(df)) {
-      expect_equal_data(read_codes(path, col_select = name), df[name])
+      expect_equal_data(
+        read_codes(path, col_select = tidyselect::all_of(name)),
+        df[name]
+      )
     }
   }
 })

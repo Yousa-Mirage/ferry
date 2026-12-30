@@ -9,6 +9,9 @@ First version, split off from
   `read_sav()` and `read_por()` read one format, and `read_spss()` reads all
   those of SPSS.
 
+- `col_select` selects columns as `dplyr::select()` does: by name, range, helpers
+  such as `starts_with()`, or type (`where(is.numeric)`).
+
 - Columns have the labels of their variables as the `"label"` attribute. Value
   labels become text, or are left out with `value_labels = FALSE`.
 

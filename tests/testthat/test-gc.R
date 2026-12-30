@@ -104,7 +104,11 @@ test_that("data of many batches is protected while other threads convert more", 
 
   gctorture2(20)
   withr::defer(gctorture2(0))
-  read <- read_dta(path, col_select = columns, threads = 4)
+  read <- read_dta(
+    path,
+    col_select = tidyselect::all_of(columns),
+    threads = 4
+  )
   gctorture2(0)
 
   expect_equal_data(read, cbind(numbers, texts()))

@@ -102,41 +102,6 @@ check_bool <- function(
   invisible(x)
 }
 
-check_col_select <- function(
-  x,
-  arg = rlang::caller_arg(x),
-  call = rlang::caller_env()
-) {
-  if (is.null(x)) {
-    return(invisible(x))
-  }
-  if (!is.character(x)) {
-    cli::cli_abort(
-      "{.arg {arg}} must be a character vector of column names or {.code NULL}, not {.obj_type_friendly {x}}.",
-      call = call
-    )
-  }
-  if (length(x) == 0L) {
-    cli::cli_abort(
-      c(
-        "{.arg {arg}} must name at least one column.",
-        "i" = "Use {.code NULL} to read all columns."
-      ),
-      call = call
-    )
-  }
-  if (anyNA(x)) {
-    cli::cli_abort("{.arg {arg}} can't contain missing values.", call = call)
-  }
-  if (anyDuplicated(x) > 0L) {
-    cli::cli_abort(
-      "{.arg {arg}} can't name a column more than once.",
-      call = call
-    )
-  }
-  invisible(x)
-}
-
 # File formats by (lower-case) extension.
 extension_formats <- c(
   sas7bdat = "sas",
@@ -296,7 +261,6 @@ check_missing_codes <- function(
   missing_codes,
   format,
   user_na,
-  col_select,
   arg = rlang::caller_arg(missing_codes),
   call = rlang::caller_env()
 ) {
@@ -337,14 +301,26 @@ check_missing_codes <- function(
       call = call
     )
   }
-  unselected <- setdiff(missing_codes, col_select)
-  if (
-    is.character(missing_codes) && !is.null(col_select) && length(unselected)
-  ) {
+  missing_codes
+}
+
+# `missing_codes` can only name columns that are read: `selected`, or all if it
+# is NULL.
+check_missing_codes_selected <- function(
+  missing_codes,
+  selected,
+  arg = rlang::caller_arg(missing_codes),
+  call = rlang::caller_env()
+) {
+  if (!is.character(missing_codes) || is.null(selected)) {
+    return(invisible(missing_codes))
+  }
+  unselected <- setdiff(missing_codes, selected)
+  if (length(unselected) > 0L) {
     cli::cli_abort(
       "{.arg {arg}} names {cli::qty(unselected)}column{?s} not in {.arg col_select}: {.val {unselected}}.",
       call = call
     )
   }
-  missing_codes
+  invisible(missing_codes)
 }
