@@ -39,6 +39,10 @@ test:
     TESTTHAT_CPUS=4 Rscript -e "devtools::test(reporter = 'summary')"
     cargo test --quiet --manifest-path src/rust/Cargo.toml --workspace
 
+# Fuzz the parsers, all of them or e.g. "dta sav"
+fuzz seconds="60" targets="":
+    @tools/checks/fuzz.sh {{seconds}} {{quote(targets)}}
+
 # Download the test fixtures
 fixtures:
     @Rscript tools/download-fixtures.R
