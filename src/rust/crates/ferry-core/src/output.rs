@@ -85,12 +85,14 @@ pub(crate) trait ColumnDecoder {
 /// have a place of their own: see [`OutputColumn::reporting_text`].
 pub(crate) type BatchDiagnostics<'a> = Option<&'a Arc<Diagnostics>>;
 
-type NewDecoder = dyn Fn(usize, BatchDiagnostics) -> Box<dyn ColumnDecoder> + Send + Sync;
+type NewDecoder =
+    dyn Fn(Range<usize>, usize, BatchDiagnostics) -> Box<dyn ColumnDecoder> + Send + Sync;
 
-/// A column of a read: `new_decoder` makes the decoder of a batch, given the
-/// rows it will hold.
+/// A column of a read: `new_decoder` makes the decoder of a batch, given where
+/// the column's cell is in a row, and the rows it will hold.
 pub(crate) struct OutputColumn {
     field: Field,
+    cell: Range<usize>,
     new_decoder: Box<NewDecoder>,
 }
 
@@ -104,9 +106,10 @@ impl OutputColumn {
     ) -> Self {
         Self {
             field: Field::new(name, T::DATA_TYPE, true),
-            new_decoder: Box::new(move |rows, _| {
+            cell: field,
+            new_decoder: Box::new(move |cell, rows, _| {
                 Box::new(Values::<T, _> {
-                    field: field.clone(),
+                    field: cell,
                     read: read.clone(),
                     values: Vec::with_capacity(rows),
                     nulls: NullBufferBuilder::new(rows),
@@ -138,9 +141,10 @@ impl OutputColumn {
     ) -> Self {
         Self {
             field: Field::new_dictionary(name, DataType::UInt32, DataType::Utf8View, true),
-            new_decoder: Box::new(move |rows, _| {
+            cell: field,
+            new_decoder: Box::new(move |cell, rows, _| {
                 Box::new(Labelled {
-                    field: field.clone(),
+                    field: cell,
                     read: read.clone(),
                     labels: Arc::clone(&labels),
                     codes: HashMap::default(),
@@ -189,9 +193,10 @@ impl OutputColumn {
     {
         Self {
             field: Field::new(name, DataType::Utf8View, true),
-            new_decoder: Box::new(move |rows, diagnostics| {
+            cell: field,
+            new_decoder: Box::new(move |cell, rows, diagnostics| {
                 Box::new(Text {
-                    field: field.clone(),
+                    field: cell,
                     write: new_writer(diagnostics),
                     builder: StringViewBuilder::with_capacity(rows),
                 })
@@ -318,6 +323,38 @@ impl RowDecoder {
         }
     }
 
+    /// From now on, decode rows of only the bytes that a column needs, one
+    /// after another. Returns where these are in the rows there were: ranges
+    /// in ascending order, with others between them.
+    pub(crate) fn keep_only_cells(&mut self) -> Vec<Range<usize>> {
+        let mut cells: Vec<Range<usize>> = self.columns.iter().map(|c| c.cell.clone()).collect();
+        cells.sort_by_key(|cell| cell.start);
+        // Each with where it is in the shorter rows.
+        let mut kept: Vec<(Range<usize>, usize)> = Vec::new();
+        let mut row_len = 0;
+        for cell in cells {
+            match kept.last_mut() {
+                Some((range, _)) if cell.start <= range.end => {
+                    row_len += cell.end.saturating_sub(range.end);
+                    range.end = range.end.max(cell.end);
+                }
+                _ => {
+                    kept.push((cell.clone(), row_len));
+                    row_len += cell.len();
+                }
+            }
+        }
+        for column in &mut self.columns {
+            let cell = &mut column.cell;
+            let i = kept.partition_point(|(range, _)| range.start <= cell.start) - 1;
+            let (range, start) = &kept[i];
+            let start = start + (cell.start - range.start);
+            *cell = start..start + cell.len();
+        }
+        self.row_len = row_len;
+        kept.into_iter().map(|(range, _)| range).collect()
+    }
+
     pub(crate) fn schema(&self) -> SchemaRef {
         Arc::clone(&self.schema)
     }
@@ -346,7 +383,7 @@ impl RowDecoder {
         rows: usize,
         diagnostics: BatchDiagnostics,
     ) -> BatchBuilder<'_> {
-        let new_decoder = |c: &OutputColumn| (c.new_decoder)(rows, diagnostics);
+        let new_decoder = |c: &OutputColumn| (c.new_decoder)(c.cell.clone(), rows, diagnostics);
         BatchBuilder {
             decoder: self,
             columns: self.columns.iter().map(new_decoder).collect(),
@@ -617,6 +654,33 @@ mod tests {
             assert_eq!(found, texts);
             assert_eq!(column.keys().iter().collect::<Vec<_>>(), keys);
         }
+    }
+
+    #[test]
+    fn rows_can_be_cut_down_to_the_cells_of_columns() {
+        let column = |cell: Range<usize>| {
+            OutputColumn::text("x", cell, || {
+                |cell: &[u8], out: &mut StringViewBuilder| {
+                    out.append_value(std::str::from_utf8(cell).unwrap())
+                }
+            })
+        };
+        let decoded = |decoder: &RowDecoder, rows: &[u8]| {
+            let mut batch = decoder.batch(2);
+            batch.push(rows);
+            batch.finish().unwrap()
+        };
+        // In any order, next to each other, the same, and one inside another.
+        let cells = [7..9, 2..4, 4..5, 2..4, 0..1, 11..15, 12..13];
+        let mut decoder = RowDecoder::new(cells.map(column).into(), 16);
+        let expected = decoded(&decoder, b"0123456789abcdefABCDEFGHIJKLMNOP");
+
+        let kept = decoder.keep_only_cells();
+        assert_eq!(kept, [0..1, 2..5, 7..9, 11..15]);
+        assert_eq!(decoder.row_len(), 10);
+        assert_eq!(decoded(&decoder, b"023478bcdeACDEHILMNO"), expected);
+        let first = expected.column(0).as_string_view();
+        assert_eq!(first.iter().collect::<Vec<_>>(), [Some("78"), Some("HI")]);
     }
 
     #[test]

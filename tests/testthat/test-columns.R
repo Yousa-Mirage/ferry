@@ -68,6 +68,42 @@ test_that("labelled columns of wide files are read as their labels in all batche
   }
 })
 
+test_that("some columns of compressed SPSS files are read as in the data", {
+  n <- 1200L
+  kinds <- list(
+    small = rep_len(c(0:20, NA), n) + 0,
+    stored = seq_len(n) / 8,
+    text = rep_len(c("a", NA, "a text of more than twelve bytes"), n),
+    long = rep_len(c(strrep("long", 120), "b"), n)
+  )
+  columns <- rep(kinds, 30)
+  names(columns) <- paste0("v", seq_along(columns))
+  df <- tibble::new_tibble(columns, nrow = n)
+
+  for (compress in c("byte", "zsav")) {
+    path <- withr::local_tempfile(fileext = ".sav")
+    haven::write_sav(df, path, compress = compress)
+    for (i in list(
+      1L,
+      120L,
+      57L,
+      c(119L, 3L, 4L, 60L),
+      seq(2L, 120L, by = 3L)
+    )) {
+      for (threads in c(1, 4)) {
+        read <- function(...) {
+          read_codes(path, col_select = names(df)[i], threads = threads, ...)
+        }
+        expect_equal_data(read(), df[i])
+        expect_equal_data(
+          read(skip = 700, n_max = 450),
+          slice_rows(df[i], 701:1150)
+        )
+      }
+    }
+  }
+})
+
 test_that("a slice of many batches has the rows asked for", {
   df <- data.frame(x = seq_len(250000L) + 0, y = as.character(1:250000))
   rows <- 90001:210000

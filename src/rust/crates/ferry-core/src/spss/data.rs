@@ -54,18 +54,10 @@ pub(crate) fn count_rows(
         }
         return Ok(data_len / record_len as u64);
     }
-    let mut rows = CompressedRows::open(source, metadata, header, 1)?;
-    let mut scratch = Vec::new();
-    let mut count = 0u64;
-    loop {
-        scratch.clear();
-        let n = rows.read_rows(&mut scratch, 4096)?;
-        if rows.ended_in_row {
-            return Err(Error::unexpected_end());
-        }
-        if n == 0 {
-            return Ok(count);
-        }
-        count += n as u64;
+    let mut rows = CompressedRows::open(source, metadata, header, &[], 1)?;
+    let count = rows.skip_rows(usize::MAX)?;
+    if rows.ended_in_row {
+        return Err(Error::unexpected_end());
     }
+    Ok(count as u64)
 }
