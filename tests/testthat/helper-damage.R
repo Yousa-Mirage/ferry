@@ -107,15 +107,60 @@ set_sas_row_count <- function(path, n) {
   bytes <- readBin(path, "raw", file.size(path))
   layout <- sas_layout(bytes)
   int <- layout$int
-  # The subheader with the size of a row, whose 7th integer is their number.
-  is_row_size <- vapply(
-    layout$pointers$offset,
-    \(at) all(bytes[at + 1:4] == as.raw(0xf7)),
-    logical(1)
-  )
-  at <- layout$pointers$offset[is_row_size] + 6L * int
-  stopifnot(length(at) == 1L)
+  at <- sas_row_size_at(bytes, layout) + 6L * int
   bytes[at + seq_len(int)] <- layout$int_bytes(int, n)
+  writeBin(bytes, path)
+}
+
+# Where the subheader with the size of a row is in the SAS file whose bytes are
+# `bytes`: its 6th integer is that, the next the number of rows, and then that
+# of the deleted ones among them.
+sas_row_size_at <- function(bytes, layout) {
+  at <- Filter(
+    \(at) all(bytes[at + 1:4] == as.raw(0xf7)),
+    layout$pointers$offset
+  )
+  stopifnot(length(at) == 1L)
+  at
+}
+
+# Leave a page without rows in the middle of the uncompressed SAS file at
+# `path`: the third page of data records that it has none.
+empty_sas_page <- function(path) {
+  bytes <- readBin(path, "raw", file.size(path))
+  layout <- sas_layout(bytes)
+  type_at <- layout$pages + 4L * layout$int
+  types <- vapply(type_at, layout$read_int, numeric(1), n = 2L)
+  at <- type_at[types == 0x100][[3L]] + 2L
+  on_page <- layout$read_int(at, 2L)
+  bytes[at + 1:2] <- layout$int_bytes(2L, 0)
+  writeBin(bytes, path)
+  set_sas_row_count(path, read_readstat_metadata(path)$n_rows - on_page)
+}
+
+# Mark all rows as deleted of the first page of data that has deleted rows in
+# the uncompressed SAS file at `path`.
+delete_sas_page <- function(path) {
+  bytes <- readBin(path, "raw", file.size(path))
+  layout <- sas_layout(bytes)
+  int <- layout$int
+  read_int <- layout$read_int
+  type_at <- layout$pages + 4L * int
+  types <- vapply(type_at, read_int, numeric(1), n = 2L)
+  page <- layout$pages[types == 0x180][[1L]]
+  on_page <- read_int(page + 4L * int + 2L, 2L)
+  row_size_at <- sas_row_size_at(bytes, layout)
+
+  # A bit per row, after the rows and some unused bytes.
+  rows_length <- on_page * read_int(row_size_at + 5L * int, int)
+  unused <- read_int(page + 3L * int, int)
+  bits_at <- page + 4L * int + 8L + rows_length + unused
+  bits <- bits_at + seq_len(ceiling(on_page / 8))
+  deleted <- sum(as.integer(rawToBits(bytes[bits])))
+  bytes[bits] <- as.raw(0xff)
+  count_at <- row_size_at + 7L * int
+  count <- read_int(count_at, int) + on_page - deleted
+  bytes[count_at + seq_len(int)] <- layout$int_bytes(int, count)
   writeBin(bytes, path)
 }
 
@@ -141,10 +186,10 @@ sas_ints <- function(bytes) {
 }
 
 # The layout of the SAS file whose bytes are `bytes`, as far as tests that
-# damage one need it: its `sas_ints()`, its `page_length`, and its subheader
-# `pointers` in file order: `at` (where the pointer is), `offset` (where its
-# subheader is, from the start of the file), `length`, `compression` and
-# `type`.
+# damage one need it: its `sas_ints()`, where its `pages` start, their
+# `page_length`, and its subheader `pointers` in file order: `at` (where the
+# pointer is), `offset` (where its subheader is, from the start of the file),
+# `length`, `compression` and `type`.
 sas_layout <- function(bytes) {
   ints <- sas_ints(bytes)
   read_int <- ints$read_int
@@ -168,7 +213,10 @@ sas_layout <- function(bytes) {
       )
     })
   )
-  c(ints, list(page_length = page_length, pointers = pointers))
+  c(
+    ints,
+    list(pages = pages, page_length = page_length, pointers = pointers)
+  )
 }
 
 # Damage the compressed SAS file at `path` as a damaged file can be: the

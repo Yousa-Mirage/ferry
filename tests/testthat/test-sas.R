@@ -375,6 +375,34 @@ test_that("a SAS file with more rows is read alike by several threads, like have
   }
 })
 
+test_that("a SAS page without rows isn't the end of the file, like in haven", {
+  path <- withr::local_tempfile(fileext = ".sas7bdat")
+  suppressWarnings(haven::write_sas(data.frame(x = seq_len(5e4) + 0), path))
+  empty_sas_page(path)
+
+  expected <- read_haven(path)
+  expect_gt(nrow(expected), 3e4)
+  expect_equal_data(read_codes(path), expected)
+  expect_equal_data(
+    read_codes(path, skip = 3e4),
+    slice_rows(expected, 30001:nrow(expected))
+  )
+})
+
+test_that("a SAS page whose rows are all deleted isn't the end, like in haven", {
+  path <- withr::local_tempfile(fileext = ".sas7bdat")
+  file.copy(fixture("sas", "data_pandas", "load_log.sas7bdat"), path)
+  delete_sas_page(path)
+
+  expected <- read_haven(path)
+  expect_lt(nrow(expected), 2088)
+  expect_equal_data(read_codes(path), expected)
+  expect_equal_data(
+    read_codes(path, skip = nrow(expected) - 100),
+    slice_rows(expected, nrow(expected) - 99:0)
+  )
+})
+
 test_that("a SAS file with fewer rows than it records is an error, like in haven", {
   uncompressed <- withr::local_tempfile(fileext = ".sas7bdat")
   suppressWarnings(haven::write_sas(

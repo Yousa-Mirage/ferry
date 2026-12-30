@@ -163,11 +163,13 @@ impl<R: Read + Seek> DataReader<R> {
         if self.current_row >= self.metadata.row_count {
             return Ok(None);
         }
-        match self.get_current_row_info() {
-            Some(loc) => Ok(Some(loc)),
-            None => {
-                self.advance_page()?;
-                Ok(self.get_current_row_info())
+        // A page can have no rows, as when all of them are deleted.
+        loop {
+            if let Some(loc) = self.get_current_row_info() {
+                return Ok(Some(loc));
+            }
+            if !self.advance_page()? {
+                return Ok(None);
             }
         }
     }
@@ -372,9 +374,7 @@ impl<R: Read + Seek> DataReader<R> {
         while remaining > 0 {
             let available = self.rows_remaining_in_page();
             if available == 0 {
-                self.advance_page()?;
-                if self.rows_remaining_in_page() == 0 {
-                    // No more rows available from source.
+                if !self.advance_page()? {
                     break;
                 }
                 continue;
@@ -488,22 +488,24 @@ impl<R: Read + Seek> DataReader<R> {
         self.advance_rows(1);
     }
 
-    /// Advance to next page
-    fn advance_page(&mut self) -> Result<()> {
+    /// Advance to the next page of rows, which may have none. `false` if there
+    /// is no such page.
+    fn advance_page(&mut self) -> Result<bool> {
         if let Some(0) = self.remaining_pages {
             self.page_state = None;
-            return Ok(());
+            return Ok(false);
         }
         loop {
             // Physical page budget: counts every page read, not just data-bearing ones.
             // This prevents compressed workers from straying into adjacent workers' ranges.
             if let Some(0) = self.max_physical_pages {
                 self.page_state = None;
-                return Ok(());
+                return Ok(false);
             }
 
             if !self.page_reader.read_page()? {
-                return Ok(());
+                self.page_state = None;
+                return Ok(false);
             }
 
             self.physical_pages_consumed += 1;
@@ -519,7 +521,7 @@ impl<R: Read + Seek> DataReader<R> {
                     *rem = rem.saturating_sub(1);
                 }
                 self.page_state = Some(page_state);
-                return Ok(());
+                return Ok(true);
             }
             // Non-data page: doesn't count against the data-bearing budget, continue
         }
