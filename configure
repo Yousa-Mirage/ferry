@@ -65,9 +65,23 @@ if [ "$(uname)" = "Darwin" ]; then
   BEFORE_CARGO_BUILD="${BEFORE_CARGO_BUILD}"' export MACOSX_DEPLOYMENT_TARGET="'"${MACOSX_DEPLOYMENT_TARGET}"'" \&\&'
 fi
 
+# Export only what R looks up, R_init_ferry(), like ferry-win.def does on
+# Windows. Otherwise, the shared library exports every public symbol of the Rust
+# code, and so the linker has to keep code that nothing uses. This and leaving
+# out the symbol table make the library a third as large. Debug builds keep
+# everything, for debuggers.
+LINK_FLAGS=""
+if [ "${PROFILE}" = "release" ]; then
+  case "$(uname)" in
+    Darwin) LINK_FLAGS="-Wl,-exported_symbol,_R_init_ferry -Wl,-dead_strip -Wl,-x" ;;
+    Linux) LINK_FLAGS="-Wl,--exclude-libs,ALL -Wl,--gc-sections -Wl,-s" ;;
+  esac
+fi
+
 sed \
   -e "s/@TARGET@/${TARGET}/" \
   -e "s/@PROFILE@/${PROFILE}/" \
   -e "s/@FEATURE_FLAGS@/${FEATURE_FLAGS}/" \
+  -e "s|@LINK_FLAGS@|${LINK_FLAGS}|" \
   -e "s|@BEFORE_CARGO_BUILD@|${BEFORE_CARGO_BUILD}|" \
   src/Makevars.in > src/Makevars
