@@ -55,6 +55,41 @@ test_that("SPSS files that don't record their row count are read whole, like hav
   }
 })
 
+test_that("some rows of a large SPSS file that doesn't record their number are read", {
+  # More than a batch, and than a block of the file.
+  n <- 250000
+  df <- data.frame(x = seq_len(n) + 0.5, s = as.character(seq_len(n)))
+  for (ext in c(".sav", ".zsav")) {
+    path <- withr::local_tempfile(fileext = ext)
+    haven::write_sav(df, path)
+    set_sav_row_count(path, -1L)
+
+    expect_equal_data(read_codes(path), df)
+    expect_equal_data(read_codes(path, n_max = 5), df[1:5, ])
+    expect_equal_data(
+      read_codes(path, skip = 120000, n_max = 101000),
+      slice_rows(df, 120001:221000)
+    )
+    expect_equal_data(
+      read_codes(path, skip = n - 2, n_max = 5),
+      slice_rows(df, (n - 1):n)
+    )
+    expect_equal_data(read_codes(path, skip = n), df[0, ])
+  }
+})
+
+test_that("the first rows of an SPSS file that is cut off are read, with or without a row count", {
+  df <- data.frame(x = c(1.5, 2.5, 3.5), y = c(1.5, 2.5, 3.5))
+  path <- withr::local_tempfile(fileext = ".sav")
+  haven::write_sav(df, path)
+  writeBin(readBin(path, "raw", file.size(path) - 4), path)
+
+  expect_equal_data(read_codes(path, n_max = 2), df[1:2, ])
+  set_sav_row_count(path, -1L)
+  expect_equal_data(read_codes(path, n_max = 2), df[1:2, ])
+  expect_truncated(read_codes(path))
+})
+
 test_that("an SPSS file that is cut off inside a row is an error, with or without a row count", {
   df <- data.frame(x = c(1.5, 2.5, 3.5), y = c(1.5, 2.5, 3.5))
   for (compress in c("none", "byte")) {

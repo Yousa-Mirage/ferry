@@ -166,6 +166,10 @@ pub fn readstat_batches(
             if let Some(diagnostics) = &opts.diagnostics {
                 reader.set_diagnostics(Arc::clone(diagnostics));
             }
+            let end = opts
+                .offset
+                .saturating_add(opts.n_rows.unwrap_or(usize::MAX));
+            reader.count_rows(end, opts.thread_count())?;
             spss::data::batches(&reader, opts)
         }
         ReadStatFormat::Por => spss::por::batches(source.as_ref(), opts),
@@ -250,6 +254,7 @@ pub fn readstat_metadata(
             if let Some(diagnostics) = &opts.diagnostics {
                 reader.set_diagnostics(Arc::clone(diagnostics));
             }
+            reader.count_rows(usize::MAX, opts.thread_count())?;
             let meta = reader.metadata();
             ReadStatMetadata {
                 // Counted from the data when the header doesn't record it.

@@ -805,7 +805,7 @@ mod tests {
     /// The number of rows of two numbers in `data`, the data section of a file.
     fn count(compression: i32, data: Vec<u8>) -> Result<u64> {
         let source = InMemorySource::new(data);
-        count_rows(&source, &metadata(), &header(compression))
+        count_rows(&source, &metadata(), &header(compression), usize::MAX, 1)
     }
 
     /// The first `n` rows of two numbers of a .zsav with these uncompressed blocks.
@@ -934,7 +934,10 @@ mod tests {
         for (compression, data) in [(1, bytes.clone()), (2, zsav(&blocks))] {
             let source = InMemorySource::new(data);
             let header = header(compression);
-            assert_eq!(count_rows(&source, &metadata, &header).unwrap(), 20);
+            for (limit, rows) in [(usize::MAX, 20), (20, 20), (7, 7), (0, 0)] {
+                let count = count_rows(&source, &metadata, &header, limit, 2);
+                assert_eq!(count.unwrap(), rows);
+            }
             for kept in [
                 &[][..],
                 &[(0, 60)],
