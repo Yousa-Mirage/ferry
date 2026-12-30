@@ -127,6 +127,18 @@ test_that("short, missing and long strings in one strL column are read as writte
   )
 })
 
+test_that("long strings that are in many rows and columns are read as written", {
+  # More rows than a batch has. Rows with the same text share a strL.
+  texts <- c("a text that is in many rows", NA, strrep("much longer ", 200))
+  df <- data.frame(x = rep(texts, length.out = 150000))
+  df$y <- rev(df$x)
+  path <- withr::local_tempfile(fileext = ".dta")
+  haven::write_dta(df, path, strl_threshold = 10)
+  expect_lt(file.size(path), 4e6)
+
+  expect_equal_data(read_dta(path), df)
+})
+
 test_that("SPSS long strings whose short names could collide are told apart", {
   df <- data.frame(Q2 = strrep("a", 800), Q23 = strrep("b", 300))
 

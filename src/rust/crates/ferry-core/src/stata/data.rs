@@ -181,27 +181,26 @@ fn columns(
                 columns.push(values.with_label(label));
             }
             VarType::StrL => {
+                let texts = Arc::clone(&strls);
                 let strls = Arc::clone(&strls);
-                let values = OutputColumn::text(name, field, move || {
+                // Rows with the same text refer to the same strL.
+                let new_read = move || {
                     let strls = Arc::clone(&strls);
                     let mut tally = tally();
-                    move |cell, out| {
+                    move |cell: &[u8]| {
                         let key = <[u8; 8]>::try_from(cell)
                             .map_or((0, 0), |cell| strl_ref(cell, endian, version));
-                        let value = match strls.get(&key) {
-                            Some((value, malformed)) => {
-                                tally.record_invalid(*malformed);
-                                Some(value.as_str())
-                            }
-                            // What an empty string has.
-                            None if key == (0, 0) => Some(""),
-                            None => {
-                                tally.record_not_found();
-                                None
-                            }
+                        let Some(position) = strls.position(key) else {
+                            tally.record_not_found();
+                            return None;
                         };
-                        out.append_option(value.filter(|v| !(null_if_empty && v.is_empty())));
+                        let (text, malformed) = strls.get(position);
+                        tally.record_invalid(*malformed);
+                        (!(null_if_empty && text.is_empty())).then_some(position as u64)
                     }
+                };
+                let values = OutputColumn::keyed(name, field, new_read, move |position, _, out| {
+                    out.append_value(&texts.get(position as usize).0);
                 });
                 columns.push(values.with_label(label));
             }

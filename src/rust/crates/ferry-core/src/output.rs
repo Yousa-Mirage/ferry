@@ -131,22 +131,46 @@ impl OutputColumn {
     }
 
     /// A numeric column as the `labels` of the values that `read` returns, or
-    /// as their text for those that have none. It is a dictionary, so that
-    /// each text is only made once per batch.
+    /// as their text for those that have none.
     pub(crate) fn labelled(
         name: impl Into<String>,
         field: Range<usize>,
         labels: Arc<NumberLabels>,
         read: impl Fn(&[u8]) -> Option<f64> + Clone + Send + Sync + 'static,
     ) -> Self {
+        let new_read = move || {
+            let read = read.clone();
+            move |cell: &[u8]| read(cell).map(NumberLabels::key)
+        };
+        Self::keyed(name, field, new_read, move |key, buf, out| {
+            labels.append(f64::from_bits(key), buf, out);
+        })
+    }
+
+    /// A text column in which many cells have the same text: `new_read` makes
+    /// the closure that returns the key of the text of each cell of a batch,
+    /// `None` for null, and `write` appends the text of a key, with a buffer
+    /// that it can use. The column is a dictionary, so that each text is only
+    /// made once per batch. A row too short for the cell is null.
+    pub(crate) fn keyed<R, W>(
+        name: impl Into<String>,
+        field: Range<usize>,
+        new_read: impl Fn() -> R + Send + Sync + 'static,
+        write: W,
+    ) -> Self
+    where
+        R: FnMut(&[u8]) -> Option<u64> + 'static,
+        W: Fn(u64, &mut String, &mut StringViewBuilder) + Send + Sync + 'static,
+    {
+        let write = Arc::new(write);
         Self {
             field: Field::new_dictionary(name, DataType::UInt32, DataType::Utf8View, true),
             cell: field,
             new_decoder: Box::new(move |cell, rows, _| {
-                Box::new(Labelled {
+                Box::new(Keyed {
                     field: cell,
-                    read: read.clone(),
-                    labels: Arc::clone(&labels),
+                    read: new_read(),
+                    write: Arc::clone(&write),
                     codes: HashMap::default(),
                     // Most columns have a few labels, much shorter in all than
                     // the 8 KB it would allocate by default.
@@ -205,23 +229,25 @@ impl OutputColumn {
     }
 }
 
-struct Labelled<F> {
+struct Keyed<R, W> {
     field: Range<usize>,
-    read: F,
-    labels: Arc<NumberLabels>,
-    /// The text of each distinct value so far, and where it is in `texts`.
+    read: R,
+    write: Arc<W>,
+    /// Where in `texts` the text of each key so far is.
     codes: HashMap<u64, u32, RandomState>,
     texts: StringViewBuilder,
-    /// The row before's value and its code, as rows often repeat it.
+    /// The row before's key and its code, as rows often repeat it.
     last: Option<(u64, u32)>,
     keys: Vec<u32>,
     nulls: NullBufferBuilder,
     buf: String,
 }
 
-impl<F: Fn(&[u8]) -> Option<f64>> Labelled<F> {
-    fn code(&mut self, value: f64) -> u32 {
-        let key = NumberLabels::key(value);
+impl<R, W> Keyed<R, W>
+where
+    W: Fn(u64, &mut String, &mut StringViewBuilder),
+{
+    fn code(&mut self, key: u64) -> u32 {
         if let Some((last, code)) = self.last
             && last == key
         {
@@ -230,19 +256,23 @@ impl<F: Fn(&[u8]) -> Option<f64>> Labelled<F> {
         let next = self.codes.len() as u32;
         let code = *self.codes.entry(key).or_insert(next);
         if code == next {
-            self.labels.append(value, &mut self.buf, &mut self.texts);
+            (self.write)(key, &mut self.buf, &mut self.texts);
         }
         self.last = Some((key, code));
         code
     }
 }
 
-impl<F: Fn(&[u8]) -> Option<f64>> ColumnDecoder for Labelled<F> {
+impl<R, W> ColumnDecoder for Keyed<R, W>
+where
+    R: FnMut(&[u8]) -> Option<u64>,
+    W: Fn(u64, &mut String, &mut StringViewBuilder),
+{
     fn push(&mut self, rows: &[u8], row_len: usize) {
         for row in rows.chunks_exact(row_len) {
-            let value = row.get(self.field.clone()).and_then(&self.read);
-            self.nulls.append(value.is_some());
-            let code = value.map_or(0, |value| self.code(value));
+            let key = row.get(self.field.clone()).and_then(&mut self.read);
+            self.nulls.append(key.is_some());
+            let code = key.map_or(0, |key| self.code(key));
             self.keys.push(code);
         }
     }

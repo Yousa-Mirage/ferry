@@ -6,8 +6,9 @@ use crate::stata::error::{Error, Result};
 use crate::stata::io::{read_i32_endian, read_tag, read_u32_endian, read_u64_endian};
 use crate::stata::reader::StataReader;
 use crate::stata::types::{Endian, Metadata, VarType};
-use crate::text_utils::up_to_nul;
+use ahash::RandomState;
 use std::collections::{HashMap, HashSet};
+use std::ffi::CStr;
 use std::io::{BufReader, Read, Seek, SeekFrom};
 use std::ops::Range;
 
@@ -18,6 +19,39 @@ pub type StrlRef = (u32, u64);
 /// A strL's text, and whether it had malformed bytes.
 pub type Strl = (String, bool);
 
+/// The strLs of a file, or those of them that a read needs.
+pub struct Strls {
+    /// Where in `strls` each is.
+    positions: HashMap<StrlRef, usize, RandomState>,
+    strls: Vec<Strl>,
+}
+
+impl Strls {
+    /// Only the empty string.
+    fn new() -> Self {
+        let mut strls = Self {
+            positions: HashMap::default(),
+            strls: Vec::new(),
+        };
+        strls.insert((0, 0), (String::new(), false));
+        strls
+    }
+
+    fn insert(&mut self, key: StrlRef, strl: Strl) {
+        self.positions.insert(key, self.strls.len());
+        self.strls.push(strl);
+    }
+
+    /// The position of the strL that `key` refers to, if the file has it.
+    pub fn position(&self, key: StrlRef) -> Option<usize> {
+        self.positions.get(&key).copied()
+    }
+
+    pub fn get(&self, position: usize) -> &Strl {
+        &self.strls[position]
+    }
+}
+
 /// Where the rows of a read are in the file.
 pub struct StoredRows {
     pub start: u64,
@@ -25,15 +59,15 @@ pub struct StoredRows {
     pub row_len: usize,
 }
 
-/// The strLs that a read needs, by their references: those that the cells at
+/// The strLs that a read needs: those that the cells at
 /// `fields` of `rows` refer to, and maybe others.
 pub fn read_strls(
     reader: &StataReader,
     rows: &StoredRows,
     fields: &[Range<usize>],
-) -> Result<HashMap<StrlRef, Strl>> {
+) -> Result<Strls> {
     if fields.is_empty() {
-        return Ok(HashMap::new());
+        return Ok(Strls::new());
     }
     let metadata = reader.metadata();
     let version = reader.header().version;
@@ -81,21 +115,21 @@ fn strl_refs(
     Ok(refs)
 }
 
-/// The text of the `wanted` strLs of the file, or of all, by their references.
+/// The `wanted` strLs of the file, or all.
 fn load_strls(
     source: &dyn ReadSource,
     metadata: &Metadata,
     endian: Endian,
     ds_format: u16,
     mut wanted: Option<HashSet<StrlRef>>,
-) -> Result<HashMap<StrlRef, Strl>> {
+) -> Result<Strls> {
     // Only the formats with strLs have a map with their offset.
     let strls_offset = metadata.strls_offset.ok_or(Error::MissingMetadata)?;
     let reader = &mut BufReader::with_capacity(1 << 20, source.open_reader()?);
     reader.seek(SeekFrom::Start(strls_offset))?;
     read_tag(reader, b"<strls>")?;
 
-    let mut map = HashMap::new();
+    let mut strls = Strls::new();
     while !wanted.as_ref().is_some_and(HashSet::is_empty) {
         let mut tag = [0u8; 3];
         reader.read_exact(&mut tag)?;
@@ -110,8 +144,11 @@ fn load_strls(
             if wanted.as_mut().is_none_or(|refs| refs.remove(&key)) && is_text {
                 let buf = read_bytes(reader, len as usize)?;
                 let mut s = String::new();
-                let had_errors = metadata.encoding.decode_into(up_to_nul(&buf), &mut s);
-                map.insert(key, (s, had_errors));
+                // Unlike `up_to_nul()`, which is for short text, this looks at
+                // many bytes at a time.
+                let text = CStr::from_bytes_until_nul(&buf).map_or(&buf[..], CStr::to_bytes);
+                let had_errors = metadata.encoding.decode_into(text, &mut s);
+                strls.insert(key, (s, had_errors));
             } else {
                 reader.seek_relative(i64::from(len))?;
             }
@@ -123,7 +160,7 @@ fn load_strls(
         }
     }
 
-    Ok(map)
+    Ok(strls)
 }
 
 fn read_strl_header<R: Read>(
