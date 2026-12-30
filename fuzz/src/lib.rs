@@ -48,8 +48,13 @@ fn read_with(
         sas_catalog,
         ..ScanOptions::default()
     };
-    let _ = readstat_metadata(Arc::clone(source), format, &labels);
-    check_read(source, format, &labels);
+    let rows = readstat_metadata(Arc::clone(source), format, &labels)
+        .ok()
+        .and_then(|metadata| metadata.row_count)
+        .unwrap_or(0);
+    // Small batches, but not too many: a damaged file can record many rows.
+    let batch_rows = (rows as usize / 1000).max(3);
+    check_read(source, format, &labels, batch_rows);
 
     let codes = ScanOptions {
         offset: 1,
@@ -61,15 +66,20 @@ fn read_with(
         }),
         ..labels
     };
-    check_read(source, format, &codes);
+    check_read(source, format, &codes, batch_rows);
 }
 
-/// Read `source` in the batches it has by default, and in small ones on two
-/// threads, which must give the same.
-fn check_read(source: &Arc<dyn ReadSource>, format: ReadStatFormat, options: &ScanOptions) {
+/// Read `source` in the batches it has by default, and in small ones of
+/// `batch_rows` rows on two threads, which must give the same.
+fn check_read(
+    source: &Arc<dyn ReadSource>,
+    format: ReadStatFormat,
+    options: &ScanOptions,
+    batch_rows: usize,
+) {
     let small = ScanOptions {
         threads: Some(2),
-        chunk_size: Some(3),
+        chunk_size: Some(batch_rows),
         ..options.clone()
     };
     match (
