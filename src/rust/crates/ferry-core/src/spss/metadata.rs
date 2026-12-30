@@ -638,6 +638,7 @@ mod open_end_tests {
 mod tests {
     use super::*;
     use std::io::{Cursor, ErrorKind};
+    use std::sync::Arc;
 
     fn header() -> Header {
         Header {
@@ -797,12 +798,14 @@ mod tests {
             value_labels(&[(one, b"one")], &[3, 5]),
             value_labels(&[(*b"a       ", b"letter"), (*b"b       ", b"")], &[1]),
         ]);
-        let labels: Vec<_> = metadata.described_variables();
-        let labels: Vec<_> = labels.into_iter().map(|v| v.value_labels).collect();
+        let labels = metadata.described_variables().into_iter();
+        let labels: Vec<_> = labels.map(|v| v.value_labels).collect();
         let numbers = vec![(Code::Number(1.0), "one".to_string())];
         let text = |value: &str, label: &str| (Code::Text(value.to_string()), label.to_string());
         let texts = vec![text("a", "letter"), text("b", "")];
-        assert_eq!(labels, [texts, numbers.clone(), vec![], numbers]);
+        let all = [texts, numbers.clone(), vec![], numbers];
+        assert_eq!(labels, all.map(Arc::from));
+        assert!(Arc::ptr_eq(&labels[1], &labels[3]));
     }
 
     #[test]

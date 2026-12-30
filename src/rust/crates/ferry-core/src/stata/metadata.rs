@@ -131,14 +131,6 @@ pub fn read_metadata<R: Read + Seek>(
     Ok(metadata)
 }
 
-/// `labels` with their values as users see them (see [`value_label_code`]).
-pub(crate) fn label_codes(labels: &ValueLabels, rules: MissingRules) -> Vec<(Code, String)> {
-    labels
-        .iter()
-        .map(|(value, label)| (value_label_code(*value, rules), label.clone()))
-        .collect()
-}
-
 #[derive(Debug, Clone)]
 struct Layout {
     file_is_xmlish: bool,
@@ -569,7 +561,7 @@ fn skip_expansion_fields<R: Read + Seek>(
 
 /// The value a value-label key stands for: a missing one if the data's integers
 /// of that value are.
-fn value_label_code(v: i32, rules: MissingRules) -> Code {
+pub(crate) fn value_label_code(v: i32, rules: MissingRules) -> Code {
     match read_i32_tagged(&v.to_le_bytes(), Endian::Little, rules) {
         (Some(v), _) => Code::Number(v.into()),
         (None, code) => Code::Missing(offset_to_stata_label(code.unwrap_or(0))),

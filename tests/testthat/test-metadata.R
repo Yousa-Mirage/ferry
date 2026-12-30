@@ -72,8 +72,10 @@ test_that("labels of numbers that are missing only from Stata 8 on match haven's
   )
 })
 
-test_that("variables that share a set of Stata value labels each have haven's labels", {
-  path <- withr::local_tempfile(fileext = ".dta")
+# A Stata file whose variables `first` and `other` have the same set of value
+# labels.
+local_shared_labels <- function(env = parent.frame()) {
+  path <- withr::local_tempfile(fileext = ".dta", .local_envir = env)
   labels <- c(no = 0L, yes = 1L, unknown = 9L)
   df <- data.frame(first = 1:2)
   df$first <- haven::labelled(c(0L, 9L), labels)
@@ -87,6 +89,11 @@ test_that("variables that share a set of Stata value labels each have haven's la
     c(name("first"), name("other"), charToRaw("</value_label_names>")),
     c(name("first"), name("first"), charToRaw("</value_label_names>"))
   )
+  path
+}
+
+test_that("variables that share a set of Stata value labels each have haven's labels", {
+  path <- local_shared_labels()
 
   expect_equal(
     read_metadata(path)$value_labels,
@@ -96,6 +103,15 @@ test_that("variables that share a set of Stata value labels each have haven's la
     read_data(path),
     data.frame(first = c("no", "unknown"), other = c("yes", "5"))
   )
+})
+
+test_that("changing the labels of a variable leaves those of others that share them", {
+  labels <- read_metadata(local_shared_labels())$value_labels
+  labels$first[["unknown"]] <- 99
+  names(labels$first)[[1]] <- "never"
+
+  expect_equal(labels$first, c(never = 0, yes = 1, unknown = 99))
+  expect_equal(labels$other, c(no = 0, yes = 1, unknown = 9))
 })
 
 test_that("a Stata value labelled twice has both labels, like in haven", {

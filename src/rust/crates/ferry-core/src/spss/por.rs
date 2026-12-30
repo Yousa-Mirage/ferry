@@ -9,7 +9,7 @@ use crate::spss::types::{ValueLabelKey, ValueLabels};
 use crate::spss::{spss_time, time_kind_of_format};
 use crate::text_utils::up_to_nul;
 use crate::times::TimeKind;
-use crate::variables::{Code, VariableMetadata, label_field};
+use crate::variables::{Code, SharedLabels, VariableMetadata, label_field};
 use arrow_array::builder::{Float64Builder, StringViewBuilder};
 use arrow_array::{ArrayRef, RecordBatch};
 use arrow_schema::{Field, Schema};
@@ -93,7 +93,16 @@ pub struct PorMetadata {
 impl PorMetadata {
     /// What the file says about each variable.
     pub fn described_variables(&self) -> Vec<VariableMetadata> {
-        self.variables.iter().map(describe).collect()
+        let mut sets = SharedLabels::new();
+        let variables = self.variables.iter().map(|variable| VariableMetadata {
+            value_labels: sets.get(
+                Arc::as_ptr(&variable.value_labels),
+                &*variable.value_labels,
+                Code::from,
+            ),
+            ..describe(variable)
+        });
+        variables.collect()
     }
 }
 
@@ -670,11 +679,9 @@ fn read_por_data<R: Read>(
     Ok(row.saturating_sub(opts.offset))
 }
 
-/// What the file says about a variable, its missing values and value labels
-/// like those of a .sav.
+/// What the file says about a variable, except for its value labels, its
+/// missing values like those of a .sav.
 fn describe(var: &PorVariable) -> VariableMetadata {
-    let value_labels = var.value_labels.iter();
-    let value_labels = value_labels.map(|(key, label)| (key.into(), label.clone()));
     VariableMetadata {
         name: var.name.clone(),
         label: var.label().map(str::to_string),
@@ -684,7 +691,6 @@ fn describe(var: &PorVariable) -> VariableMetadata {
             var.print_format_decimals,
         ),
         is_string: var.is_string(),
-        value_labels: value_labels.collect(),
         // Portable files have no display width; ReadStat uses the print width.
         display_width: Some(var.print_format_width as i32),
         missing_values: if var.is_string() {

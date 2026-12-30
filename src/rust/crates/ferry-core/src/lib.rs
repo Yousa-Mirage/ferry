@@ -217,9 +217,7 @@ pub fn readstat_metadata(
             let meta = reader.metadata();
             let mut variables = meta.table.clone();
             if let Some(catalog) = &sas_catalog(&reader, opts)? {
-                for (variable, column) in variables.iter_mut().zip(&meta.columns) {
-                    variable.value_labels = sas::value_labels::catalog_labels(catalog, column);
-                }
+                sas::value_labels::add_catalog_labels(&mut variables, &meta.columns, catalog);
             }
             ReadStatMetadata {
                 row_count: Some(meta.row_count as u64),

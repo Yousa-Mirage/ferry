@@ -1,7 +1,7 @@
 use crate::encoding::TextEncoding;
 use crate::spss::error::{Error, Result};
 use crate::times::TimeKind;
-use crate::variables::{Code, VariableMetadata};
+use crate::variables::{Code, SharedLabels, VariableMetadata};
 
 /// The system-missing value.
 pub const SAV_MISSING_DOUBLE: u64 = 0xFFEFFFFFFFFFFFFF;
@@ -111,16 +111,14 @@ impl Metadata {
             .ok_or_else(|| Error::Parse("missing data offset".to_string()))
     }
 
-    /// What the file says about each variable, with a copy of its value labels.
+    /// What the file says about each variable, with its value labels.
     pub fn described_variables(&self) -> Vec<VariableMetadata> {
         let mut variables = self.table.clone();
+        let mut sets = SharedLabels::new();
         for (variable, plan) in variables.iter_mut().zip(&self.variables) {
-            let labels = plan.value_labels.map(|i| &self.value_labels[i]);
-            variable.value_labels = labels
-                .into_iter()
-                .flatten()
-                .map(|(key, label)| (key.into(), label.clone()))
-                .collect();
+            if let Some(i) = plan.value_labels {
+                variable.value_labels = sets.get(i, &self.value_labels[i], Code::from);
+            }
         }
         variables
     }

@@ -6,6 +6,7 @@
 //! apart, keyed by their codes (`.a`, `.A`, `._`).
 
 use std::borrow::Cow;
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use ferry_core::{
@@ -105,23 +106,37 @@ fn variables(vars: &[VariableMetadata]) -> savvy::Result<Sexp> {
 /// Each labelled variable's value labels, as two named lists: its values
 /// named by their labels, and the codes of its labelled special missing values
 /// (numeric variables only) named by their labels. A variable is in a list only
-/// if it has labels of that kind.
+/// if it has labels of that kind. Variables that share a set of labels share
+/// the vectors, as a file can have a large set for hundreds of variables.
 fn value_labels(vars: &[VariableMetadata]) -> savvy::Result<(OwnedListSexp, OwnedListSexp)> {
     let mut values = Vec::new();
     let mut missing = Vec::new();
-    for var in vars {
+    // Where the vectors of a set are in the two lists.
+    let mut sets: HashMap<_, (Option<usize>, Option<usize>)> = HashMap::new();
+    for var in vars.iter().filter(|var| !var.value_labels.is_empty()) {
+        let name = var.name.as_str();
+        // A set's vectors also depend on the type of the variable.
+        let set = (var.value_labels.as_ptr(), var.is_string);
+        if let Some(&(in_values, in_missing)) = sets.get(&set) {
+            values.extend(in_values.map(|i| (name, Values::Entry(i), None)));
+            missing.extend(in_missing.map(|i| (name, Values::Entry(i), None)));
+            continue;
+        }
         let labels = var.value_labels.iter();
         let (missing_codes, value_codes): (Vec<_>, Vec<_>) = labels
             .map(|(code, label)| (code, label.as_str()))
             .partition(|(code, _)| !var.is_string && matches!(code, Code::Missing(_)));
+        let in_values = (!value_codes.is_empty()).then_some(values.len());
+        let in_missing = (!missing_codes.is_empty()).then_some(missing.len());
+        sets.insert(set, (in_values, in_missing));
         if !value_codes.is_empty() {
             let (codes, labels): (Vec<_>, Vec<_>) = value_codes.into_iter().unzip();
             let codes = Values::of_variable(codes, var);
-            values.push((var.name.as_str(), codes, Some(labels)));
+            values.push((name, codes, Some(labels)));
         }
         if !missing_codes.is_empty() {
             let (codes, labels): (Vec<_>, Vec<_>) = missing_codes.into_iter().unzip();
-            missing.push((var.name.as_str(), Values::text(codes), Some(labels)));
+            missing.push((name, Values::text(codes), Some(labels)));
         }
     }
     Ok((named_list(values)?, named_list(missing)?))
@@ -166,6 +181,8 @@ fn lower_case_strings(
 enum Values<'a> {
     Text(Vec<Cow<'a, str>>),
     Numbers(Vec<f64>),
+    /// The vector, with its names, of an earlier entry of the same list.
+    Entry(usize),
 }
 
 impl<'a> Values<'a> {
@@ -205,6 +222,11 @@ fn named_list(entries: Vec<(&str, Values, Option<Vec<&str>>)>) -> savvy::Result<
     let mut out = OwnedListSexp::new(entries.len(), true)?;
     for (i, (name, values, names)) in entries.into_iter().enumerate() {
         match values {
+            Values::Entry(earlier) => {
+                if let Some(vector) = out.get_by_index(earlier) {
+                    out.set_name_and_value(i, name, vector)?;
+                }
+            }
             Values::Text(values) => {
                 let mut vector = OwnedStringSexp::try_from_slice(values)?;
                 if let Some(names) = names {

@@ -2,6 +2,9 @@
 
 use arrow_schema::Field;
 use std::borrow::Cow;
+use std::collections::HashMap;
+use std::hash::Hash;
+use std::sync::Arc;
 
 /// A value that a file says something about: that it has a label, or that it is
 /// defined as missing.
@@ -33,8 +36,9 @@ pub struct VariableMetadata {
     pub format: Option<String>,
     /// Whether the variable holds text rather than numbers.
     pub is_string: bool,
-    /// Pairs of a value and its label, in the file's order.
-    pub value_labels: Vec<(Code, String)>,
+    /// Pairs of a value and its label, in the file's order. Variables that
+    /// share a set of labels in the file share it here.
+    pub value_labels: Arc<[(Code, String)]>,
     /// SPSS's level of measurement.
     pub measure: Option<&'static str>,
     pub display_width: Option<i32>,
@@ -43,6 +47,31 @@ pub struct VariableMetadata {
     pub missing_values: Vec<Code>,
     /// SPSS's user-defined range of missing values; its open ends are infinite.
     pub missing_range: Option<(f64, f64)>,
+}
+
+/// Sets of value labels as users see them, each made once, however many
+/// variables have it. `K` tells the sets of a file apart.
+pub(crate) struct SharedLabels<K>(HashMap<K, Arc<[(Code, String)]>>);
+
+impl<K: Hash + Eq> SharedLabels<K> {
+    pub(crate) fn new() -> Self {
+        Self(HashMap::new())
+    }
+
+    /// The set of `key`, which is `labels` unless there is one already.
+    pub(crate) fn get<'a, C>(
+        &mut self,
+        key: K,
+        labels: impl IntoIterator<Item = &'a (C, String)>,
+        code: impl Fn(&'a C) -> Code,
+    ) -> Arc<[(Code, String)]>
+    where
+        C: 'a,
+    {
+        let labels = labels.into_iter();
+        let new = || labels.map(|(key, label)| (code(key), label.clone()));
+        Arc::clone(self.0.entry(key).or_insert_with(|| new().collect()))
+    }
 }
 
 /// The key of a variable's label in the metadata of its column's [`Field`].

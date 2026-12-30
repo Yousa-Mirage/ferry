@@ -7,7 +7,7 @@
 
 use crate::sas::catalog::{CatalogKey, CatalogMap};
 use crate::sas::types::Column;
-use crate::variables::Code;
+use crate::variables::{Code, SharedLabels, VariableMetadata};
 
 /// The value a catalog key stands for.
 fn code(key: &CatalogKey) -> Code {
@@ -33,14 +33,19 @@ pub(crate) fn catalog_format<'a>(
     Some((name, labels))
 }
 
-/// The value labels `catalog` gives `column`: its values and their labels.
-pub(crate) fn catalog_labels(catalog: &CatalogMap, column: &Column) -> Vec<(Code, String)> {
-    let labels = catalog_format(catalog, &column.format).map(|(_, labels)| labels);
-    labels
-        .unwrap_or_default()
-        .iter()
-        .map(|(key, label)| (code(key), label.clone()))
-        .collect()
+/// Give `variables`, those of `columns`, the value labels `catalog` has for
+/// their formats.
+pub(crate) fn add_catalog_labels(
+    variables: &mut [VariableMetadata],
+    columns: &[Column],
+    catalog: &CatalogMap,
+) {
+    let mut sets = SharedLabels::new();
+    for (variable, column) in variables.iter_mut().zip(columns) {
+        if let Some((name, labels)) = catalog_format(catalog, &column.format) {
+            variable.value_labels = sets.get(name, labels, code);
+        }
+    }
 }
 
 #[cfg(test)]
