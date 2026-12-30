@@ -6,6 +6,7 @@ mod header;
 mod io;
 mod metadata;
 mod reader;
+mod strl;
 mod types;
 mod value;
 
