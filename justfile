@@ -42,6 +42,19 @@ test:
 fixtures:
     @Rscript tools/download-fixtures.R
 
+# Compare what is read from all test files with what `revision` read
+compare-reads revision="origin/main":
+    @Rscript tools/checks/compare-reads.R {{revision}}
+
+# Compare the speed of reads with that of `revision`, on files of bench/make-data.R
+compare-speed data_dir revision="origin/main" pattern="":
+    @Rscript tools/checks/compare-speed.R {{quote(data_dir)}} {{revision}} {{quote(pattern)}}
+
+# Read files damaged at random, and files with R's garbage collector running
+stress seconds="30":
+    @Rscript tools/checks/stress-damaged.R {{seconds}}
+    @Rscript tools/checks/stress-gc.R
+
 # Build the package tarball
 pkg-build:
     Rscript -e "devtools::build(path = '.')"
