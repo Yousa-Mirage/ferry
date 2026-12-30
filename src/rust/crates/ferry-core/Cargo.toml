@@ -20,7 +20,6 @@ thiserror = "2.0"
 [lints.clippy]
 expect_used = "deny"
 unwrap_used = "deny"
-# The metadata parsers fill several tables at once.
 too_many_arguments = "allow"
 
 [lints.rust]
