@@ -132,6 +132,19 @@ test_that("ReadStat's files that are cut off are an error, or read whole", {
   expect_setequal(unlist(outcomes), c("error", "whole"))
 })
 
+test_that("no rows of a Stata file that says its data is far past its end are read", {
+  df <- data.frame(x = c(1.5, 2), y = c("a", "b"))
+  path <- local_written(df, "dta")
+  bytes <- readBin(path, "raw", file.size(path))
+  # The tenth of the map's 8-byte places is that of the data.
+  map <- grepRaw("<map>", bytes, fixed = TRUE)
+  bytes[map + 5L + 9L * 8L + 0:7] <- as.raw(0xff)
+  writeBin(bytes, path)
+
+  expect_equal_data(read_codes(path, n_max = 0), df[0, ])
+  expect_error(read_dta(path), class = "ferry_error")
+})
+
 test_that("files of many rows that are cut off are an error", {
   skip_on_cran()
   n <- 3000

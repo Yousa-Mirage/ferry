@@ -46,10 +46,11 @@ pub(crate) fn batches(reader: &StataReader, opts: &ScanOptions) -> ReadResult<Ba
     let mut data_start = metadata.data_offset.ok_or(Error::MissingMetadata)?;
     if version >= 117 {
         check_data_tags(source.as_ref(), metadata, &rows, row_len)?;
-        data_start += DATA_TAG.len() as u64;
+        data_start = data_start.saturating_add(DATA_TAG.len() as u64);
     }
     let data = StoredRows {
-        start: data_start + rows.start as u64 * row_len as u64,
+        // Nothing has checked where the data is if no rows are read.
+        start: data_start.saturating_add(rows.start as u64 * row_len as u64),
         n: rows.len(),
         row_len,
     };
