@@ -294,7 +294,7 @@ see [`bench/`](https://github.com/Yousa-Mirage/ferry/tree/main/bench).
 ## Acknowledgements
 
 - The parsers started as [Jon Rothbaum](https://github.com/jrothbaum)’s
-  [`polars-readstat-rs`](https://crates.io/crates/polars-readstat-rs)
+  [`polars-readstat-rs`](https://github.com/jrothbaum/polars_readstat)
   crate, a pure-Rust reimplementation of `ReadStat`. They have since
   been fixed, extended and rewritten to output Arrow data (see
   [`ferry-core`](https://github.com/Yousa-Mirage/ferry/tree/main/src/rust/crates/ferry-core)).
