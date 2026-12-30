@@ -25,6 +25,8 @@
 ^[^/]*\.xml$
 ^tests/testthat/fixtures$
 ^tests/testthat/fixtures\.lock$
+^tests/testthat/_problems$
+^tests/testthat/testthat-problems\.rds$
 ^\.github$
 ^\.gitattributes$
 ^vignettes$
