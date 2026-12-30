@@ -7,7 +7,6 @@ use crate::parallel::{BatchJob, job_batches};
 use crate::sas::catalog::CatalogMap;
 use crate::sas::columns::columns;
 use crate::sas::data::DataReader;
-use crate::sas::error::Error;
 use crate::sas::page::PageReader;
 use crate::sas::reader::{Sas7bdatReader, data_reader_at_page_range};
 use crate::sas::types::{Compression, Endian, Format, Header, Metadata};
@@ -23,10 +22,10 @@ use std::sync::Arc;
 type RowReader = DataReader<BufReader<Box<dyn ReadSeek>>>;
 
 /// The rows `opts` asks for of the file `reader` has open, labelled with
-/// `catalog` if `opts` asks for value labels, checked against
-/// the row count its header records: a file that yields fewer rows (truncated,
-/// or rows the reader could not find) or more is an error, never a silently
-/// different result.
+/// `catalog` if `opts` asks for value labels, up to the row count its header
+/// records: what the pages hold after those isn't read, as in ReadStat. A file
+/// that yields fewer rows (truncated, or rows the reader could not find) is an
+/// error, never a silently different result.
 pub(crate) fn batches(
     reader: &Sas7bdatReader,
     catalog: Option<&CatalogMap>,
@@ -176,17 +175,11 @@ impl Scan<'_> {
             let job = Arc::clone(&job);
             Arc::new(move |i| Ok(vec![job.run(i, 0..usize::MAX)]))
         };
-        // The pages of a compressed file can hold more rows than the file has.
-        let end = if whole_file && metadata.compression == Compression::None {
-            usize::MAX
-        } else {
-            rows.end
-        };
         Ok(Box::new(on_mix_pages.chain(DataPages {
             jobs: job_batches(n_jobs, threads, run).enumerate(),
             job,
             diagnostics: reader.diagnostics().cloned(),
-            wanted: rows.start..end,
+            wanted: rows,
             row: mix_rows,
             batches: VecDeque::new(),
             error: None,
@@ -428,7 +421,7 @@ fn estimate_page_rows(
     read_count().map_or(average, |count| usize::from(count).clamp(1, average))
 }
 
-/// Errors when the batches add up to other than `expected` rows.
+/// Errors when the batches add up to fewer than `expected` rows.
 struct RowCountChecked {
     inner: BatchIter,
     expected: usize,
@@ -447,13 +440,7 @@ impl Iterator for RowCountChecked {
         match self.inner.next() {
             Some(Ok(batch)) => {
                 self.seen += batch.num_rows();
-                if self.seen <= self.expected {
-                    return Some(Ok(batch));
-                }
-                self.done = true;
-                let recorded = self.header_rows;
-                let problem = format!("more rows than the {recorded} its header records");
-                Some(Err(Error::Parse(problem).into()))
+                Some(Ok(batch))
             }
             Some(Err(e)) => {
                 self.done = true;

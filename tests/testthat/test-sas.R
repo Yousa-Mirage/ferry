@@ -362,6 +362,19 @@ test_that("a SAS file with more rows than it records is read up to those, like h
   }
 })
 
+test_that("a SAS file with more rows is read alike by several threads, like haven", {
+  path <- withr::local_tempfile(fileext = ".sas7bdat")
+  suppressWarnings(haven::write_sas(data.frame(x = seq_len(3e5) + 0), path))
+  # Several batches of at most 100,000 rows: only these use more threads.
+  set_sas_row_count(path, 250000)
+
+  expected <- read_haven(path)
+  expect_equal(nrow(expected), 250000)
+  for (threads in c(1, 4)) {
+    expect_equal_data(read_codes(path, threads = threads), expected)
+  }
+})
+
 test_that("a SAS file with fewer rows than it records is an error, like in haven", {
   uncompressed <- withr::local_tempfile(fileext = ".sas7bdat")
   suppressWarnings(haven::write_sas(
