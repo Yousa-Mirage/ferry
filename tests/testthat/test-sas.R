@@ -151,6 +151,25 @@ test_that("catalog_file labels SAS columns with no rows too", {
   )
 })
 
+test_that("empty SAS strings that have a label are read as the label, like in haven", {
+  path <- test_file("haven", "sas", "hadley.sas7bdat")
+  catalog <- withr::local_tempfile(fileext = ".sas7bcat")
+  file.copy(test_file("haven", "sas", "formats.sas7bcat"), catalog)
+  # The label of "m", "Male", becomes that of the empty string.
+  value <- formatC("m", width = -16L)
+  patch_file(catalog, value, charToRaw(strrep(" ", 16L)))
+
+  expect_equal(
+    read_readstat(path, catalog_file = catalog)$gender,
+    c("Female", "Female", "Female", "Male", "m", "m", "m", "m"),
+    ignore_attr = "label"
+  )
+  expect_equal_data(
+    read_readstat(path, catalog_file = catalog),
+    read_haven(path, value_labels = TRUE, catalog_file = catalog)
+  )
+})
+
 test_that("labels of SAS special missing values don't apply: the values are null (haven labels them)", {
   path <- fixture("sas", "haven", "tagged-na.sas7bdat")
   catalog <- fixture("sas", "haven", "tagged-na.sas7bcat")

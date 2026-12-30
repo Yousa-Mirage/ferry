@@ -150,7 +150,7 @@ These differences are on purpose:
 | SAS files with no variables | error | empty tibble |
 | Bytes that aren't valid in the file's encoding | an error, or invalid text | U+FFFD, with a warning |
 | Damaged files | an error, or the data that could be read | an error, or the data with a warning |
-| Empty strings | `""` | `NA` (`empty_as_na = FALSE` keeps `""`) |
+| Empty strings | `""` | `NA`, or their value label (`empty_as_na = FALSE` keeps `""`) |
 | `col_select` | `tidyselect` expressions | column names |
 | `.zip`, `.gz` and other compressed files, URLs | read | download and decompress them first |
 

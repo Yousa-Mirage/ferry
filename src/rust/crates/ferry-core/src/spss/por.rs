@@ -1,6 +1,6 @@
 use crate::ScanOptions;
 use crate::error::ReadResult;
-use crate::output::{Batches, NumberLabels, append_number, select_columns};
+use crate::output::{Batches, NumberLabels, append_number, append_text, select_columns};
 use crate::source::ReadSource;
 use crate::spss::base30;
 use crate::spss::columns::number_labels;
@@ -576,11 +576,11 @@ impl<'a> ColumnReader<'a> {
             return;
         };
         let missing = self.missing.is_some_and(|m| m.is_missing_str(text));
-        if missing || (self.null_if_empty && text.is_empty()) {
+        if missing {
             out.append_null();
         } else {
             let label = self.labels.as_ref().and_then(|l| l.texts.get(text));
-            out.append_value(label.copied().unwrap_or(text));
+            append_text(text, label.copied(), self.null_if_empty, out);
         }
     }
 

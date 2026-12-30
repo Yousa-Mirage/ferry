@@ -54,8 +54,8 @@ all rows.}
 \item{value_labels}{If \code{TRUE} (default), replace labelled values by their
 labels; if \code{FALSE}, keep the stored values.}
 
-\item{empty_as_na}{If \code{TRUE} (default), read empty strings as \code{NA}; if
-\code{FALSE}, keep them as \code{""}.}
+\item{empty_as_na}{If \code{TRUE} (default), read empty strings as \code{NA}, unless
+they are replaced by a value label; if \code{FALSE}, keep them as \code{""}.}
 
 \item{user_na}{\emph{\strong{Only for SPSS files.}} If \code{TRUE}, keep user-defined missing
 values as values; if \code{FALSE} (default), read them as \code{NA}.}
@@ -142,7 +142,8 @@ SPSS.
 }
 
 Empty strings are also read as \code{NA}, as the files have no other missing value
-for strings. Use \code{empty_as_na = FALSE} to keep them.
+for strings, unless they have a value label. Use \code{empty_as_na = FALSE} to keep
+them.
 }
 
 \subsection{Problems with a file}{

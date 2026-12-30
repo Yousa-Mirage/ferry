@@ -51,7 +51,8 @@
 #' * `user_na = TRUE` keeps the user-defined missing values of SPSS as values.
 #'
 #' Empty strings are also read as `NA`, as the files have no other missing value
-#' for strings. Use `empty_as_na = FALSE` to keep them.
+#' for strings, unless they have a value label. Use `empty_as_na = FALSE` to keep
+#' them.
 #'
 #' ## Problems with a file
 #'
@@ -68,8 +69,8 @@
 #'   all rows.
 #' @param value_labels If `TRUE` (default), replace labelled values by their
 #'   labels; if `FALSE`, keep the stored values.
-#' @param empty_as_na If `TRUE` (default), read empty strings as `NA`; if
-#'   `FALSE`, keep them as `""`.
+#' @param empty_as_na If `TRUE` (default), read empty strings as `NA`, unless
+#'   they are replaced by a value label; if `FALSE`, keep them as `""`.
 #' @param user_na ***Only for SPSS files.*** If `TRUE`, keep user-defined missing
 #'   values as values; if `FALSE` (default), read them as `NA`.
 #' @param missing_codes ***Not for SAS transport and SPSS portable files.***

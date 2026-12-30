@@ -421,6 +421,24 @@ pub(crate) fn append_number(value: f64, buf: &mut String, out: &mut StringViewBu
     out.append_value(&*buf);
 }
 
+/// Append `label`, that of `value`, or the text `value` itself if it has none.
+/// If `null_if_empty`, an empty text is null, unless it has a label: that says
+/// what it means.
+#[inline]
+pub(crate) fn append_text(
+    value: &str,
+    label: Option<&str>,
+    null_if_empty: bool,
+    out: &mut StringViewBuilder,
+) {
+    let text = label.unwrap_or(value);
+    if null_if_empty && value.is_empty() && text.is_empty() {
+        out.append_null();
+    } else {
+        out.append_value(text);
+    }
+}
+
 /// Decodes the text of one string column of a batch, counting the values with
 /// malformed bytes.
 pub(crate) struct TextDecoder {

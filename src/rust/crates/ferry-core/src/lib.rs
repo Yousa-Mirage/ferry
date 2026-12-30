@@ -53,7 +53,8 @@ pub struct ScanOptions {
     pub threads: Option<usize>,
     /// Rows per batch.
     pub chunk_size: Option<usize>,
-    /// Read empty strings as null.
+    /// Read empty strings as null, unless they have a label that
+    /// `value_labels_as_strings` applies.
     pub missing_string_as_null: bool,
     /// Read labelled columns as the labels of their values.
     pub value_labels_as_strings: bool,

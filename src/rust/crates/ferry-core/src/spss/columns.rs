@@ -4,7 +4,8 @@ use crate::ScanOptions;
 use crate::diagnostics::TextTally;
 use crate::error::ReadResult;
 use crate::output::{
-    NumberLabels, OutputColumn, TextDecoder, append_number, missing_code_columns, select_columns,
+    NumberLabels, OutputColumn, TextDecoder, append_number, append_text, missing_code_columns,
+    select_columns,
 };
 use crate::spss::spss_time;
 use crate::spss::types::{
@@ -282,10 +283,11 @@ fn text_column(
         let labels = labels.clone();
         move |bytes, out: &mut StringViewBuilder| {
             let value = reader.read(bytes);
-            if (null_if_empty && value.is_empty()) || missing.contains(value) {
+            if missing.contains(value) {
                 out.append_null();
             } else {
-                out.append_value(label_or_text(labels.as_deref(), value));
+                let label = labels.as_ref().and_then(|labels| labels.get(value));
+                append_text(value, label.map(String::as_str), null_if_empty, out);
             }
         }
     })
@@ -308,12 +310,6 @@ fn text_codes_column(name: String, variable: &ColumnPlan, cell: TextCell) -> Out
             }
         }
     })
-}
-
-fn label_or_text<'a>(labels: Option<&'a HashMap<String, String>>, value: &'a str) -> &'a str {
-    labels
-        .and_then(|labels| labels.get(value))
-        .map_or(value, String::as_str)
 }
 
 pub(crate) fn number_labels(set: &ValueLabels) -> NumberLabels {

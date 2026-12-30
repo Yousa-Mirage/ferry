@@ -4,7 +4,8 @@ use crate::ScanOptions;
 use crate::diagnostics::TextTally;
 use crate::error::ReadResult;
 use crate::output::{
-    BatchDiagnostics, NumberLabels, OutputColumn, TextDecoder, missing_code_columns, select_columns,
+    BatchDiagnostics, NumberLabels, OutputColumn, TextDecoder, append_text, missing_code_columns,
+    select_columns,
 };
 use crate::sas::catalog::{CatalogKey, CatalogMap};
 use crate::sas::constants::{
@@ -194,12 +195,10 @@ fn text_column(
             decoder: TextDecoder::new(get_encoding(encoding_byte), tally(diagnostics)),
         };
         let labels = labels.clone();
-        move |cell, out| match text.decode(trim_padded_c_string(cell)) {
-            "" if null_if_empty => out.append_null(),
-            value => {
-                let label = labels.as_ref().and_then(|labels| labels.get(value));
-                out.append_value(label.map_or(value, String::as_str));
-            }
+        move |cell, out| {
+            let value = text.decode(trim_padded_c_string(cell));
+            let label = labels.as_ref().and_then(|labels| labels.get(value));
+            append_text(value, label.map(String::as_str), null_if_empty, out);
         }
     })
 }

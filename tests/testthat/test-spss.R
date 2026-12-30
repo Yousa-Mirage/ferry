@@ -353,3 +353,67 @@ test_that("SPSS portable variables that share a set of value labels all have the
     )
   )
 })
+
+test_that("empty SPSS strings that have a label are read as the label, like in haven", {
+  path <- withr::local_tempfile(fileext = ".sav")
+  # Strings of more than 8 bytes have their labels in another record.
+  labels <- c(Yes = "yes", "No answer" = "")
+  df <- tibble::tibble(
+    short = haven::labelled(c("yes", "", "no"), labels),
+    long = haven::labelled(c("yes", "", "no, not at all"), labels),
+    unlabelled = haven::labelled(c("yes", "", "no"), labels["Yes"])
+  )
+  haven::write_sav(df, path)
+
+  expect_equal_data(
+    read_readstat(path),
+    data.frame(
+      short = c("Yes", "No answer", "no"),
+      long = c("Yes", "No answer", "no, not at all"),
+      unlabelled = c("Yes", NA, "no")
+    )
+  )
+  expect_equal_data(
+    read_readstat(path),
+    read_haven(path, value_labels = TRUE)
+  )
+})
+
+test_that("empty SPSS strings that have a label are NA without value labels", {
+  path <- withr::local_tempfile(fileext = ".sav")
+  df <- tibble::tibble(x = haven::labelled(c("a", ""), c("No answer" = "")))
+  haven::write_sav(df, path)
+
+  expect_equal_data(read_codes(path), data.frame(x = c("a", NA)))
+})
+
+test_that("empty SPSS strings defined as missing are NA even if they have a label", {
+  path <- withr::local_tempfile(fileext = ".sav")
+  df <- tibble::tibble(
+    x = haven::labelled_spss(c("a", ""), c("No answer" = ""), na_values = "")
+  )
+  haven::write_sav(df, path)
+
+  expect_equal_data(read_readstat(path), data.frame(x = c("a", NA)))
+  expect_equal_data(
+    read_readstat(path, user_na = TRUE),
+    data.frame(x = c("a", "No answer"))
+  )
+})
+
+test_that("empty SPSS portable strings that have a label are read as the label, like in haven", {
+  path <- withr::local_tempfile(fileext = ".por")
+  file.copy(test_file("haven", "spss", "sample.por"), path)
+  patch_por(path, "D1/6/MYLABL", "D1/6/MYCHAR1/1/ 9/No answerD1/6/MYLABL")
+  patch_por(path, "1/c-13A.9/", "1/ -13A.9/")
+
+  expect_equal(
+    read_readstat(path)$MYCHAR,
+    c("a", "b", "No answer", "d", "e"),
+    ignore_attr = "label"
+  )
+  expect_equal_data(
+    read_readstat(path),
+    read_haven(path, value_labels = TRUE)
+  )
+})
