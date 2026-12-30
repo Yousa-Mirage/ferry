@@ -1006,7 +1006,7 @@ mod open_end_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::Cursor;
+    use std::io::{Cursor, ErrorKind};
 
     fn header() -> Header {
         Header {
@@ -1019,70 +1019,134 @@ mod tests {
         }
     }
 
-    /// A variable record of type `typ`, without its label and missing values.
-    fn record(typ: i32, has_label: i32, n_missing: i32, name: &[u8; 8]) -> Vec<u8> {
-        let fields = [typ, has_label, n_missing, 0, 0];
-        let mut record = fields.map(i32::to_le_bytes).concat();
-        record.extend_from_slice(name);
+    fn integers(values: &[i32]) -> Vec<u8> {
+        values.iter().flat_map(|v| v.to_le_bytes()).collect()
+    }
+
+    /// The record of a variable of type `typ`: a number (0), a string of that
+    /// many bytes, or what continues one (-1). `rest` is its label and its
+    /// missing values, if it has them.
+    fn variable(typ: i32, name: &[u8; 8], has_label: i32, n_missing: i32, rest: &[u8]) -> Vec<u8> {
+        let fields = integers(&[2, typ, has_label, n_missing, 0, 0]);
+        [&fields[..], name, rest].concat()
+    }
+
+    fn number(name: &[u8; 8]) -> Vec<u8> {
+        variable(0, name, 0, 0, &[])
+    }
+
+    fn string(len: i32, name: &[u8; 8]) -> Vec<u8> {
+        variable(len, name, 0, 0, &[])
+    }
+
+    /// A string of `len` bytes, up to 255, with the records that continue it.
+    fn continued_string(len: i32, name: &[u8; 8]) -> Vec<u8> {
+        let continuations = string(-1, b"        ").repeat((len as usize - 1) / 8);
+        [string(len, name), continuations].concat()
+    }
+
+    /// A label of a variable, padded with `x`s, which aren't part of it.
+    fn label(text: &[u8]) -> Vec<u8> {
+        let mut label = [&integers(&[text.len() as i32]), text].concat();
+        label.resize(label.len().next_multiple_of(4), b'x');
+        label
+    }
+
+    /// Labels of values, all shorter than 8 bytes, and the positions in a row,
+    /// from 1, of the variables that have them.
+    fn value_labels(labels: &[([u8; 8], &[u8])], positions: &[i32]) -> Vec<u8> {
+        let mut record = integers(&[3, labels.len() as i32]);
+        for (value, label) in labels {
+            record.extend(value);
+            record.push(label.len() as u8);
+            record.extend(*label);
+            record.resize(record.len() + 7 - label.len(), b' ');
+        }
+        record.extend(integers(&[4, positions.len() as i32]));
+        record.extend(integers(positions));
         record
     }
 
-    /// The variables of a file whose variable records are `records`.
-    fn read_variables(records: &[Vec<u8>]) -> (Vec<ColumnPlan>, Vec<VariableMetadata>) {
-        let mut reader = Cursor::new(records.concat());
-        let mut variables = Vec::new();
-        let mut table = Vec::new();
-        let mut offset = 0;
-        for _ in records {
-            let plan = read_variable_record(
-                &mut reader,
-                &header(),
-                encoding_rs::UTF_8,
-                &mut variables,
-                &mut table,
-                &mut offset,
-            );
-            variables.extend(plan.unwrap());
-        }
-        assert_eq!(reader.position(), reader.get_ref().len() as u64);
-        (variables, table)
+    fn extension(subtype: i32, data: &[u8]) -> Vec<u8> {
+        [&integers(&[7, subtype, 1, data.len() as i32]), data].concat()
     }
 
-    fn offsets(variables: &[ColumnPlan]) -> Vec<(usize, usize)> {
+    /// Record 7/3 of a file in `code_page`.
+    fn integer_info(code_page: i32) -> Vec<u8> {
+        extension(3, &integers(&[0, 0, 0, 0, 0, 0, 0, code_page]))
+    }
+
+    fn end() -> Vec<u8> {
+        integers(&[999, 0])
+    }
+
+    /// The metadata of a file whose dictionary is `records`.
+    fn read(records: &[Vec<u8>]) -> Result<Metadata> {
+        read_metadata(&mut Cursor::new(records.concat()), &header())
+    }
+
+    fn read_whole(records: &[Vec<u8>]) -> Metadata {
+        let records = [&records.concat()[..], &end()].concat();
+        let metadata = read(std::slice::from_ref(&records)).unwrap();
+        assert_eq!(metadata.data_offset, Some(records.len() as u64));
+        metadata
+    }
+
+    /// Where the variables are in a row, and how many segments they have.
+    fn offsets(records: &[Vec<u8>]) -> Vec<(usize, usize)> {
+        let variables = read_whole(records).variables;
         variables.iter().map(|v| (v.offset, v.width)).collect()
     }
 
     #[test]
+    fn strings_have_the_segments_of_their_continuation_records() {
+        let records = [
+            continued_string(20, b"TEXT    "),
+            number(b"NUMBER  "),
+            string(8, b"SHORT   "),
+            number(b"LAST    "),
+        ];
+        assert_eq!(offsets(&records), [(0, 3), (3, 1), (4, 1), (5, 1)]);
+    }
+
+    #[test]
     fn strings_without_continuation_records_take_their_segments() {
-        let (variables, _) = read_variables(&[
-            record(20, 0, 0, b"TEXT    "),
-            record(0, 0, 0, b"NUMBER  "),
-            record(8, 0, 0, b"SHORT   "),
-            record(0, 0, 0, b"LAST    "),
-        ]);
-        assert_eq!(offsets(&variables), [(0, 3), (3, 1), (4, 1), (5, 1)]);
+        let records = [
+            string(20, b"TEXT    "),
+            number(b"NUMBER  "),
+            string(8, b"SHORT   "),
+            string(12, b"LAST    "),
+        ];
+        assert_eq!(offsets(&records), [(0, 3), (3, 1), (4, 1), (5, 2)]);
     }
 
     #[test]
     fn continuation_records_can_have_labels_and_missing_values() {
-        let label = [&5u32.to_le_bytes()[..], b"label\0\0\0"].concat();
-        let continuation = record(-1, 1, 1, b"        ");
-        let (variables, _) = read_variables(&[
-            record(12, 0, 0, b"TEXT    "),
-            [&continuation[..], &label, &[0; 8]].concat(),
-            record(0, 0, 0, b"NUMBER  "),
-        ]);
-        assert_eq!(offsets(&variables), [(0, 2), (2, 1)]);
+        let rest = [&label(b"label")[..], &[0; 8]].concat();
+        let records = [
+            string(12, b"TEXT    "),
+            variable(-1, b"        ", 1, 1, &rest),
+            number(b"NUMBER  "),
+        ];
+        assert_eq!(offsets(&records), [(0, 2), (2, 1)]);
+    }
+
+    #[test]
+    fn labels_of_variables_end_before_their_padding() {
+        for text in ["", "a", "abcd", "abcde", " abc"] {
+            let record = variable(0, b"NUMBER  ", 1, 0, &label(text.as_bytes()));
+            let metadata = read_whole(&[record, number(b"NEXT    ")]);
+            assert_eq!(metadata.table[0].label.as_deref(), Some(text));
+            assert_eq!(metadata.table[1].name, "NEXT");
+        }
     }
 
     #[test]
     fn a_negative_number_of_missing_values_stands_for_a_range() {
         let read = |n_missing: i32, values: &[f64]| {
-            let values = values.iter().flat_map(|v| v.to_le_bytes());
-            let mut record = record(0, 0, n_missing, b"NUMBER  ");
-            record.extend(values);
-            let (mut variables, _) = read_variables(&[record]);
-            let variable = variables.remove(0);
+            let values: Vec<u8> = values.iter().flat_map(|v| v.to_le_bytes()).collect();
+            let record = variable(0, b"NUMBER  ", 0, n_missing, &values);
+            let variable = read_whole(&[record]).variables.remove(0);
             (variable.missing_range, variable.missing_doubles)
         };
         assert_eq!(read(3, &[1.0, 3.0, 9.0]), (None, vec![1.0, 3.0, 9.0]));
@@ -1092,22 +1156,103 @@ mod tests {
         assert_eq!(read(-1, &[1.0]), (None, vec![]));
     }
 
+    #[test]
+    fn value_labels_are_those_of_the_variables_at_their_positions() {
+        let one = 1f64.to_le_bytes();
+        let metadata = read_whole(&[
+            continued_string(12, b"TEXT    "),
+            number(b"FIRST   "),
+            number(b"SECOND  "),
+            number(b"THIRD   "),
+            value_labels(&[(one, b"one")], &[3, 5]),
+            value_labels(&[(*b"a       ", b"letter"), (*b"b       ", b"")], &[1]),
+        ]);
+        let labels: Vec<_> = metadata.described_variables();
+        let labels: Vec<_> = labels.into_iter().map(|v| v.value_labels).collect();
+        let numbers = vec![(Code::Number(1.0), "one".to_string())];
+        let text = |value: &str, label: &str| (Code::Text(value.to_string()), label.to_string());
+        let texts = vec![text("a", "letter"), text("b", "")];
+        assert_eq!(labels, [texts, numbers.clone(), vec![], numbers]);
+    }
+
+    #[test]
+    fn records_without_a_use_are_skipped() {
+        let document = [&integers(&[6, 2])[..], &[b'd'; 160]].concat();
+        let metadata = read_whole(&[
+            number(b"NUMBER  "),
+            document,
+            integers(&[4, 1, 1]),
+            extension(99, b"unknown"),
+            extension(13, b""),
+            extension(13, b"NUMBER=a_longer_name"),
+        ]);
+        assert_eq!(metadata.variables[0].name, "a_longer_name");
+        assert_eq!(metadata.table[0].name, "a_longer_name");
+    }
+
+    #[test]
+    fn long_names_are_not_those_of_the_segments_of_long_strings() {
+        // The second segment of the long string has the name of a variable.
+        let metadata = read_whole(&[
+            continued_string(255, b"TEXT    "),
+            continued_string(48, b"NUMBER  "),
+            number(b"NUMBER  "),
+            extension(13, b"TEXT=long_text\tNUMBER=long_number"),
+            extension(14, b"TEXT=00300\0\t"),
+        ]);
+        let names: Vec<_> = metadata.variables.iter().map(|v| &v.name).collect();
+        assert_eq!(names, ["long_text", "long_number"]);
+        assert_eq!(metadata.variables[0].string_len, 300);
+        assert_eq!(metadata.variables[1].offset, 32 + 6);
+    }
+
+    /// The label "\u{e9}" in several encodings, whose records come after it.
+    #[test]
+    fn labels_have_the_encoding_that_later_records_name() {
+        let read = |label_bytes: &[u8], records: &[Vec<u8>]| {
+            let record = variable(0, b"NUMBER  ", 1, 0, &label(label_bytes));
+            let metadata = read_whole(&[&[record], records].concat());
+            metadata.table[0].label.clone().unwrap()
+        };
+        let named = |name: &[u8]| extension(20, name);
+        assert_eq!(read(b"\xe9", &[]), "\u{e9}");
+        assert_eq!(
+            read(b"\xc3\xa9", &[integer_info(1252), named(b"UTF-8")]),
+            "\u{e9}"
+        );
+        assert_eq!(
+            read(b"\xc3\xa9", &[named(b"UTF-8"), integer_info(1252)]),
+            "\u{e9}"
+        );
+        assert_eq!(read(b"\xc3\xa9", &[integer_info(65001)]), "\u{e9}");
+        // The first name counts, and the last code page, if they are known.
+        assert_eq!(
+            read(b"\xc3\xa9", &[named(b"utf-8 "), named(b"GBK")]),
+            "\u{e9}"
+        );
+        assert_eq!(read(b"\xc3\xa9", &[named(b"?"), named(b"UTF-8")]), "\u{e9}");
+        assert_eq!(
+            read(b"\xc3\xa9", &[integer_info(65001), named(b"?")]),
+            "\u{e9}"
+        );
+        assert_eq!(
+            read(b"\xc3\xa9", &[integer_info(936), integer_info(65001)]),
+            "\u{e9}"
+        );
+        assert_eq!(
+            read(b"\xc3\xa9", &[integer_info(65001), integer_info(-1)]),
+            "\u{e9}"
+        );
+    }
+
     /// The missing values read from a record 7/22 of variable `V`, whose
     /// data after its name and their number is `values`.
     fn long_string_missing_values(n: u8, values: &[&[u8]]) -> Vec<String> {
-        let (mut variables, mut table) = read_variables(&[record(12, 0, 0, b"V       ")]);
         let data = [b"\x01\0\0\0V", &[n][..], &values.concat()].concat();
-        parse_long_string_missing_values(
-            &data,
-            &header(),
-            encoding_rs::UTF_8,
-            &mut variables,
-            &mut table,
-        )
-        .unwrap();
-        let strings = std::mem::take(&mut variables[0].missing_strings);
+        let metadata = read_whole(&[string(12, b"V       "), extension(22, &data)]);
+        let strings = metadata.variables[0].missing_strings.clone();
         let codes: Vec<Code> = strings.iter().cloned().map(Code::Text).collect();
-        assert_eq!(table[0].missing_values, codes);
+        assert_eq!(metadata.table[0].missing_values, codes);
         strings
     }
 
@@ -1127,5 +1272,61 @@ mod tests {
             long_string_missing_values(2, &values),
             ["MISSING", "MISSING2"]
         );
+    }
+
+    #[test]
+    fn a_dictionary_cut_off_anywhere_ended_too_early() {
+        let labelled = [&label(b"label")[..], &[0; 8]].concat();
+        let records = [
+            variable(0, b"NUMBER  ", 1, 1, &labelled),
+            string(12, b"TEXT    "),
+            variable(-1, b"        ", 1, 1, &labelled),
+            value_labels(&[(1f64.to_le_bytes(), b"one")], &[1]),
+            integers(&[4, 1, 1]),
+            [&integers(&[6, 1])[..], &[b'd'; 80]].concat(),
+            integer_info(65001),
+            extension(13, b"NUMBER=a_longer_name"),
+            extension(99, b"unknown"),
+            end(),
+        ]
+        .concat();
+        assert!(read(std::slice::from_ref(&records)).is_ok());
+        for len in 0..records.len() {
+            let error = read(&[records[..len].to_vec()]).unwrap_err();
+            let Error::Io(error) = error else {
+                panic!("cut off after {len} bytes: {error}");
+            };
+            assert_eq!(error.kind(), ErrorKind::UnexpectedEof, "{len}");
+        }
+    }
+
+    #[test]
+    fn damaged_records_are_errors() {
+        let error = |records: &[Vec<u8>]| read(records).unwrap_err().to_string();
+        let continuation = || string(-1, b"        ");
+        for (records, expected) in [
+            // What follows them is missing too, but they come first.
+            (
+                vec![variable(0, b"NUMBER  ", 1, 4, &[])],
+                "number of missing values: 4",
+            ),
+            (
+                vec![variable(256, b"TEXT    ", 1, 0, &[])],
+                "string variable of 256 bytes",
+            ),
+            (vec![continuation()], "continuation without base variable"),
+            (
+                vec![number(b"NUMBER  "), continuation()],
+                "continuation without base variable",
+            ),
+            (
+                vec![integers(&[3, 0, 7])],
+                "invalid value label variables record",
+            ),
+            (vec![integers(&[5])], "unknown SPSS record type 5"),
+        ] {
+            let error = error(&records);
+            assert!(error.contains(expected), "{error}");
+        }
     }
 }
