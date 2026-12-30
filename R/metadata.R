@@ -1,50 +1,32 @@
 #' Read the metadata of a SAS, Stata or SPSS file
 #'
-#' `read_readstat_metadata()` reads what a file says about its data (variable
-#' labels, display formats, value labels, user-defined missing values) without
-#' reading the data itself.
+#' @description
+#' Read what a file says about its data, without reading the data: variable
+#' labels, display formats, value labels and user-defined missing values.
 #'
-#' `read_readstat_metadata()` will detect the format from the file extension,
-#' while `read_dta_metadata()`, `read_sas_metadata()`, `read_xpt_metadata()`,
-#' `read_sav_metadata()` and `read_por_metadata()` read the specified format.
-#'
-#' Problems with the metadata of a damaged SAS file or catalog are worked around
-#' with a warning, as by [read_readstat()].
+#' `read_readstat_metadata()` detects the format from the file extension. The
+#' other functions read one format, like the functions of the same names without
+#' `_metadata`: see [read_readstat()].
 #'
 #' @inheritParams read_readstat
-#' @param catalog_file ***Only for SAS files.*** Path to a SAS format catalog
-#'   (`.sas7bcat`) holding the value labels of a SAS data file, or `NULL`
-#'   (default). With it, `value_labels` lists the labels of the columns whose
-#'   display format the catalog defines.
-#' @param encoding ***Only for Stata files.*** The text encoding of a Stata file,
-#'   or `NULL` (default), as for [read_readstat()].
 #' @returns A `readstat_metadata` object: a list with
 #'
 #'   * `format`: the file format, as for the `format` argument.
-#'   * `n_rows`: the number of rows [read_readstat()] returns (for SAS, rows
-#'     marked as deleted aren't counted), or `NA` if the file doesn't record it
-#'     (SAS transport v5 and SPSS portable files). For SPSS files whose header
-#'     doesn't record it, the rows are counted, which reads the whole file.
-#'   * `label`: the label of the whole dataset, or `NA`.
-#'   * `encoding`: the character encoding the file's text is read in (for
-#'     Stata, `encoding` or the format's default), or `NA` if unknown (SAS
-#'     transport and SPSS portable files).
-#'   * `variables`: a data frame with one row per variable, named after it:
-#'     `name`, `label`, display `format`, `type` (`"numeric"` or
-#'     `"character"`), and for SPSS `measure`, `display_width` and
-#'     `alignment`. Values a file doesn't have are `NA`.
-#'   * `value_labels`: a named list with an element per variable that has value
-#'     labels: its labelled values, named by their labels, like the `"labels"`
-#'     attribute of \pkg{haven}. Values are numbers for numeric variables and
-#'     strings for character ones.
-#'   * `missing_labels`: a named list with an element per Stata or SAS variable
-#'     whose missing values have labels: their codes (`"."`, and `".a"` to
-#'     `".z"` in Stata, `".A"` to `".Z"` and `"._"` in SAS), named by their
-#'     labels. \pkg{haven} keeps these in `"labels"` too, on tagged `NA`s.
-#'   * `na_values`, `na_range`: named lists with an element per SPSS variable
-#'     that has user-defined missing values: its discrete missing values, and
-#'     its missing range as `c(low, high)` (`-Inf` and `Inf` for `LO` and
-#'     `HI`), like the attributes of the same names in \pkg{haven}.
+#'   * `n_rows`: the number of rows, or `NA` if the file doesn't record it (SPSS
+#'     portable and some SAS transport files).
+#'   * `label`: the label of the dataset, or `NA`.
+#'   * `encoding`: the encoding of the file's text, or `NA` if unknown.
+#'   * `variables`: a data frame with a row for each variable, and the columns
+#'     `name`, `label`, `format` (its display format), `type` (`"numeric"` or
+#'     `"character"`), and for SPSS `measure`, `display_width` and `alignment`.
+#'   * `value_labels`: the labelled values of each variable that has them, named
+#'     by their labels.
+#'   * `missing_labels`: for Stata and SAS, the labelled missing values of each
+#'     variable that has them, such as `".a"`, named by their labels.
+#'   * `na_values`, `na_range`: for SPSS, the user-defined missing values of each
+#'     variable that has them: single values, and a range as `c(low, high)`.
+#'
+#'   The last four are lists named by variable.
 #' @examples
 #' path <- system.file("examples", "iris.sav", package = "haven")
 #' if (nzchar(path)) {

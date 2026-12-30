@@ -35,17 +35,18 @@ read_spss_metadata(path, ...)
 \arguments{
 \item{path}{Path to the file.}
 
-\item{format}{One of \code{"sas"}, \code{"xpt"}, \code{"stata"}, \code{"spss"} (\code{.sav}, \code{.zsav})
-or \code{"por"} (SPSS portable). \code{NULL} (default) detects it from the
+\item{format}{The format of the file: \code{"sas"}, \code{"xpt"}, \code{"stata"}, \code{"spss"}
+(\code{.sav}, \code{.zsav}) or \code{"por"}. \code{NULL} (default) detects it from the file
 extension.}
 
-\item{catalog_file}{\emph{\strong{Only for SAS files.}} Path to a SAS format catalog
-(\code{.sas7bcat}) holding the value labels of a SAS data file, or \code{NULL}
-(default). With it, \code{value_labels} lists the labels of the columns whose
-display format the catalog defines.}
+\item{catalog_file}{\emph{\strong{Only for SAS files.}} Path to the SAS format catalog
+(\code{.sas7bcat}) that has the value labels of the file. The default, \code{NULL},
+is to read no value labels.}
 
-\item{encoding}{\emph{\strong{Only for Stata files.}} The text encoding of a Stata file,
-or \code{NULL} (default), as for \code{\link[=read_readstat]{read_readstat()}}.}
+\item{encoding}{\emph{\strong{Only for Stata files.}} The encoding of the file's text,
+such as \code{"GBK"}, \code{"Shift_JIS"} or \code{"UTF-8"}. Files from before Stata 14
+don't record it, so set this if their text comes out wrong. \code{NULL}
+(default) means Windows-1252 for these files, and UTF-8 for newer ones.}
 
 \item{...}{Passed on to \code{read_readstat_metadata()}.}
 }
@@ -53,44 +54,30 @@ or \code{NULL} (default), as for \code{\link[=read_readstat]{read_readstat()}}.}
 A \code{readstat_metadata} object: a list with
 \itemize{
 \item \code{format}: the file format, as for the \code{format} argument.
-\item \code{n_rows}: the number of rows \code{\link[=read_readstat]{read_readstat()}} returns (for SAS, rows
-marked as deleted aren't counted), or \code{NA} if the file doesn't record it
-(SAS transport v5 and SPSS portable files). For SPSS files whose header
-doesn't record it, the rows are counted, which reads the whole file.
-\item \code{label}: the label of the whole dataset, or \code{NA}.
-\item \code{encoding}: the character encoding the file's text is read in (for
-Stata, \code{encoding} or the format's default), or \code{NA} if unknown (SAS
-transport and SPSS portable files).
-\item \code{variables}: a data frame with one row per variable, named after it:
-\code{name}, \code{label}, display \code{format}, \code{type} (\code{"numeric"} or
-\code{"character"}), and for SPSS \code{measure}, \code{display_width} and
-\code{alignment}. Values a file doesn't have are \code{NA}.
-\item \code{value_labels}: a named list with an element per variable that has value
-labels: its labelled values, named by their labels, like the \code{"labels"}
-attribute of \pkg{haven}. Values are numbers for numeric variables and
-strings for character ones.
-\item \code{missing_labels}: a named list with an element per Stata or SAS variable
-whose missing values have labels: their codes (\code{"."}, and \code{".a"} to
-\code{".z"} in Stata, \code{".A"} to \code{".Z"} and \code{"._"} in SAS), named by their
-labels. \pkg{haven} keeps these in \code{"labels"} too, on tagged \code{NA}s.
-\item \code{na_values}, \code{na_range}: named lists with an element per SPSS variable
-that has user-defined missing values: its discrete missing values, and
-its missing range as \code{c(low, high)} (\code{-Inf} and \code{Inf} for \code{LO} and
-\code{HI}), like the attributes of the same names in \pkg{haven}.
+\item \code{n_rows}: the number of rows, or \code{NA} if the file doesn't record it (SPSS
+portable and some SAS transport files).
+\item \code{label}: the label of the dataset, or \code{NA}.
+\item \code{encoding}: the encoding of the file's text, or \code{NA} if unknown.
+\item \code{variables}: a data frame with a row for each variable, and the columns
+\code{name}, \code{label}, \code{format} (its display format), \code{type} (\code{"numeric"} or
+\code{"character"}), and for SPSS \code{measure}, \code{display_width} and \code{alignment}.
+\item \code{value_labels}: the labelled values of each variable that has them, named
+by their labels.
+\item \code{missing_labels}: for Stata and SAS, the labelled missing values of each
+variable that has them, such as \code{".a"}, named by their labels.
+\item \code{na_values}, \code{na_range}: for SPSS, the user-defined missing values of each
+variable that has them: single values, and a range as \code{c(low, high)}.
 }
+
+The last four are lists named by variable.
 }
 \description{
-\code{read_readstat_metadata()} reads what a file says about its data (variable
-labels, display formats, value labels, user-defined missing values) without
-reading the data itself.
-}
-\details{
-\code{read_readstat_metadata()} will detect the format from the file extension,
-while \code{read_dta_metadata()}, \code{read_sas_metadata()}, \code{read_xpt_metadata()},
-\code{read_sav_metadata()} and \code{read_por_metadata()} read the specified format.
+Read what a file says about its data, without reading the data: variable
+labels, display formats, value labels and user-defined missing values.
 
-Problems with the metadata of a damaged SAS file or catalog are worked around
-with a warning, as by \code{\link[=read_readstat]{read_readstat()}}.
+\code{read_readstat_metadata()} detects the format from the file extension. The
+other functions read one format, like the functions of the same names without
+\verb{_metadata}: see \code{\link[=read_readstat]{read_readstat()}}.
 }
 \examples{
 path <- system.file("examples", "iris.sav", package = "haven")
