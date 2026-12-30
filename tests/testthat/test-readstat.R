@@ -104,7 +104,7 @@ test_that("variables of ReadStat's test files have their names, labels and types
 
   expect_equal(
     by_file(files, function(file) {
-      as.list(read_readstat_metadata(file$path)$variables[c(
+      as.list(read_metadata(file$path)$variables[c(
         "name",
         "label",
         "type"
@@ -129,7 +129,7 @@ test_that("variables of ReadStat's test files have their display formats", {
   expect_gt(length(files), 0L)
   expect_equal(
     by_file(files, function(file) {
-      read_readstat_metadata(file$path)$variables$format[given(file)]
+      read_metadata(file$path)$variables$format[given(file)]
     }),
     by_file(files, \(file) column_field(file$case, "format")[given(file)])
   )
@@ -145,7 +145,7 @@ test_that("ReadStat's SPSS files have their display widths", {
   expect_gt(length(files), 0L)
   expect_equal(
     by_file(files, function(file) {
-      meta <- read_readstat_metadata(file$path)
+      meta <- read_metadata(file$path)
       meta$variables$display_width[widths(file) > 0L]
     }),
     by_file(files, \(file) widths(file)[widths(file) > 0L])
@@ -163,7 +163,7 @@ test_that("ReadStat's SPSS files have their levels of measurement and alignments
   expect_gt(length(files), 0L)
   expect_equal(
     by_file(files, function(file) {
-      variables <- read_readstat_metadata(file$path)$variables
+      variables <- read_metadata(file$path)$variables
       as.list(variables[c("measure", "alignment")])
     }),
     by_file(files, function(file) {
@@ -181,7 +181,7 @@ test_that("ReadStat's test files have their labels, as long as the format allows
   files <- readstat_files()
 
   expect_equal(
-    by_file(files, \(file) read_readstat_metadata(file$path)$label),
+    by_file(files, \(file) read_metadata(file$path)$label),
     by_file(files, function(file) {
       label <- file$case$label
       if (file$format %in% names(room)) {
@@ -194,7 +194,7 @@ test_that("ReadStat's test files have their labels, as long as the format allows
 
 test_that("ReadStat's test files have the numbers of rows they record", {
   files <- readstat_files()
-  rows <- by_file(files, \(file) read_readstat_metadata(file$path)$n_rows)
+  rows <- by_file(files, \(file) read_metadata(file$path)$n_rows)
   # .por and version 5 transport files don't record it, and 0 in those of
   # version 8 can also mean that the writer didn't know.
   recorded <- !vapply(files, FUN.VALUE = logical(1), function(file) {
@@ -217,7 +217,7 @@ test_that("ReadStat's Stata and SPSS files have their value labels", {
   )
   sorted <- \(labels) lapply(labels, sort)
   read <- function(file) {
-    meta <- read_readstat_metadata(file$path)
+    meta <- read_metadata(file$path)
     lapply(meta[c("value_labels", "missing_labels")], sorted)
   }
   expected <- function(file) {
@@ -235,7 +235,7 @@ test_that("ReadStat's SPSS files have their user-defined missing values", {
 
   expect_equal(
     by_file(files, function(file) {
-      read_readstat_metadata(file$path)[c("na_values", "na_range")]
+      read_metadata(file$path)[c("na_values", "na_range")]
     }),
     by_file(files, function(file) {
       list(

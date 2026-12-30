@@ -24,7 +24,7 @@ test_that("missing_codes = TRUE adds the codes next to value labels, too", {
     path <- fixture(file)
 
     expect_equal_data(
-      read_readstat(path, missing_codes = TRUE),
+      read_data(path, missing_codes = TRUE),
       add_missing_codes(
         read_haven(path, value_labels = TRUE),
         haven_missing_codes(path)
@@ -167,7 +167,7 @@ test_that("SPSS codes are the missing values and not their labels", {
   haven::write_sav(df, path)
 
   expect_equal_data(
-    read_readstat(path, missing_codes = TRUE),
+    read_data(path, missing_codes = TRUE),
     data.frame(
       id = 1:4,
       x = c("yes", NA, NA, "2"),

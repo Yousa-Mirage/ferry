@@ -142,7 +142,7 @@ test_that("a SAS catalog block that can't be read in full keeps the labels read,
   corrupt_catalog_label_count(corrupt, "$GENDER")
 
   expect_warning(
-    df <- read_readstat(path, catalog_file = corrupt),
+    df <- read_data(path, catalog_file = corrupt),
     class = "ferry_warning_unreadable_catalog_blocks"
   )
   expect_equal_data(
@@ -337,7 +337,7 @@ test_that("value labels are read up to a NUL, like haven", {
   write_gbk_sav(df, path)
   patch_file(path, "Q", as.raw(0))
 
-  df <- read_readstat(path)
+  df <- read_data(path)
   expect_equal_data(df, data.frame(x = c("low", "high")))
   expect_equal_data(df, read_haven(path, value_labels = TRUE))
 })

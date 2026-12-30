@@ -11,7 +11,7 @@ test_that("every test file of haven is read like haven reads it", {
 test_that("every test file of haven has the variables haven reads", {
   for (file in haven_test_files()) {
     path <- test_file(file)
-    variables <- read_readstat_metadata(path)$variables
+    variables <- read_metadata(path)$variables
     rownames(variables) <- NULL
 
     expect_equal_data(variables, haven_variables(path))
@@ -21,7 +21,7 @@ test_that("every test file of haven has the variables haven reads", {
 test_that("every test file of haven has the value labels haven reads", {
   for (file in haven_test_files()) {
     path <- test_file(file)
-    meta <- read_readstat_metadata(path)
+    meta <- read_metadata(path)
 
     expect_equal(meta$value_labels, haven_value_labels(path))
     expect_equal(meta$missing_labels, haven_missing_labels(path))

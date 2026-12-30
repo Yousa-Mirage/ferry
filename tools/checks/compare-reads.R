@@ -42,27 +42,31 @@ read_all <- function(files) {
       names(columns) <- sprintf("column %s", names(value))
       c(rows = nrow(value), columns, names = rlang::hash(names(value)))
     } else {
-      c(metadata = rlang::hash(value))
+      # Not its class, which had another name in earlier revisions.
+      c(metadata = rlang::hash(unclass(value)))
     }
     c(value, warnings = paste(raised$warnings, collapse = "\n"))
   }
 
   read_one <- function(path) {
+    # The function for the format, as `read_data()` had another name in earlier
+    # revisions.
     format <- switch(
       tolower(tools::file_ext(path)),
-      dta = "stata",
+      dta = "dta",
       sas7bdat = "sas",
       sav = ,
-      zsav = "spss",
+      zsav = "sav",
       por = "por",
       "xpt"
     )
-    read <- function(...) {
-      describe(ferry::read_readstat(path, format = format, ...))
-    }
-    metadata <- function(...) {
-      describe(ferry::read_readstat_metadata(path, format = format, ...))
-    }
+    reader <- getExportedValue("ferry", paste0("read_", format))
+    metadata_reader <- getExportedValue(
+      "ferry",
+      paste0("read_", format, "_metadata")
+    )
+    read <- function(...) describe(reader(path, ...))
+    metadata <- function(...) describe(metadata_reader(path, ...))
     reads <- list(
       default = read(),
       codes = read(value_labels = FALSE),
@@ -70,12 +74,12 @@ read_all <- function(files) {
       slice = read(skip = 3, n_max = 1500),
       metadata = metadata()
     )
-    if (format %in% c("stata", "sas", "spss")) {
+    if (format %in% c("dta", "sas", "sav")) {
       reads$`missing codes` <- read(missing_codes = TRUE)
       reads$`codes, missing codes` <-
         read(missing_codes = TRUE, value_labels = FALSE)
     }
-    if (format %in% c("spss", "por")) {
+    if (format %in% c("sav", "por")) {
       reads$`user-defined missing values` <- read(user_na = TRUE)
     }
     columns <- grep("^column ", names(reads$default), value = TRUE)

@@ -86,7 +86,7 @@ haven_fixtures <- function(
 }
 
 # The variables of `path` as haven reports them (`...` goes to its reader), in
-# the shape of read_readstat_metadata()'s `variables` without its row names:
+# the shape of read_metadata()'s `variables` without its row names:
 # name, label, display format, type, and haven's SPSS display settings.
 haven_variables <- function(path, ...) {
   df <- haven_reader(path)(path, n_max = 0, ...)
@@ -124,7 +124,7 @@ haven_variables <- function(path, ...) {
 
 # Attribute `which` ("labels", "na_values" or "na_range") of each column haven
 # reads from `path`, as a list named by column, without the columns that don't
-# have it: the shape of read_readstat_metadata()'s list of the same name.
+# have it: the shape of read_metadata()'s list of the same name.
 haven_attribute <- function(path, which, ...) {
   df <- haven_reader(path)(path, n_max = 0, ...)
   attrs <- lapply(df, attr, which, exact = TRUE)
@@ -132,7 +132,7 @@ haven_attribute <- function(path, which, ...) {
 }
 
 # haven's value labels of `path` (`...` goes to its reader), split as
-# read_readstat_metadata() splits them: `values`, the labels of values (numbers
+# read_metadata() splits them: `values`, the labels of values (numbers
 # as doubles), and `missing`, the codes of the labelled Stata and SAS missing
 # values haven puts on NAs: "." for a plain NA, else "." and the NA's tag (in
 # upper case for SAS, as SAS writes them).
@@ -173,7 +173,7 @@ haven_missing_labels <- function(path, ...) {
 }
 
 # The code of each missing value haven keeps when it reads `path`, as
-# read_readstat(missing_codes = TRUE) reports them: a list of character vectors
+# read_data(missing_codes = TRUE) reports them: a list of character vectors
 # named by column, one for each column that can have them. In Stata and SAS
 # files, that is every numeric column, and the codes are the tags of its tagged
 # NAs (".a", in upper case for SAS, as SAS writes them). In SPSS files, it is

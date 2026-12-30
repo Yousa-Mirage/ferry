@@ -5,18 +5,18 @@ test_that("arguments are checked before reading, naming the function called", {
 
   expect_snapshot(
     {
-      read_readstat("missing.dta")
-      read_readstat(1)
-      read_readstat("folder.dta")
-      read_readstat("data.bin")
-      read_readstat("data.dta", format = "stat")
-      read_readstat("data.dta", skip = -1)
-      read_readstat("data.dta", n_max = 1.5)
-      read_readstat("data.dta", n_max = -Inf)
-      read_readstat("data.dta", value_labels = NA)
-      read_readstat("data.dta", empty_as_na = "yes")
-      read_readstat("data.dta", user_na = NA)
-      read_readstat("data.dta", threads = 0)
+      read_data("missing.dta")
+      read_data(1)
+      read_data("folder.dta")
+      read_data("data.bin")
+      read_data("data.dta", format = "stat")
+      read_data("data.dta", skip = -1)
+      read_data("data.dta", n_max = 1.5)
+      read_data("data.dta", n_max = -Inf)
+      read_data("data.dta", value_labels = NA)
+      read_data("data.dta", empty_as_na = "yes")
+      read_data("data.dta", user_na = NA)
+      read_data("data.dta", threads = 0)
     },
     error = TRUE
   )
@@ -26,7 +26,7 @@ test_that("URLs are an error saying to download the file", {
   expect_snapshot(
     {
       read_sav("https://example.com/data.sav")
-      read_readstat_metadata("ftp://example.com/data.dta")
+      read_metadata("ftp://example.com/data.dta")
     },
     error = TRUE
   )
@@ -47,7 +47,7 @@ test_that("compressed files are an error saying to decompress them", {
 
   expect_snapshot(
     {
-      read_readstat("data.dta.bz2")
+      read_data("data.dta.bz2")
       read_dta("data.dta.xz")
       read_dta_metadata("gzip.dta")
       read_sav("data.zip")
@@ -149,11 +149,11 @@ test_that("arguments after the path must be named", {
 
   expect_snapshot(
     {
-      read_readstat("data.dta", x)
+      read_data("data.dta", x)
       read_sas("data.sas7bdat", "formats.sas7bcat")
       read_dta("data.dta", "latin1")
       read_spss("data.sav", 1)
-      read_readstat_metadata("data.dta", "stata")
+      read_metadata("data.dta", "stata")
       read_sas_metadata("data.sas7bdat", "formats.sas7bcat")
     },
     error = TRUE
@@ -166,7 +166,7 @@ test_that("unknown and abbreviated names of arguments are an error", {
 
   expect_snapshot(
     {
-      read_readstat("data.dta", n_rows = 1)
+      read_data("data.dta", n_rows = 1)
       read_dta("data.dta", n = 1)
     },
     error = TRUE
@@ -215,7 +215,7 @@ test_that("a corrupt file is an R error, not a crash", {
   local_fixtures_dir()
 
   expect_snapshot(
-    read_readstat("sas/data/invalid_magic_number.err", format = "sas"),
+    read_data("sas/data/invalid_magic_number.err", format = "sas"),
     error = TRUE,
     cnd_class = TRUE
   )
@@ -237,9 +237,9 @@ test_that("metadata reader failures name the file", {
 
   expect_snapshot(
     {
-      read_readstat_metadata("missing.dta")
-      read_readstat_metadata("empty.dta", format = "stat")
-      read_readstat_metadata("empty.dta")
+      read_metadata("missing.dta")
+      read_metadata("empty.dta", format = "stat")
+      read_metadata("empty.dta")
     },
     error = TRUE,
     cnd_class = TRUE
@@ -252,7 +252,7 @@ test_that("metadata errors name the metadata reader called and suggest the other
 
   expect_snapshot(
     {
-      read_readstat_metadata("data.bin")
+      read_metadata("data.bin")
       read_sav_metadata("empty.dta")
       read_stata_metadata("missing.dta")
     },
@@ -283,10 +283,10 @@ test_that("catalog_file must exist, be a catalog and go with a SAS file", {
 
   expect_snapshot(
     {
-      read_readstat(data, catalog_file = "missing.sas7bcat")
-      read_readstat(not_catalog, catalog_file = data)
-      read_readstat(data, catalog_file = not_catalog)
-      read_readstat_metadata(data, catalog_file = not_catalog)
+      read_data(data, catalog_file = "missing.sas7bcat")
+      read_data(not_catalog, catalog_file = data)
+      read_data(data, catalog_file = not_catalog)
+      read_metadata(data, catalog_file = not_catalog)
     },
     error = TRUE,
     cnd_class = TRUE
@@ -312,11 +312,11 @@ test_that("encoding must be a known encoding and go with a Stata file", {
 
   expect_snapshot(
     {
-      read_readstat("stata/sample.dta", encoding = 1)
-      read_readstat("stata/sample.dta", encoding = "klingon")
-      read_readstat("stata/sample.dta", encoding = "UTF-16LE")
-      read_readstat("spss/sample.sav", encoding = "latin1")
-      read_readstat_metadata("spss/sample.sav", encoding = "latin1")
+      read_data("stata/sample.dta", encoding = 1)
+      read_data("stata/sample.dta", encoding = "klingon")
+      read_data("stata/sample.dta", encoding = "UTF-16LE")
+      read_data("spss/sample.sav", encoding = "latin1")
+      read_metadata("spss/sample.sav", encoding = "latin1")
     },
     error = TRUE
   )
@@ -328,11 +328,11 @@ test_that("missing_codes must be TRUE, FALSE or selected column names", {
 
   expect_snapshot(
     {
-      read_readstat("data.dta", missing_codes = NA)
-      read_readstat("data.dta", missing_codes = 1)
-      read_readstat("data.dta", missing_codes = character())
-      read_readstat("data.dta", missing_codes = c("a", NA))
-      read_readstat("data.dta", missing_codes = c("a", "a"))
+      read_data("data.dta", missing_codes = NA)
+      read_data("data.dta", missing_codes = 1)
+      read_data("data.dta", missing_codes = character())
+      read_data("data.dta", missing_codes = c("a", NA))
+      read_data("data.dta", missing_codes = c("a", "a"))
     },
     error = TRUE
   )
@@ -366,7 +366,7 @@ test_that("unknown columns in missing_codes are an error naming them", {
   local_fixtures_dir()
 
   expect_snapshot(
-    read_readstat("stata/missing_test.dta", missing_codes = "no_such_column"),
+    read_data("stata/missing_test.dta", missing_codes = "no_such_column"),
     error = TRUE,
     cnd_class = TRUE
   )
@@ -376,7 +376,7 @@ test_that("missing_codes naming a column that can't have missing values is an R 
   local_fixtures_dir()
 
   expect_snapshot(
-    read_readstat("stata/sample.dta", missing_codes = "col_21"),
+    read_data("stata/sample.dta", missing_codes = "col_21"),
     error = TRUE,
     cnd_class = TRUE
   )
@@ -398,7 +398,7 @@ test_that("a column of the file isn't taken for the codes that missing_codes ask
   haven::write_dta(data.frame(x = "a", x_missing = "b"), "data.dta")
 
   expect_snapshot(
-    read_readstat("data.dta", missing_codes = "x"),
+    read_data("data.dta", missing_codes = "x"),
     error = TRUE,
     cnd_class = TRUE
   )
@@ -409,7 +409,7 @@ test_that("missing_codes is an R error when the file has a column named like a c
   haven::write_dta(data.frame(x = 1, x_missing = 2), "data.dta")
 
   expect_snapshot(
-    read_readstat("data.dta", missing_codes = TRUE),
+    read_data("data.dta", missing_codes = TRUE),
     error = TRUE,
     cnd_class = TRUE
   )
@@ -431,8 +431,8 @@ test_that("a file that is cut off says that it may be truncated, in every format
       cut <- withr::local_tempfile(fileext = paste0(".", tools::file_ext(path)))
       writeBin(readBin(path, "raw", size), cut)
 
-      expect_truncated(read_readstat(cut))
-      expect_truncated(read_readstat_metadata(cut))
+      expect_truncated(read_data(cut))
+      expect_truncated(read_metadata(cut))
     }
   }
 })
@@ -457,7 +457,7 @@ test_that("a file of another format is an error saying so, in every format", {
   for (file in files) {
     writeLines(text, file)
 
-    expect_snapshot(read_readstat(file), error = TRUE, cnd_class = TRUE)
+    expect_snapshot(read_data(file), error = TRUE, cnd_class = TRUE)
   }
 })
 

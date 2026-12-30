@@ -260,7 +260,7 @@ test_that("value labels of old Stata files are applied like haven::as_factor()",
     path <- fixture("stata", paste0("stata4_", version, ".dta"))
 
     expect_equal_data(
-      read_readstat(path),
+      read_data(path),
       read_haven(path, value_labels = TRUE)
     )
   }
@@ -271,14 +271,14 @@ test_that("labels of Stata special missing values don't apply: the values are nu
   expected <- read_haven(path, value_labels = TRUE)
 
   expect_not_equal_data(
-    read_readstat(path),
+    read_data(path),
     expected
   )
 
   expected$var1[expected$var1 %in% "missing"] <- NA
 
   expect_equal_data(
-    read_readstat(path),
+    read_data(path),
     expected
   )
 })
@@ -288,7 +288,7 @@ test_that("value labels of Stata 102 and 103 files are those of their newer twin
     path <- fixture("stata", paste0("stata4_", version, ".dta"))
 
     expect_equal_data(
-      read_readstat(path),
+      read_data(path),
       read_haven(fixture("stata", "stata4_104.dta"), value_labels = TRUE)
     )
   }
@@ -324,14 +324,14 @@ test_that("encoding reads Stata 13 text in another code page, like haven", {
   write_gbk_dta(path)
 
   expect_equal_data(
-    read_readstat(path, encoding = "GBK"),
+    read_data(path, encoding = "GBK"),
     data.frame(
       city = with_label(rep("\u5317\u4eac", 2), "\u5317\u4eac"),
       num = c("\u5317\u4eac", "2")
     )
   )
   expect_equal_data(
-    read_readstat(path, encoding = "GBK"),
+    read_data(path, encoding = "GBK"),
     read_haven(path, value_labels = TRUE, encoding = "GBK")
   )
 })
@@ -432,7 +432,7 @@ test_that("a Stata 119 file with more variables than 118 allows has haven's vari
   )
 
   expect_equal_data(
-    read_readstat_metadata(path)$variables,
+    read_metadata(path)$variables,
     haven_variables(path)
   )
 })

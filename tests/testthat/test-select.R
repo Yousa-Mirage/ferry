@@ -120,11 +120,11 @@ test_that("the types that predicates get are those of the columns, in every form
   expect_gt(length(files), 0L)
 
   for (path in files) {
-    all <- suppressWarnings(read_readstat(path))
+    all <- suppressWarnings(read_data(path))
     numbers <- vapply(all, is.numeric, logical(1))
     if (any(numbers)) {
       read <- suppressWarnings(
-        read_readstat(path, col_select = where(is.numeric))
+        read_data(path, col_select = where(is.numeric))
       )
       expect_equal_data(read, all[numbers])
     }

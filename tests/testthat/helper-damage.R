@@ -135,7 +135,7 @@ empty_sas_page <- function(path) {
   on_page <- layout$read_int(at, 2L)
   bytes[at + 1:2] <- layout$int_bytes(2L, 0)
   writeBin(bytes, path)
-  set_sas_row_count(path, read_readstat_metadata(path)$n_rows - on_page)
+  set_sas_row_count(path, read_metadata(path)$n_rows - on_page)
 }
 
 # Mark all rows as deleted of the first page of data that has deleted rows in
@@ -231,7 +231,7 @@ corrupt_sas_row_lengths <- function(path, rows, cut = FALSE) {
   int <- layout$int
   pointers <- layout$pointers
   pointers <- pointers$at[pointers$compression == 4L & pointers$type == 1L]
-  stopifnot(length(pointers) == read_readstat_metadata(path)$n_rows)
+  stopifnot(length(pointers) == read_metadata(path)$n_rows)
 
   cut <- rep_len(cut, length(rows))
   for (i in seq_along(rows)) {

@@ -4,16 +4,16 @@
 #' Read what a file says about its data, without reading the data: variable
 #' labels, display formats, value labels and user-defined missing values.
 #'
-#' `read_readstat_metadata()` detects the format from the file extension. The
+#' `read_metadata()` detects the format from the file extension. The
 #' other functions read one format, like the functions of the same names without
-#' `_metadata`: see [read_readstat()].
+#' `_metadata`: see [read_data()].
 #'
-#' @inheritParams read_readstat
+#' @inheritParams read_data
 #' @param ... The arguments after `path` must be named, such as
-#'   `encoding = "GBK"`. In `read_readstat_metadata()`, `...` must be empty; the
+#'   `encoding = "GBK"`. In `read_metadata()`, `...` must be empty; the
 #'   functions for one format take the other arguments of
-#'   `read_readstat_metadata()` here.
-#' @returns A `readstat_metadata` object: a list with
+#'   `read_metadata()` here.
+#' @returns A `ferry_metadata` object: a list with
 #'
 #'   * `format`: the file format, as for the `format` argument.
 #'   * `n_rows`: the number of rows, or `NA` if the file doesn't record it (SPSS
@@ -34,13 +34,13 @@
 #' @examples
 #' path <- system.file("examples", "iris.sav", package = "haven")
 #' if (nzchar(path)) {
-#'   meta <- read_readstat_metadata(path)
+#'   meta <- read_metadata(path)
 #'   meta
 #'   meta$variables["Species", "label"]
 #'   meta$value_labels$Species
 #' }
 #' @export
-read_readstat_metadata <- function(
+read_metadata <- function(
   path,
   ...,
   format = NULL,
@@ -56,43 +56,43 @@ read_readstat_metadata <- function(
   )
 }
 
-#' @rdname read_readstat_metadata
+#' @rdname read_metadata
 #' @export
 read_dta_metadata <- function(path, ...) {
   metadata_impl(path, ..., format = "stata")
 }
 
-#' @rdname read_readstat_metadata
+#' @rdname read_metadata
 #' @export
 read_sas_metadata <- function(path, ...) {
   metadata_impl(path, ..., format = "sas")
 }
 
-#' @rdname read_readstat_metadata
+#' @rdname read_metadata
 #' @export
 read_xpt_metadata <- function(path, ...) {
   metadata_impl(path, ..., format = "xpt")
 }
 
-#' @rdname read_readstat_metadata
+#' @rdname read_metadata
 #' @export
 read_sav_metadata <- function(path, ...) {
   metadata_impl(path, ..., format = "spss")
 }
 
-#' @rdname read_readstat_metadata
+#' @rdname read_metadata
 #' @export
 read_por_metadata <- function(path, ...) {
   metadata_impl(path, ..., format = "por")
 }
 
-#' @rdname read_readstat_metadata
+#' @rdname read_metadata
 #' @export
 read_stata_metadata <- function(path, ...) {
   metadata_impl(path, ..., format = "stata")
 }
 
-#' @rdname read_readstat_metadata
+#' @rdname read_metadata
 #' @export
 read_spss_metadata <- function(path, ...) {
   check_path(path)
@@ -146,7 +146,7 @@ metadata_impl <- function(
       na_values = meta$na_values,
       na_range = meta$na_range
     ),
-    class = "readstat_metadata"
+    class = "ferry_metadata"
   )
 }
 
@@ -159,7 +159,7 @@ format_names <- c(
 )
 
 #' @export
-print.readstat_metadata <- function(x, ..., n = 10) {
+print.ferry_metadata <- function(x, ..., n = 10) {
   vars <- x$variables
   rows <- if (is.na(x$n_rows)) {
     "unknown"
@@ -169,7 +169,7 @@ print.readstat_metadata <- function(x, ..., n = 10) {
   n_labelled <- length(union(names(x$value_labels), names(x$missing_labels)))
   n_missing <- length(union(names(x$na_values), names(x$na_range)))
 
-  cat("<readstat_metadata> ", format_names[[x$format]], " file\n", sep = "")
+  cat("<ferry_metadata> ", format_names[[x$format]], " file\n", sep = "")
   if (!is.na(x$label)) {
     cat("Label: ", x$label, "\n", sep = "")
   }

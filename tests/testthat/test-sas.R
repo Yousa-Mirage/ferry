@@ -125,7 +125,7 @@ test_that("catalog_file labels SAS columns like haven", {
   catalog <- fixture("sas", "haven", "formats.sas7bcat")
 
   expect_equal_data(
-    read_readstat(path, catalog_file = catalog),
+    read_data(path, catalog_file = catalog),
     read_haven(path, value_labels = TRUE, catalog_file = catalog)
   )
 })
@@ -145,7 +145,7 @@ test_that("catalog_file labels SAS columns with no rows too", {
   catalog <- fixture("sas", "haven", "formats.sas7bcat")
 
   expect_equal_data(
-    read_readstat(path, catalog_file = catalog, n_max = 0),
+    read_data(path, catalog_file = catalog, n_max = 0),
     read_haven(path, value_labels = TRUE, catalog_file = catalog) |>
       slice_rows(0)
   )
@@ -160,12 +160,12 @@ test_that("empty SAS strings that have a label are read as the label, like in ha
   patch_file(catalog, value, charToRaw(strrep(" ", 16L)))
 
   expect_equal(
-    read_readstat(path, catalog_file = catalog)$gender,
+    read_data(path, catalog_file = catalog)$gender,
     c("Female", "Female", "Female", "Male", "m", "m", "m", "m"),
     ignore_attr = "label"
   )
   expect_equal_data(
-    read_readstat(path, catalog_file = catalog),
+    read_data(path, catalog_file = catalog),
     read_haven(path, value_labels = TRUE, catalog_file = catalog)
   )
 })
@@ -176,14 +176,14 @@ test_that("labels of SAS special missing values don't apply: the values are null
   expected <- read_haven(path, value_labels = TRUE, catalog_file = catalog)
 
   expect_not_equal_data(
-    read_readstat(path, catalog_file = catalog),
+    read_data(path, catalog_file = catalog),
     expected
   )
 
   expected$x[expected$x %in% c("Apple", "Zebra")] <- NA
 
   expect_equal_data(
-    read_readstat(path, catalog_file = catalog),
+    read_data(path, catalog_file = catalog),
     expected
   )
 })
@@ -340,7 +340,7 @@ test_that("SAS transport files have the same numbers as in haven, of any size", 
 
   expected <- read_haven(path)
   expect_gt(length(unique(expected$x)), n * 0.95)
-  expect_equal_data(read_readstat(path), expected)
+  expect_equal_data(read_data(path), expected)
 })
 
 test_that("a SAS file with more rows than it records is read up to those, like haven", {

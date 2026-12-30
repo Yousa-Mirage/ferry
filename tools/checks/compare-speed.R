@@ -37,8 +37,17 @@ sessions <- lapply(libraries, function(library) {
 time_read <- function(session, file, threads) {
   session$run(
     function(file, threads) {
+      # The function for the format, as `read_data()` had another name in
+      # earlier revisions.
+      format <- switch(
+        tools::file_ext(file),
+        sas7bdat = "sas",
+        zsav = "sav",
+        tools::file_ext(file)
+      )
+      read <- getExportedValue("ferry", paste0("read_", format))
       gc()
-      system.time(ferry::read_readstat(file, threads = threads))[["elapsed"]]
+      system.time(read(file, threads = threads))[["elapsed"]]
     },
     list(file, threads)
   )

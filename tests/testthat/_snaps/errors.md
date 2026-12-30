@@ -1,67 +1,67 @@
 # arguments are checked before reading, naming the function called
 
     Code
-      read_readstat("missing.dta")
+      read_data("missing.dta")
     Condition
-      Error in `read_readstat()`:
+      Error in `read_data()`:
       ! File 'missing.dta' doesn't exist.
     Code
-      read_readstat(1)
+      read_data(1)
     Condition
-      Error in `read_readstat()`:
+      Error in `read_data()`:
       ! `path` must be a single file path, not a number.
     Code
-      read_readstat("folder.dta")
+      read_data("folder.dta")
     Condition
-      Error in `read_readstat()`:
+      Error in `read_data()`:
       ! 'folder.dta' is a directory, not a file.
     Code
-      read_readstat("data.bin")
+      read_data("data.bin")
     Condition
-      Error in `read_readstat()`:
+      Error in `read_data()`:
       ! Can't tell the format of 'data.bin' from its extension.
       i Known extensions: "sas7bdat", "xpt", "xpt5", "xpt8", "dta", "sav", "zsav", and "por".
       i Set `format`, or use `read_dta()`, `read_sas()`, `read_xpt()`, `read_sav()`, or `read_por()`.
     Code
-      read_readstat("data.dta", format = "stat")
+      read_data("data.dta", format = "stat")
     Condition
-      Error in `read_readstat()`:
+      Error in `read_data()`:
       ! `format` must be one of "sas", "xpt", "stata", "spss", or "por", not "stat".
       i Did you mean "stata"?
     Code
-      read_readstat("data.dta", skip = -1)
+      read_data("data.dta", skip = -1)
     Condition
-      Error in `read_readstat()`:
+      Error in `read_data()`:
       ! `skip` must be a non-negative whole number, not -1.
     Code
-      read_readstat("data.dta", n_max = 1.5)
+      read_data("data.dta", n_max = 1.5)
     Condition
-      Error in `read_readstat()`:
+      Error in `read_data()`:
       ! `n_max` must be a non-negative whole number, not 1.5.
     Code
-      read_readstat("data.dta", n_max = -Inf)
+      read_data("data.dta", n_max = -Inf)
     Condition
-      Error in `read_readstat()`:
+      Error in `read_data()`:
       ! `n_max` must be a non-negative whole number, not -Inf.
     Code
-      read_readstat("data.dta", value_labels = NA)
+      read_data("data.dta", value_labels = NA)
     Condition
-      Error in `read_readstat()`:
+      Error in `read_data()`:
       ! `value_labels` must be `TRUE` or `FALSE`, not `NA`.
     Code
-      read_readstat("data.dta", empty_as_na = "yes")
+      read_data("data.dta", empty_as_na = "yes")
     Condition
-      Error in `read_readstat()`:
+      Error in `read_data()`:
       ! `empty_as_na` must be `TRUE` or `FALSE`, not a string.
     Code
-      read_readstat("data.dta", user_na = NA)
+      read_data("data.dta", user_na = NA)
     Condition
-      Error in `read_readstat()`:
+      Error in `read_data()`:
       ! `user_na` must be `TRUE` or `FALSE`, not `NA`.
     Code
-      read_readstat("data.dta", threads = 0)
+      read_data("data.dta", threads = 0)
     Condition
-      Error in `read_readstat()`:
+      Error in `read_data()`:
       ! `threads` must be a whole number of at least 1, not 0.
 
 # URLs are an error saying to download the file
@@ -73,18 +73,18 @@
       ! `path` must be a file on this computer, not a URL.
       i Download <https://example.com/data.sav> first, e.g. with `utils::download.file()` and `mode = "wb"`.
     Code
-      read_readstat_metadata("ftp://example.com/data.dta")
+      read_metadata("ftp://example.com/data.dta")
     Condition
-      Error in `read_readstat_metadata()`:
+      Error in `read_metadata()`:
       ! `path` must be a file on this computer, not a URL.
       i Download <ftp://example.com/data.dta> first, e.g. with `utils::download.file()` and `mode = "wb"`.
 
 # compressed files are an error saying to decompress them
 
     Code
-      read_readstat("data.dta.bz2")
+      read_data("data.dta.bz2")
     Condition
-      Error in `read_readstat()`:
+      Error in `read_data()`:
       ! 'data.dta.bz2' is compressed (bzip2).
       i Decompress it first, and read the file that was in it.
     Code
@@ -220,9 +220,9 @@
 # arguments after the path must be named
 
     Code
-      read_readstat("data.dta", x)
+      read_data("data.dta", x)
     Condition
-      Error in `read_readstat()`:
+      Error in `read_data()`:
       ! `...` must be empty.
       x Problematic argument:
       * ..1 = x
@@ -252,9 +252,9 @@
       * ..1 = 1
       i Did you forget to name an argument?
     Code
-      read_readstat_metadata("data.dta", "stata")
+      read_metadata("data.dta", "stata")
     Condition
-      Error in `read_readstat_metadata()`:
+      Error in `read_metadata()`:
       ! `...` must be empty.
       x Problematic argument:
       * ..1 = "stata"
@@ -271,9 +271,9 @@
 # unknown and abbreviated names of arguments are an error
 
     Code
-      read_readstat("data.dta", n_rows = 1)
+      read_data("data.dta", n_rows = 1)
     Condition
-      Error in `read_readstat()`:
+      Error in `read_data()`:
       ! `...` must be empty.
       x Problematic argument:
       * n_rows = 1
@@ -303,9 +303,9 @@
 # a corrupt file is an R error, not a crash
 
     Code
-      read_readstat("sas/data/invalid_magic_number.err", format = "sas")
+      read_data("sas/data/invalid_magic_number.err", format = "sas")
     Condition <ferry_error_wrong_format>
-      Error in `read_readstat()`:
+      Error in `read_data()`:
       ! 'sas/data/invalid_magic_number.err' isn't a SAS data file.
       i It may have the wrong extension, or be damaged.
 
@@ -321,29 +321,29 @@
 # metadata reader failures name the file
 
     Code
-      read_readstat_metadata("missing.dta")
+      read_metadata("missing.dta")
     Condition <rlang_error>
-      Error in `read_readstat_metadata()`:
+      Error in `read_metadata()`:
       ! File 'missing.dta' doesn't exist.
     Code
-      read_readstat_metadata("empty.dta", format = "stat")
+      read_metadata("empty.dta", format = "stat")
     Condition <rlang_error>
-      Error in `read_readstat_metadata()`:
+      Error in `read_metadata()`:
       ! `format` must be one of "sas", "xpt", "stata", "spss", or "por", not "stat".
       i Did you mean "stata"?
     Code
-      read_readstat_metadata("empty.dta")
+      read_metadata("empty.dta")
     Condition <ferry_error_truncated>
-      Error in `read_readstat_metadata()`:
+      Error in `read_metadata()`:
       ! 'empty.dta' ends too early.
       i It may be damaged, or not have been copied or downloaded completely.
 
 # metadata errors name the metadata reader called and suggest the others
 
     Code
-      read_readstat_metadata("data.bin")
+      read_metadata("data.bin")
     Condition <rlang_error>
-      Error in `read_readstat_metadata()`:
+      Error in `read_metadata()`:
       ! Can't tell the format of 'data.bin' from its extension.
       i Known extensions: "sas7bdat", "xpt", "xpt5", "xpt8", "dta", "sav", "zsav", and "por".
       i Set `format`, or use `read_dta_metadata()`, `read_sas_metadata()`, `read_xpt_metadata()`, `read_sav_metadata()`, or `read_por_metadata()`.
@@ -389,25 +389,25 @@
 # catalog_file must exist, be a catalog and go with a SAS file
 
     Code
-      read_readstat(data, catalog_file = "missing.sas7bcat")
+      read_data(data, catalog_file = "missing.sas7bcat")
     Condition <rlang_error>
-      Error in `read_readstat()`:
+      Error in `read_data()`:
       ! File 'missing.sas7bcat' doesn't exist.
     Code
-      read_readstat(not_catalog, catalog_file = data)
+      read_data(not_catalog, catalog_file = data)
     Condition <rlang_error>
-      Error in `read_readstat()`:
+      Error in `read_data()`:
       ! `catalog_file` only applies to SAS data files ('.sas7bdat'), not format "stata".
     Code
-      read_readstat(data, catalog_file = not_catalog)
+      read_data(data, catalog_file = not_catalog)
     Condition <ferry_error_wrong_format>
-      Error in `read_readstat()`:
+      Error in `read_data()`:
       ! 'stata/sample.dta' isn't a SAS format catalog.
       i It may have the wrong extension, or be damaged.
     Code
-      read_readstat_metadata(data, catalog_file = not_catalog)
+      read_metadata(data, catalog_file = not_catalog)
     Condition <ferry_error_wrong_format>
-      Error in `read_readstat_metadata()`:
+      Error in `read_metadata()`:
       ! 'stata/sample.dta' isn't a SAS format catalog.
       i It may have the wrong extension, or be damaged.
 
@@ -434,61 +434,61 @@
 # encoding must be a known encoding and go with a Stata file
 
     Code
-      read_readstat("stata/sample.dta", encoding = 1)
+      read_data("stata/sample.dta", encoding = 1)
     Condition
-      Error in `read_readstat()`:
+      Error in `read_data()`:
       ! `encoding` must be a single string or `NULL`, not a number.
     Code
-      read_readstat("stata/sample.dta", encoding = "klingon")
+      read_data("stata/sample.dta", encoding = "klingon")
     Condition
-      Error in `read_readstat()`:
+      Error in `read_data()`:
       ! `encoding` must name a text encoding, not "klingon".
       i Use a label such as "latin1", "GBK", "Shift_JIS" or "UTF-8".
     Code
-      read_readstat("stata/sample.dta", encoding = "UTF-16LE")
+      read_data("stata/sample.dta", encoding = "UTF-16LE")
     Condition
-      Error in `read_readstat()`:
+      Error in `read_data()`:
       ! `encoding` must name a text encoding, not "UTF-16LE".
       i Use a label such as "latin1", "GBK", "Shift_JIS" or "UTF-8".
     Code
-      read_readstat("spss/sample.sav", encoding = "latin1")
+      read_data("spss/sample.sav", encoding = "latin1")
     Condition
-      Error in `read_readstat()`:
+      Error in `read_data()`:
       ! `encoding` only applies to Stata files, not format "spss".
       i SAS and SPSS files record their encoding.
     Code
-      read_readstat_metadata("spss/sample.sav", encoding = "latin1")
+      read_metadata("spss/sample.sav", encoding = "latin1")
     Condition
-      Error in `read_readstat_metadata()`:
+      Error in `read_metadata()`:
       ! `encoding` only applies to Stata files, not format "spss".
       i SAS and SPSS files record their encoding.
 
 # missing_codes must be TRUE, FALSE or selected column names
 
     Code
-      read_readstat("data.dta", missing_codes = NA)
+      read_data("data.dta", missing_codes = NA)
     Condition
-      Error in `read_readstat()`:
+      Error in `read_data()`:
       ! `missing_codes` must be `TRUE`, `FALSE` or a character vector of column names, not `NA`.
     Code
-      read_readstat("data.dta", missing_codes = 1)
+      read_data("data.dta", missing_codes = 1)
     Condition
-      Error in `read_readstat()`:
+      Error in `read_data()`:
       ! `missing_codes` must be `TRUE`, `FALSE` or a character vector of column names, not a number.
     Code
-      read_readstat("data.dta", missing_codes = character())
+      read_data("data.dta", missing_codes = character())
     Condition
-      Error in `read_readstat()`:
+      Error in `read_data()`:
       ! `missing_codes` must be `TRUE`, `FALSE` or a character vector of column names, not an empty character vector.
     Code
-      read_readstat("data.dta", missing_codes = c("a", NA))
+      read_data("data.dta", missing_codes = c("a", NA))
     Condition
-      Error in `read_readstat()`:
+      Error in `read_data()`:
       ! `missing_codes` can't contain missing values.
     Code
-      read_readstat("data.dta", missing_codes = c("a", "a"))
+      read_data("data.dta", missing_codes = c("a", "a"))
     Condition
-      Error in `read_readstat()`:
+      Error in `read_data()`:
       ! `missing_codes` can't name a column more than once.
 
 # missing_codes must name columns in col_select
@@ -521,18 +521,18 @@
 # unknown columns in missing_codes are an error naming them
 
     Code
-      read_readstat("stata/missing_test.dta", missing_codes = "no_such_column")
+      read_data("stata/missing_test.dta", missing_codes = "no_such_column")
     Condition <ferry_error_unknown_column>
-      Error in `read_readstat()`:
+      Error in `read_data()`:
       ! `missing_codes` names a column that isn't in 'stata/missing_test.dta': "no_such_column".
       i The file has 9 columns: "var1", "var2", "var3", ..., "var8", and "var9".
 
 # missing_codes naming a column that can't have missing values is an R error
 
     Code
-      read_readstat("stata/sample.dta", missing_codes = "col_21")
+      read_data("stata/sample.dta", missing_codes = "col_21")
     Condition <ferry_error_no_missing_codes>
-      Error in `read_readstat()`:
+      Error in `read_data()`:
       ! `missing_codes` names a column that can't have codes of missing values: "col_21".
       i Only numeric columns can.
 
@@ -548,63 +548,63 @@
 # a column of the file isn't taken for the codes that missing_codes asks for
 
     Code
-      read_readstat("data.dta", missing_codes = "x")
+      read_data("data.dta", missing_codes = "x")
     Condition <ferry_error_no_missing_codes>
-      Error in `read_readstat()`:
+      Error in `read_data()`:
       ! `missing_codes` names a column that can't have codes of missing values: "x".
       i Only numeric columns can.
 
 # missing_codes is an R error when the file has a column named like a codes column
 
     Code
-      read_readstat("data.dta", missing_codes = TRUE)
+      read_data("data.dta", missing_codes = TRUE)
     Condition <ferry_error_missing_codes_name>
-      Error in `read_readstat()`:
+      Error in `read_data()`:
       ! `missing_codes` can't add a column "x_missing" for "x": 'data.dta' already has one of that name.
       i Name the columns to add codes for, without "x".
 
 # a file of another format is an error saying so, in every format
 
     Code
-      read_readstat(file)
+      read_data(file)
     Condition <ferry_error_wrong_format>
-      Error in `read_readstat()`:
+      Error in `read_data()`:
       ! 'text.dta' isn't a Stata data file.
       i It may have the wrong extension, or be damaged.
 
 ---
 
     Code
-      read_readstat(file)
+      read_data(file)
     Condition <ferry_error_wrong_format>
-      Error in `read_readstat()`:
+      Error in `read_data()`:
       ! 'text.sas7bdat' isn't a SAS data file.
       i It may have the wrong extension, or be damaged.
 
 ---
 
     Code
-      read_readstat(file)
+      read_data(file)
     Condition <ferry_error_wrong_format>
-      Error in `read_readstat()`:
+      Error in `read_data()`:
       ! 'text.xpt' isn't a SAS transport file.
       i It may have the wrong extension, or be damaged.
 
 ---
 
     Code
-      read_readstat(file)
+      read_data(file)
     Condition <ferry_error_wrong_format>
-      Error in `read_readstat()`:
+      Error in `read_data()`:
       ! 'text.sav' isn't an SPSS data file.
       i It may have the wrong extension, or be damaged.
 
 ---
 
     Code
-      read_readstat(file)
+      read_data(file)
     Condition <ferry_error_wrong_format>
-      Error in `read_readstat()`:
+      Error in `read_data()`:
       ! 'text.por' isn't an SPSS portable file.
       i It may have the wrong extension, or be damaged.
 

@@ -83,7 +83,7 @@ results <- list()
 for (path in files) {
   ext <- tools::file_ext(path)
   haven_read <- haven_readers[[ext]]
-  meta <- read_readstat_metadata(path)
+  meta <- read_metadata(path)
   cols <- utils::head(meta$variables$name, 3)
   # A laptop gets slower as it gets hot: let it cool down before each file.
   Sys.sleep(20)
@@ -95,25 +95,25 @@ for (path in files) {
         "haven::read_",
         switch(ext, sas7bdat = "sas", zsav = "sav", ext)
       ),
-      ferry = "ferry::read_readstat"
+      ferry = "ferry::read_data"
     ),
     path
   )
   full <- time_median(
     haven = haven_read(path),
-    ferry = read_readstat(path)
+    ferry = read_data(path)
   )
   subset <- time_median(
     haven = haven_read(path, col_select = tidyselect::all_of(cols)),
-    ferry = read_readstat(path, col_select = tidyselect::all_of(cols))
+    ferry = read_data(path, col_select = tidyselect::all_of(cols))
   )
-  one_thread <- time_median(ferry = read_readstat(path, threads = 1))
+  one_thread <- time_median(ferry = read_data(path, threads = 1))
 
   results[[path]] <- data.frame(
     dataset = sub("[.].*$", "", basename(path)),
     format = ext,
     # Counted from the data: transport files don't record it.
-    rows = nrow(read_readstat(path, col_select = cols[[1L]])),
+    rows = nrow(read_data(path, col_select = cols[[1L]])),
     columns = nrow(meta$variables),
     size_mb = round(file.size(path) / 2^20),
     task = rep(

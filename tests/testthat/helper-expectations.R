@@ -40,7 +40,7 @@ as_plain_df <- function(x) {
 
 # Read `path` with ferry, but with the codes of labelled values, as haven does.
 read_codes <- function(path, ...) {
-  as_plain_df(read_readstat(path, value_labels = FALSE, ...))
+  as_plain_df(read_data(path, value_labels = FALSE, ...))
 }
 
 # The vector `x`, as the column of a variable with this `label`.
@@ -61,7 +61,7 @@ slice_rows <- function(df, i) {
   out
 }
 
-# A list with no elements but names, as read_readstat_metadata() returns for
+# A list with no elements but names, as read_metadata() returns for
 # a file without value labels or missing values.
 named_list <- function() {
   stats::setNames(list(), character())

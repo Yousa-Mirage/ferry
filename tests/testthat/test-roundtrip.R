@@ -13,7 +13,7 @@ expect_roundtrip <- function(
   for (format in formats) {
     path <- do.call(local_written, c(list(df), format))
     expect_equal_data(
-      read_readstat(path, value_labels = value_labels, ...),
+      read_data(path, value_labels = value_labels, ...),
       expected,
       label = paste("reading", paste(format, collapse = " "))
     )
@@ -310,7 +310,7 @@ test_that("variable and file labels are read as written", {
 
   for (format in written_formats[-(1:3)]) {
     path <- do.call(local_written, c(list(df), format, list(label = "a file")))
-    meta <- read_readstat_metadata(path)
+    meta <- read_metadata(path)
 
     expect_equal(meta$variables$label, c("abc", NA))
     expect_equal(meta$label, "a file")
@@ -415,7 +415,7 @@ test_that("a column of value labels keeps the variable's label", {
     path <- local_written(df, ext)
 
     expect_equal_data(
-      read_readstat(path),
+      read_data(path),
       data.frame(x = with_label(c("yes", "no"), "An answer"))
     )
   }

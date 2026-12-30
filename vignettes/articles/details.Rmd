@@ -3,7 +3,7 @@ title: "Details and edge cases"
 ---
 
 What `ferry` does with rarer kinds of data. Most files need none of this: see
-`?read_readstat` for how to read a file.
+`?read_data` for how to read a file.
 
 ## Dates and times
 
@@ -65,7 +65,7 @@ With `missing_codes`, a column `<name>_missing` tells them apart:
 | SPSS user-defined missing values | the value itself, e.g. `"-99"` |
 | System missing values | `NA` |
 
-`read_readstat_metadata()` has the labels of these codes: in `missing_labels`
+`read_metadata()` has the labels of these codes: in `missing_labels`
 for Stata and SAS, and in `value_labels` for SPSS.
 
 ## Warnings
@@ -89,7 +89,7 @@ Use the class to handle them in code, for example to stop at any problem:
 ```{r}
 #| eval: false
 withCallingHandlers(
-  read_readstat("data.sas7bdat"),
+  read_data("data.sas7bdat"),
   ferry_warning = \(w) stop(conditionMessage(w), call. = FALSE)
 )
 ```

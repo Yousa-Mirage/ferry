@@ -31,7 +31,7 @@ test_that("every fixture is read with its value labels like haven::as_factor() g
     path <- fixture(file)
 
     expect_equal_data(
-      read_readstat(path),
+      read_data(path),
       read_haven(path, value_labels = TRUE)
     )
   }
@@ -46,7 +46,7 @@ test_that("columns and rows of every fixture are read with their value labels li
     rows <- intersect(2:51, seq_len(nrow(theirs)))
 
     expect_equal_data(
-      read_readstat(
+      read_data(
         path,
         col_select = rev(names),
         skip = 1,
@@ -84,7 +84,7 @@ test_that("user_na = TRUE with value labels returns kept missing values' labels 
     path <- fixture(file)
 
     expect_equal_data(
-      read_readstat(path, user_na = TRUE),
+      read_data(path, user_na = TRUE),
       read_haven(path, value_labels = TRUE, user_na = TRUE)
     )
   }

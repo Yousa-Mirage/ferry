@@ -3,7 +3,7 @@ test_that("variables match haven", {
     path <- fixture(file)
 
     expect_equal_data(
-      read_readstat_metadata(path)$variables,
+      read_metadata(path)$variables,
       haven_variables(path)
     )
   }
@@ -14,7 +14,7 @@ test_that("variables are named after haven's columns", {
     path <- fixture(file)
 
     expect_equal(
-      rownames(read_readstat_metadata(path)$variables),
+      rownames(read_metadata(path)$variables),
       names(haven_reader(path)(path, n_max = 0))
     )
   }
@@ -25,7 +25,7 @@ test_that("value labels match haven's labels of values", {
     path <- fixture(file)
 
     expect_equal(
-      read_readstat_metadata(path)$value_labels,
+      read_metadata(path)$value_labels,
       haven_value_labels(path)
     )
   }
@@ -36,7 +36,7 @@ test_that("missing labels match haven's labels of tagged NAs", {
     path <- fixture(file)
 
     expect_equal(
-      read_readstat_metadata(path)$missing_labels,
+      read_metadata(path)$missing_labels,
       haven_missing_labels(path)
     )
   }
@@ -46,7 +46,7 @@ test_that("labels of Stata special missing values are keyed by their codes", {
   path <- fixture("stata", "missing_test.dta")
 
   expect_equal(
-    read_readstat_metadata(path)$missing_labels,
+    read_metadata(path)$missing_labels,
     list(var1 = c(missing = ".a"))
   )
 })
@@ -63,7 +63,7 @@ test_that("labels of numbers that are missing only from Stata 8 on match haven's
   patch_file(path, as.raw(c(113, 2, 1, 0)), as.raw(c(111, 2, 1, 0)))
 
   expect_equal(
-    read_readstat_metadata(path)$value_labels,
+    read_metadata(path)$value_labels,
     haven_value_labels(path)
   )
   expect_equal(
@@ -89,11 +89,11 @@ test_that("variables that share a set of Stata value labels each have haven's la
   )
 
   expect_equal(
-    read_readstat_metadata(path)$value_labels,
+    read_metadata(path)$value_labels,
     haven_value_labels(path)
   )
   expect_equal_data(
-    read_readstat(path),
+    read_data(path),
     data.frame(first = c("no", "unknown"), other = c("yes", "5"))
   )
 })
@@ -107,11 +107,11 @@ test_that("a Stata value labelled twice has both labels, like in haven", {
   patch_file(path, int32(1234567), int32(1))
 
   expect_equal(
-    read_readstat_metadata(path)$value_labels,
+    read_metadata(path)$value_labels,
     list(x = c(one = 1, two = 1))
   )
   expect_equal(
-    read_readstat_metadata(path)$value_labels,
+    read_metadata(path)$value_labels,
     haven_value_labels(path)
   )
 })
@@ -122,7 +122,7 @@ test_that("dataset labels match haven", {
     df <- haven_reader(path)(path, n_max = 0)
 
     expect_equal(
-      read_readstat_metadata(path)$label,
+      read_metadata(path)$label,
       attr(df, "label", exact = TRUE) %||% NA_character_
     )
   }
@@ -133,7 +133,7 @@ test_that("n_rows is the number of rows haven reads", {
     path <- fixture(file)
 
     expect_equal(
-      read_readstat_metadata(path)$n_rows,
+      read_metadata(path)$n_rows,
       nrow(haven_reader(path)(path))
     )
   }
@@ -142,7 +142,7 @@ test_that("n_rows is the number of rows haven reads", {
 test_that("n_rows is NA for SAS transport v5 and SPSS portable files, which don't record it", {
   for (file in c("sas/xpt/sample.xpt", "spss/sample.por")) {
     expect_identical(
-      read_readstat_metadata(fixture(file))$n_rows,
+      read_metadata(fixture(file))$n_rows,
       NA_real_
     )
   }
@@ -152,7 +152,7 @@ test_that("n_rows is the number of rows a SAS transport v8 file records", {
   path <- withr::local_tempfile(fileext = ".xpt")
   haven::write_xpt(data.frame(x = 1:12), path, version = 8, name = "rows")
 
-  expect_identical(read_readstat_metadata(path)$n_rows, 12)
+  expect_identical(read_metadata(path)$n_rows, 12)
 })
 
 test_that("SPSS user-defined missing values match haven's na_values and na_range", {
@@ -160,7 +160,7 @@ test_that("SPSS user-defined missing values match haven's na_values and na_range
     path <- fixture(file)
 
     expect_equal(
-      read_readstat_metadata(path)[c("na_values", "na_range")],
+      read_metadata(path)[c("na_values", "na_range")],
       list(
         na_values = haven_attribute(path, "na_values", user_na = TRUE),
         na_range = haven_attribute(path, "na_range", user_na = TRUE)
@@ -180,7 +180,7 @@ test_that("open-ended SPSS missing ranges (LO THRU x, x THRU HI) match haven's",
   )
 
   expect_equal(
-    read_readstat_metadata(path)$na_range,
+    read_metadata(path)$na_range,
     haven_attribute(path, "na_range", user_na = TRUE)
   )
 })
@@ -190,18 +190,18 @@ test_that("an SPSS file's encoding is the one its header records", {
 
   # haven doesn't report the encoding.
   expect_identical(
-    read_readstat_metadata(path)$encoding,
+    read_metadata(path)$encoding,
     "windows-1252"
   )
 })
 
 test_that("a SAS file with no variables has empty metadata (haven errors)", {
   path <- fixture("sas", "data_pandas", "zero_variables.sas7bdat")
-  sample <- read_readstat_metadata(fixture("spss", "sample.sav"))
+  sample <- read_metadata(fixture("spss", "sample.sav"))
 
   # The file records one row, which has no values.
   expect_equal(
-    read_readstat_metadata(path),
+    read_metadata(path),
     structure(
       list(
         format = "sas",
@@ -214,7 +214,7 @@ test_that("a SAS file with no variables has empty metadata (haven errors)", {
         na_values = named_list(),
         na_range = named_list()
       ),
-      class = "readstat_metadata"
+      class = "ferry_metadata"
     )
   )
 })
@@ -224,7 +224,7 @@ test_that("a SAS catalog gives the value labels haven gives", {
   catalog <- fixture("sas", "haven", "formats.sas7bcat")
 
   expect_equal(
-    read_readstat_metadata(path, catalog_file = catalog)$value_labels,
+    read_metadata(path, catalog_file = catalog)$value_labels,
     haven_value_labels(path, catalog_file = catalog)
   )
 })
@@ -234,7 +234,7 @@ test_that("a SAS catalog gives the missing labels haven gives", {
   catalog <- fixture("sas", "haven", "tagged-na.sas7bcat")
 
   expect_equal(
-    read_readstat_metadata(path, catalog_file = catalog)$missing_labels,
+    read_metadata(path, catalog_file = catalog)$missing_labels,
     haven_missing_labels(path, catalog_file = catalog)
   )
 })
@@ -244,7 +244,7 @@ test_that("labels of SAS special missing values are keyed by their upper-case co
   catalog <- fixture("sas", "haven", "tagged-na.sas7bcat")
 
   expect_equal(
-    read_readstat_metadata(path, catalog_file = catalog)$missing_labels,
+    read_metadata(path, catalog_file = catalog)$missing_labels,
     list(x = c(Apple = ".A", Zebra = ".Z"))
   )
 })
@@ -254,7 +254,7 @@ test_that("encoding decodes the variables of a Stata 13 file like haven", {
   write_gbk_dta(path)
 
   expect_equal_data(
-    read_readstat_metadata(path, encoding = "GBK")$variables,
+    read_metadata(path, encoding = "GBK")$variables,
     haven_variables(path, encoding = "GBK")
   )
 })
@@ -264,7 +264,7 @@ test_that("encoding decodes the value labels of a Stata 13 file like haven", {
   write_gbk_dta(path)
 
   expect_equal(
-    read_readstat_metadata(path, encoding = "GBK")$value_labels,
+    read_metadata(path, encoding = "GBK")$value_labels,
     haven_value_labels(path, encoding = "GBK")
   )
 })
@@ -274,7 +274,7 @@ test_that("a Stata 13 file's encoding is reported as the one given", {
   write_gbk_dta(path)
 
   expect_identical(
-    read_readstat_metadata(path, encoding = "gbk")$encoding,
+    read_metadata(path, encoding = "gbk")$encoding,
     "GBK"
   )
 })
@@ -284,12 +284,12 @@ test_that("a Stata 13 file's encoding is Windows-1252 by default", {
   write_gbk_dta(path)
 
   expect_identical(
-    read_readstat_metadata(path)$encoding,
+    read_metadata(path)$encoding,
     "windows-1252"
   )
 })
 
-test_that("format-specific metadata readers read like read_readstat_metadata()", {
+test_that("format-specific metadata readers read like read_metadata()", {
   files <- c(
     read_dta_metadata = "stata/sample.dta",
     read_stata_metadata = "stata/sample.dta",
@@ -303,7 +303,7 @@ test_that("format-specific metadata readers read like read_readstat_metadata()",
 
     expect_equal(
       get(reader)(path),
-      read_readstat_metadata(path)
+      read_metadata(path)
     )
   }
 })
@@ -314,7 +314,7 @@ test_that("format-specific metadata readers ignore the extension", {
 
   expect_equal(
     read_dta_metadata(path),
-    read_readstat_metadata(fixture("stata", "sample.dta"))
+    read_metadata(fixture("stata", "sample.dta"))
   )
 })
 
@@ -324,7 +324,7 @@ test_that("read_spss_metadata() reads .sav, .zsav and .por files", {
 
     expect_equal(
       read_spss_metadata(path),
-      read_readstat_metadata(path)
+      read_metadata(path)
     )
   }
 })
@@ -335,7 +335,7 @@ test_that("read_sas_metadata() passes on catalog_file", {
 
   expect_equal(
     read_sas_metadata(path, catalog_file = catalog),
-    read_readstat_metadata(path, catalog_file = catalog)
+    read_metadata(path, catalog_file = catalog)
   )
 })
 
@@ -345,23 +345,23 @@ test_that("read_dta_metadata() passes on encoding", {
 
   expect_equal(
     read_dta_metadata(path, encoding = "GBK"),
-    read_readstat_metadata(path, encoding = "GBK")
+    read_metadata(path, encoding = "GBK")
   )
 })
 
 test_that("metadata has the same shape for every format", {
   expect_snapshot(
     {
-      read_readstat_metadata(fixture("spss", "sample.sav")) |>
+      read_metadata(fixture("spss", "sample.sav")) |>
         unclass() |>
         str()
-      read_readstat_metadata(fixture("stata", "missing_test.dta")) |>
+      read_metadata(fixture("stata", "missing_test.dta")) |>
         unclass() |>
         str()
-      read_readstat_metadata(fixture("stata", "sample.dta")) |>
+      read_metadata(fixture("stata", "sample.dta")) |>
         unclass() |>
         str()
-      read_readstat_metadata(fixture("sas", "xpt", "sample.xpt")) |>
+      read_metadata(fixture("sas", "xpt", "sample.xpt")) |>
         unclass() |>
         str()
     }
@@ -369,11 +369,11 @@ test_that("metadata has the same shape for every format", {
 })
 
 test_that("metadata prints its file, counts and first variables", {
-  meta <- read_readstat_metadata(fixture("spss", "sample.sav"))
+  meta <- read_metadata(fixture("spss", "sample.sav"))
 
   expect_snapshot({
     meta
     print(meta, n = 3)
-    read_readstat_metadata(fixture("sas", "xpt", "sample.xpt"))
+    read_metadata(fixture("sas", "xpt", "sample.xpt"))
   })
 })

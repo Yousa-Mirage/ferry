@@ -30,7 +30,7 @@ in Rust, on several threads.
 library(ferry)
 
 path <- system.file("examples", "iris.sav", package = "haven")
-read_readstat(path)
+read_data(path)
 #> # A tibble: 150 × 5
 #>    Sepal.Length Sepal.Width Petal.Length Petal.Width Species
 #>           <dbl>       <dbl>        <dbl>       <dbl> <chr>  
@@ -72,7 +72,7 @@ read_readstat(path)
   (before Stata 14) can be read in any code page (`encoding`).
 - **Metadata** without reading the data: variable labels, display
   formats, value labels, user-defined missing values, SPSS measures
-  (`read_readstat_metadata()`).
+  (`read_metadata()`).
 
 ## Installation
 
@@ -103,9 +103,9 @@ This, and installing on Linux, compiles the Rust code, so it needs the
 
 ## Usage
 
-`read_readstat()` picks the reader from the file extension;
-`read_dta()`, `read_sas()`, `read_xpt()`, `read_sav()` and `read_por()`
-read one format whatever the extension. As in `haven`, `read_stata()` is
+`read_data()` picks the reader from the file extension; `read_dta()`,
+`read_sas()`, `read_xpt()`, `read_sav()` and `read_por()` read one
+format whatever the extension. As in `haven`, `read_stata()` is
 `read_dta()`, and `read_spss()` reads `.sav`, `.zsav` and `.por` files
 automatically.
 
@@ -153,15 +153,15 @@ read_sav(
 
 ### Read Metadata
 
-`read_readstat_metadata()` reads what the file says about its variables
-without reading the data. Each reader has a metadata counterpart:
+`read_metadata()` reads what the file says about its variables without
+reading the data. Each reader has a metadata counterpart:
 `read_dta_metadata()`, `read_sav_metadata()`, `read_spss_metadata()` and
 so on.
 
 ``` r
-meta <- read_readstat_metadata(path)
+meta <- read_metadata(path)
 meta
-#> <readstat_metadata> SPSS file
+#> <ferry_metadata> SPSS file
 #> Rows: 150
 #> Encoding: UTF-8
 #> Variables: 5, 1 with value labels, 0 with user-defined missing values
@@ -234,7 +234,7 @@ These differences are on purpose:
 | Stata integers | double | integer |
 | Labelled values | `labelled` vectors (codes + labels) | labels as text, or codes (`value_labels = FALSE`) |
 | Special missing values | tagged `NA`s | `NA`, and a column of codes with `missing_codes` |
-| Display formats and widths | attributes of the columns | in `read_readstat_metadata()` |
+| Display formats and widths | attributes of the columns | in `read_metadata()` |
 | Stata `%tw`, `%tm`, `%tq`, `%th`, `%ty` | period counts | dates (start of the period) |
 | Stata `%tC` datetimes | off by the leap seconds they count | the clock time |
 | Stata date formats aligned to the left (`%-td`, `%-tc`) | numbers | dates |

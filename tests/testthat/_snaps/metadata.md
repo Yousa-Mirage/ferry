@@ -1,7 +1,7 @@
 # metadata has the same shape for every format
 
     Code
-      str(unclass(read_readstat_metadata(fixture("spss", "sample.sav"))))
+      str(unclass(read_metadata(fixture("spss", "sample.sav"))))
     Output
       List of 9
        $ format        : chr "spss"
@@ -25,7 +25,7 @@
        $ na_values     : Named list()
        $ na_range      : Named list()
     Code
-      str(unclass(read_readstat_metadata(fixture("stata", "missing_test.dta"))))
+      str(unclass(read_metadata(fixture("stata", "missing_test.dta"))))
     Output
       List of 9
        $ format        : chr "stata"
@@ -47,7 +47,7 @@
        $ na_values     : Named list()
        $ na_range      : Named list()
     Code
-      str(unclass(read_readstat_metadata(fixture("stata", "sample.dta"))))
+      str(unclass(read_metadata(fixture("stata", "sample.dta"))))
     Output
       List of 9
        $ format        : chr "stata"
@@ -67,7 +67,7 @@
        $ na_values     : Named list()
        $ na_range      : Named list()
     Code
-      str(unclass(read_readstat_metadata(fixture("sas", "xpt", "sample.xpt"))))
+      str(unclass(read_metadata(fixture("sas", "xpt", "sample.xpt"))))
     Output
       List of 9
        $ format        : chr "xpt"
@@ -92,7 +92,7 @@
     Code
       meta
     Output
-      <readstat_metadata> SPSS file
+      <ferry_metadata> SPSS file
       Rows: 5
       Encoding: windows-1252
       Variables: 7, 2 with value labels, 0 with user-defined missing values
@@ -108,7 +108,7 @@
     Code
       print(meta, n = 3)
     Output
-      <readstat_metadata> SPSS file
+      <ferry_metadata> SPSS file
       Rows: 5
       Encoding: windows-1252
       Variables: 7, 2 with value labels, 0 with user-defined missing values
@@ -119,9 +119,9 @@
        mydate numeric   EDATE10 date     
       # 4 more variables
     Code
-      read_readstat_metadata(fixture("sas", "xpt", "sample.xpt"))
+      read_metadata(fixture("sas", "xpt", "sample.xpt"))
     Output
-      <readstat_metadata> SAS transport file
+      <ferry_metadata> SAS transport file
       Rows: unknown
       Encoding: unknown
       Variables: 7, 0 with value labels, 0 with user-defined missing values

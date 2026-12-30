@@ -99,7 +99,7 @@ test_that("SPSS row counts the header doesn't record are counted for the metadat
     haven::write_sav(data.frame(x = 1:5), path, compress = compress)
     set_sav_row_count(path, -1L)
 
-    expect_identical(read_readstat_metadata(path)$n_rows, 5)
+    expect_identical(read_metadata(path)$n_rows, 5)
   }
 })
 
@@ -122,7 +122,7 @@ test_that("names and labels in SPSS files that aren't UTF-8 are read like haven"
   patch_file(path, "NAME", gbk("\u59d3\u540d"))
   patch_file(path, "VLON", gbk("\u5907\u6ce8"))
   patch_file(path, "UTF-8", charToRaw("GBK  "))
-  meta <- read_readstat_metadata(path)
+  meta <- read_metadata(path)
 
   expect_equal_data(read_codes(path), read_haven(path))
   expect_equal(meta$label, "file \u5e74\u9f84")
@@ -219,13 +219,13 @@ test_that("SPSS string values with spaces before them have their own labels, lik
     path <- write_leading_spaces(x)
 
     expect_equal_data(
-      read_readstat(path, col_select = "labelled"),
+      read_data(path, col_select = "labelled"),
       data.frame(
         labelled = with_label(c("one", "none", "  two", "b"), "  a label")
       )
     )
     expect_equal_data(
-      read_readstat(path, col_select = "labelled"),
+      read_data(path, col_select = "labelled"),
       read_haven(path, value_labels = TRUE)["labelled"]
     )
   }
@@ -277,7 +277,7 @@ test_that("negative zero is the same SPSS value as zero, like in haven", {
 
   expect_equal_data(read_codes(path), read_haven(path))
   expect_equal_data(
-    read_readstat(path),
+    read_data(path),
     read_haven(path, value_labels = TRUE)
   )
   expect_equal_data(
@@ -317,11 +317,11 @@ test_that("SPSS variables that share a set of value labels all have them, like i
   writeBin(c(bytes[seq_len(at - 1L)], int32(c(4, 2, 1, 2)), after), path)
 
   expect_equal_data(
-    read_readstat(path),
+    read_data(path),
     read_haven(path, value_labels = TRUE)
   )
   expect_equal(
-    read_readstat_metadata(path)$value_labels,
+    read_metadata(path)$value_labels,
     list(x = labels, y = labels)
   )
 })
@@ -345,12 +345,12 @@ test_that("SPSS portable variables that share a set of value labels all have the
   patch_por(path, "D1/6/MYLABL", "D3/6/MYLABL5/MYNUM5/MYORD")
 
   expect_equal_data(
-    read_readstat(path),
+    read_data(path),
     read_haven(path, value_labels = TRUE)
   )
   sexes <- c(Male = 1, Female = 2)
   expect_equal(
-    read_readstat_metadata(path)$value_labels,
+    read_metadata(path)$value_labels,
     list(
       MYNUM = sexes,
       MYLABL = sexes,
@@ -371,7 +371,7 @@ test_that("empty SPSS strings that have a label are read as the label, like in h
   haven::write_sav(df, path)
 
   expect_equal_data(
-    read_readstat(path),
+    read_data(path),
     data.frame(
       short = c("Yes", "No answer", "no"),
       long = c("Yes", "No answer", "no, not at all"),
@@ -379,7 +379,7 @@ test_that("empty SPSS strings that have a label are read as the label, like in h
     )
   )
   expect_equal_data(
-    read_readstat(path),
+    read_data(path),
     read_haven(path, value_labels = TRUE)
   )
 })
@@ -399,9 +399,9 @@ test_that("empty SPSS strings defined as missing are NA even if they have a labe
   )
   haven::write_sav(df, path)
 
-  expect_equal_data(read_readstat(path), data.frame(x = c("a", NA)))
+  expect_equal_data(read_data(path), data.frame(x = c("a", NA)))
   expect_equal_data(
-    read_readstat(path, user_na = TRUE),
+    read_data(path, user_na = TRUE),
     data.frame(x = c("a", "No answer"))
   )
 })
@@ -413,12 +413,12 @@ test_that("empty SPSS portable strings that have a label are read as the label, 
   patch_por(path, "1/c-13A.9/", "1/ -13A.9/")
 
   expect_equal(
-    read_readstat(path)$MYCHAR,
+    read_data(path)$MYCHAR,
     c("a", "b", "No answer", "d", "e"),
     ignore_attr = "label"
   )
   expect_equal_data(
-    read_readstat(path),
+    read_data(path),
     read_haven(path, value_labels = TRUE)
   )
 })

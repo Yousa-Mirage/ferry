@@ -4,7 +4,7 @@
 #' Read a SAS, Stata or SPSS data file, or some of its columns and rows, into a
 #' tibble.
 #'
-#' `read_readstat()` detects the format from the file extension. The other
+#' `read_data()` detects the format from the file extension. The other
 #' functions read one format:
 #'
 #' * `read_dta()` and `read_stata()`: Stata (`.dta`).
@@ -28,7 +28,7 @@
 #' | SPSS durations (`DTIME`) | `difftime` |
 #'
 #' Columns have the label of their variable as the `"label"` attribute. For
-#' display formats and other metadata, use [read_readstat_metadata()].
+#' display formats and other metadata, use [read_metadata()].
 #'
 #' ## Value labels
 #'
@@ -63,8 +63,8 @@
 #'
 #' @param path Path to the file.
 #' @param ... The arguments after `path` must be named, such as `n_max = 10`.
-#'   In `read_readstat()`, `...` must be empty; the functions for one format take
-#'   the other arguments of `read_readstat()` here.
+#'   In `read_data()`, `...` must be empty; the functions for one format take
+#'   the other arguments of `read_data()` here.
 #' @param col_select <[`tidy-select`][tidyselect::language]> The columns to
 #'   read, in the order you want them, selected as in `dplyr::select()`: such as
 #'   `c(id, age)`, `starts_with("inc")`, `where(is.numeric)` or `c(new = old)`,
@@ -101,7 +101,7 @@
 #' @examples
 #' path <- system.file("examples", "iris.sav", package = "haven")
 #' if (nzchar(path)) {
-#'   read_readstat(path)
+#'   read_data(path)
 #'
 #'   read_sav(
 #'     path,
@@ -111,7 +111,7 @@
 #'   )
 #' }
 #' @export
-read_readstat <- function(
+read_data <- function(
   path,
   ...,
   col_select = NULL,
@@ -143,31 +143,31 @@ read_readstat <- function(
   )
 }
 
-#' @rdname read_readstat
+#' @rdname read_data
 #' @export
 read_dta <- function(path, ...) read_impl(path, ..., format = "stata")
 
-#' @rdname read_readstat
+#' @rdname read_data
 #' @export
 read_sas <- function(path, ...) read_impl(path, ..., format = "sas")
 
-#' @rdname read_readstat
+#' @rdname read_data
 #' @export
 read_xpt <- function(path, ...) read_impl(path, ..., format = "xpt")
 
-#' @rdname read_readstat
+#' @rdname read_data
 #' @export
 read_sav <- function(path, ...) read_impl(path, ..., format = "spss")
 
-#' @rdname read_readstat
+#' @rdname read_data
 #' @export
 read_por <- function(path, ...) read_impl(path, ..., format = "por")
 
-#' @rdname read_readstat
+#' @rdname read_data
 #' @export
 read_stata <- function(path, ...) read_impl(path, ..., format = "stata")
 
-#' @rdname read_readstat
+#' @rdname read_data
 #' @export
 read_spss <- function(path, ...) {
   check_path(path)

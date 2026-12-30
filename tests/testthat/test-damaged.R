@@ -26,7 +26,7 @@ outcome <- function(bytes, ext, ...) {
   writeBin(bytes, path)
   tryCatch(
     {
-      suppressWarnings(read_readstat(path, ...))
+      suppressWarnings(read_data(path, ...))
       "read"
     },
     error = function(e) class(e)[[1]]
