@@ -17,7 +17,7 @@ use arrow_array::types::{
     ArrowPrimitiveType, Float32Type, Float64Type, Int8Type, Int16Type, Int32Type, Int64Type,
 };
 use arrow_array::{Array, ArrayRef, RecordBatch, StringViewArray};
-use arrow_schema::{DataType, Field};
+use arrow_schema::{DataType, Field, Fields};
 use ferry_core::{Batches, ReadError, TimeKind, label_of_field};
 use hashbrown::HashTable;
 use hashbrown::hash_table::Entry;
@@ -56,11 +56,7 @@ pub fn read_columns(
     };
     let n_rows = i32::try_from(rows).map_err(|_| Failure::TooManyRows(rows))?;
 
-    let mut vectors = schema
-        .fields()
-        .iter()
-        .map(|field| Vector::new(field, rows))
-        .collect::<savvy::Result<Vec<_>>>()?;
+    let mut vectors = new_vectors(schema.fields(), rows)?;
     let threads = if rows < MIN_PARALLEL_ROWS { 1 } else { threads };
     fill(&mut vectors, batches, rows, threads)?;
 
@@ -72,6 +68,19 @@ pub fn read_columns(
     out.set_name_and_value(0, "columns", columns)?;
     out.set_name_and_value(1, "n_rows", OwnedIntegerSexp::try_from_scalar(n_rows)?)?;
     Ok(out.into())
+}
+
+/// A vector per field, of `rows` rows.
+fn new_vectors(fields: &Fields, rows: usize) -> savvy::Result<Vec<Vector>> {
+    // Text last: allocating runs the garbage collector, which goes through
+    // every element of the character vectors there are.
+    let mut order: Vec<usize> = (0..fields.len()).collect();
+    order.sort_by_key(|&i| fields[i].data_type() == &DataType::Utf8View);
+    let mut vectors: Vec<Option<Vector>> = fields.iter().map(|_| None).collect();
+    for i in order {
+        vectors[i] = Some(Vector::new(&fields[i], rows)?);
+    }
+    Ok(vectors.into_iter().flatten().collect())
 }
 
 type BatchIter<'a> = Box<dyn Iterator<Item = Result<RecordBatch, ReadError>> + 'a>;
