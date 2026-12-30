@@ -48,9 +48,10 @@ pub(crate) fn batches(
     let file_len = reader.source().byte_len()?;
     let row_count = plausible_rows(rows.len(), row_len, file_len, ratio);
     let batch_rows = opts.batch_rows(row_len);
-    // No more threads than batches in the file, or in the rows if read alone.
     let (header_rows, expected) = (metadata.row_count, rows.len());
-    let threads = opts.thread_count().min(header_rows.div_ceil(batch_rows));
+    // No more threads than batches up to the last row: a job reads about one,
+    // even if only its first rows are wanted.
+    let threads = opts.thread_count().min(rows.end.div_ceil(batch_rows));
     let scan = Scan {
         reader,
         source: reader.source(),
