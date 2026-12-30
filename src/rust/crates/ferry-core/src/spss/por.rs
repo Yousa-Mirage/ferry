@@ -106,6 +106,8 @@ struct PorStream<R: Read> {
     space: u8,
     /// What the file's bytes stand for.
     chars: [char; 256],
+    /// The digits of the number being read, kept as there are many numbers.
+    digits: Vec<u8>,
 }
 
 impl<R: Read> PorStream<R> {
@@ -116,6 +118,7 @@ impl<R: Read> PorStream<R> {
             pending_spaces: 0,
             space: b' ',
             chars: [char::REPLACEMENT_CHARACTER; 256],
+            digits: Vec::new(),
         }
     }
 
@@ -196,15 +199,16 @@ impl<R: Read> PorStream<R> {
                 c2 as char
             )));
         }
-        let mut chars = vec![first];
+        self.digits.clear();
+        self.digits.push(first);
         loop {
             let c = self.read_char()?;
             if c == b'/' {
                 break;
             }
-            chars.push(c);
+            self.digits.push(c);
         }
-        parse_base30_double(&chars)
+        parse_base30_double(&self.digits)
     }
 
     fn read_integer(&mut self) -> Result<u32> {
