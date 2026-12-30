@@ -8,6 +8,7 @@ license = "MIT"
 publish = false
 
 [dependencies]
+ahash = { version = "0.8", default-features = false }
 arrow-array = { version = "60.3", default-features = false }
 arrow-schema = { version = "60.3", default-features = false }
 byteorder = "1.5"

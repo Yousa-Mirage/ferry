@@ -12,9 +12,12 @@ use crate::error::{ReadError, ReadResult};
 use crate::text_utils::up_to_nul;
 use crate::times::TimeKind;
 use crate::variables::label_field;
+use ahash::RandomState;
 use arrow_array::builder::{NullBufferBuilder, StringViewBuilder};
 use arrow_array::types::{ArrowPrimitiveType, Float64Type};
-use arrow_array::{ArrayRef, PrimitiveArray, RecordBatch, RecordBatchOptions};
+use arrow_array::{
+    ArrayRef, DictionaryArray, PrimitiveArray, RecordBatch, RecordBatchOptions, UInt32Array,
+};
 use arrow_schema::{DataType, Field, Schema, SchemaRef};
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write;
@@ -124,6 +127,35 @@ impl OutputColumn {
         column
     }
 
+    /// A numeric column as the `labels` of the values that `read` returns, or
+    /// as their text for those that have none. It is a dictionary, so that
+    /// each text is only made once per batch.
+    pub(crate) fn labelled(
+        name: impl Into<String>,
+        field: Range<usize>,
+        labels: Arc<NumberLabels>,
+        read: impl Fn(&[u8]) -> Option<f64> + Clone + Send + Sync + 'static,
+    ) -> Self {
+        Self {
+            field: Field::new_dictionary(name, DataType::UInt32, DataType::Utf8View, true),
+            new_decoder: Box::new(move |rows, _| {
+                Box::new(Labelled {
+                    field: field.clone(),
+                    read: read.clone(),
+                    labels: Arc::clone(&labels),
+                    codes: HashMap::default(),
+                    // Most columns have a few labels, much shorter in all than
+                    // the 8 KB it would allocate by default.
+                    texts: StringViewBuilder::with_capacity(0).with_fixed_block_size(512),
+                    last: None,
+                    keys: Vec::with_capacity(rows),
+                    nulls: NullBufferBuilder::new(rows),
+                    buf: String::new(),
+                })
+            }),
+        }
+    }
+
     /// The column, of a variable with this `label`.
     pub(crate) fn with_label(self, label: Option<&str>) -> Self {
         Self {
@@ -165,6 +197,54 @@ impl OutputColumn {
                 })
             }),
         }
+    }
+}
+
+struct Labelled<F> {
+    field: Range<usize>,
+    read: F,
+    labels: Arc<NumberLabels>,
+    /// The text of each distinct value so far, and where it is in `texts`.
+    codes: HashMap<u64, u32, RandomState>,
+    texts: StringViewBuilder,
+    /// The row before's value and its code, as rows often repeat it.
+    last: Option<(u64, u32)>,
+    keys: Vec<u32>,
+    nulls: NullBufferBuilder,
+    buf: String,
+}
+
+impl<F: Fn(&[u8]) -> Option<f64>> Labelled<F> {
+    fn code(&mut self, value: f64) -> u32 {
+        let key = NumberLabels::key(value);
+        if let Some((last, code)) = self.last
+            && last == key
+        {
+            return code;
+        }
+        let next = self.codes.len() as u32;
+        let code = *self.codes.entry(key).or_insert(next);
+        if code == next {
+            self.labels.append(value, &mut self.buf, &mut self.texts);
+        }
+        self.last = Some((key, code));
+        code
+    }
+}
+
+impl<F: Fn(&[u8]) -> Option<f64>> ColumnDecoder for Labelled<F> {
+    fn push(&mut self, rows: &[u8], row_len: usize) {
+        for row in rows.chunks_exact(row_len) {
+            let value = row.get(self.field.clone()).and_then(&self.read);
+            self.nulls.append(value.is_some());
+            let code = value.map_or(0, |value| self.code(value));
+            self.keys.push(code);
+        }
+    }
+
+    fn finish(mut self: Box<Self>) -> ArrayRef {
+        let keys = UInt32Array::new(self.keys.into(), self.nulls.finish());
+        Arc::new(DictionaryArray::new(keys, Arc::new(self.texts.finish())))
     }
 }
 
@@ -488,6 +568,8 @@ impl TextDecoder {
 mod tests {
     use super::*;
     use crate::MissingCodeOptions;
+    use arrow_array::cast::AsArray;
+    use arrow_array::types::UInt32Type;
 
     fn error<T: std::fmt::Debug>(result: ReadResult<T>) -> String {
         result.unwrap_err().to_string()
@@ -499,6 +581,42 @@ mod tests {
             ..ScanOptions::default()
         };
         select_columns(names, &opts)
+    }
+
+    #[test]
+    fn labels_are_numbered_by_the_values_of_a_batch() {
+        let labels: NumberLabels = [(1.0, "one"), (0.0, "zero"), (9.0, "unused")]
+            .map(|(value, label)| (value, label.to_string()))
+            .into_iter()
+            .collect();
+        let read = |cell: &[u8]| {
+            let value = f64::from_le_bytes(cell.try_into().ok()?);
+            (!value.is_nan()).then_some(value)
+        };
+        let column = OutputColumn::labelled("x", 0..8, Arc::new(labels), read);
+        let decoder = RowDecoder::new(vec![column], 8);
+
+        for (values, texts, keys) in [
+            (
+                [1.0, f64::NAN, 2.5, 1.0, 0.0, -0.0],
+                &["one", "2.5", "zero"][..],
+                [Some(0), None, Some(1), Some(0), Some(2), Some(2)],
+            ),
+            // Another batch starts anew.
+            ([0.0; 6], &["zero"], [Some(0); 6]),
+            ([f64::NAN; 6], &[], [None; 6]),
+        ] {
+            let mut batch = decoder.batch(6);
+            // In two pieces.
+            let bytes: Vec<u8> = values.iter().flat_map(|v| v.to_le_bytes()).collect();
+            batch.push(&bytes[..16]);
+            batch.push(&bytes[16..]);
+            let batch = batch.finish().unwrap();
+            let column = batch.column(0).as_dictionary::<UInt32Type>();
+            let found: Vec<&str> = column.values().as_string_view().iter().flatten().collect();
+            assert_eq!(found, texts);
+            assert_eq!(column.keys().iter().collect::<Vec<_>>(), keys);
+        }
     }
 
     #[test]

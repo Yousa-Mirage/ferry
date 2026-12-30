@@ -171,14 +171,7 @@ fn number_column(
             read(b).map(|value| sas_time(kind, value))
         }),
         (None, None) => OutputColumn::values::<Float64Type>(name, field, read),
-        (None, Some(labels)) => OutputColumn::text(name, field, move || {
-            let labels = Arc::clone(&labels);
-            let mut buf = String::new();
-            move |cell, out| match read(cell) {
-                Some(value) => labels.append(value, &mut buf, out),
-                None => out.append_null(),
-            }
-        }),
+        (None, Some(labels)) => OutputColumn::labelled(name, field, labels, read),
     }
 }
 

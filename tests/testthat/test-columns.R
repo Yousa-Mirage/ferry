@@ -25,6 +25,49 @@ test_that("data of many batches is read the same by any number of threads", {
   }
 })
 
+test_that("labelled columns of wide files are read as their labels in all batches", {
+  # Rows are wide enough for batches of 1000.
+  n <- 2500L
+  long <- "a label of more than twelve bytes, \u5e74\u9f84"
+  labels <- c(no = 0, yes = 1, long = 2)
+  names(labels)[[3L]] <- long
+  # Values with a label, also the last ones only, without one, and missing.
+  few <- rep_len(c(0, 1, 1, 2, 7, 0.5, NA), n)
+  late <- rep(c(7, 1), c(n - 10L, 10L))
+  many <- seq_len(n) + 0.25
+  few_text <- rep_len(c("no", "yes", "yes", long, "7", "0.5", NA), n)
+  late_text <- rep(c("7", "yes"), c(n - 10L, 10L))
+  other <- c("another set" = 7)
+
+  n_sets <- 400L
+  columns <- list(
+    haven::labelled(few, labels),
+    haven::labelled(late, labels),
+    haven::labelled(late, other),
+    haven::labelled(many, labels),
+    few
+  )
+  texts <- list(
+    few_text,
+    late_text,
+    rep(c("another set", "1"), c(n - 10L, 10L)),
+    as.character(many),
+    few
+  )
+  as_wide <- function(x) {
+    x <- rep(x, n_sets)
+    names(x) <- paste0("v", seq_along(x))
+    tibble::new_tibble(x, nrow = n)
+  }
+
+  for (ext in c("dta", "sav")) {
+    path <- local_written(as_wide(columns), ext)
+    for (threads in c(1, 4)) {
+      expect_equal_data(read_data(path, threads = threads), as_wide(texts))
+    }
+  }
+})
+
 test_that("a slice of many batches has the rows asked for", {
   df <- data.frame(x = seq_len(250000L) + 0, y = as.character(1:250000))
   rows <- 90001:210000

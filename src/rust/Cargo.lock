@@ -247,6 +247,7 @@ dependencies = [
 name = "ferry-core"
 version = "0.1.0"
 dependencies = [
+ "ahash",
  "arrow-array",
  "arrow-schema",
  "byteorder",

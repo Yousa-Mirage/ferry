@@ -250,15 +250,7 @@ fn labelled_column(
     cell: NumberCell,
     labels: &Arc<NumberLabels>,
 ) -> OutputColumn {
-    let labels = Arc::clone(labels);
-    OutputColumn::text(name, field, move || {
-        let labels = Arc::clone(&labels);
-        let mut buf = String::new();
-        move |bytes, out| match cell.read(bytes) {
-            Some(value) => labels.append(value, &mut buf, out),
-            None => out.append_null(),
-        }
-    })
+    OutputColumn::labelled(name, field, Arc::clone(labels), move |b| cell.read(b))
 }
 
 fn time_column(

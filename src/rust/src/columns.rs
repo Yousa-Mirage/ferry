@@ -15,8 +15,9 @@ use ahash::RandomState;
 use arrow_array::cast::AsArray;
 use arrow_array::types::{
     ArrowPrimitiveType, Float32Type, Float64Type, Int8Type, Int16Type, Int32Type, Int64Type,
+    UInt32Type,
 };
-use arrow_array::{Array, ArrayRef, RecordBatch, StringViewArray};
+use arrow_array::{Array, ArrayRef, DictionaryArray, RecordBatch, StringViewArray};
 use arrow_schema::{DataType, Field, Fields};
 use ferry_core::{Batches, ReadError, TimeKind, label_of_field};
 use hashbrown::HashTable;
@@ -70,12 +71,20 @@ pub fn read_columns(
     Ok(out.into())
 }
 
+/// Whether `field` is of text: labels are dictionaries of it.
+fn is_text(field: &Field) -> bool {
+    matches!(
+        field.data_type(),
+        DataType::Utf8View | DataType::Dictionary(_, _)
+    )
+}
+
 /// A vector per field, of `rows` rows.
 fn new_vectors(fields: &Fields, rows: usize) -> savvy::Result<Vec<Vector>> {
     // Text last: allocating runs the garbage collector, which goes through
     // every element of the character vectors there are.
     let mut order: Vec<usize> = (0..fields.len()).collect();
-    order.sort_by_key(|&i| fields[i].data_type() == &DataType::Utf8View);
+    order.sort_by_key(|&i| is_text(&fields[i]));
     let mut vectors: Vec<Option<Vector>> = fields.iter().map(|_| None).collect();
     for i in order {
         vectors[i] = Some(Vector::new(&fields[i], rows)?);
@@ -97,7 +106,7 @@ impl Vector {
     /// has to write them all before it is used.
     fn new(field: &Field, rows: usize) -> savvy::Result<Self> {
         Ok(match field.data_type() {
-            DataType::Utf8View => Self::Text(OwnedStringSexp::new(rows)?),
+            _ if is_text(field) => Self::Text(OwnedStringSexp::new(rows)?),
             // SAFETY: if `fill()` doesn't write all rows, it fails, and
             // `read_columns()` drops the vectors.
             DataType::Int8 | DataType::Int16 | DataType::Int32 => {
@@ -303,7 +312,10 @@ fn convert(batch: RecordBatch, slots: Vec<Slot>, na: Missing) -> Result<Vec<Enco
         match slot {
             Slot::Integer(out) => write_integers(column, out, na.integer)?,
             Slot::Real(out) => write_reals(column, out, na.real)?,
-            Slot::Text => texts.push(encoder.encode(column.as_string_view().clone())),
+            Slot::Text => texts.push(match column.as_dictionary_opt() {
+                Some(column) => EncodedText::from_dictionary(column),
+                None => encoder.encode(column.as_string_view().clone()),
+            }),
         }
     }
     Ok(texts)
@@ -361,6 +373,27 @@ struct EncodedText {
     /// For each row, 0 if it is missing, or the 1-based position in
     /// `distinct` of its value.
     codes: Vec<u32>,
+}
+
+impl EncodedText {
+    /// `column`, whose values the parser has numbered.
+    fn from_dictionary(column: &DictionaryArray<UInt32Type>) -> Self {
+        let values = column.values().as_string_view().clone();
+        let keys = column.keys();
+        let codes = match keys.nulls() {
+            None => keys.values().iter().map(|key| key + 1).collect(),
+            Some(nulls) => {
+                let keys = keys.values().iter().zip(nulls);
+                keys.map(|(key, valid)| if valid { key + 1 } else { 0 })
+                    .collect()
+            }
+        };
+        Self {
+            distinct: (0..values.len() as u32).collect(),
+            values,
+            codes,
+        }
+    }
 }
 
 /// Finds the distinct values of text columns.
@@ -523,6 +556,15 @@ mod tests {
         assert_eq!(text.distinct.len(), 3000);
         let expected: Vec<_> = values.iter().map(|v| Some(v.as_str())).collect();
         assert_eq!(decoded(&text), expected);
+    }
+
+    #[test]
+    fn dictionaries_keep_their_numbers() {
+        let keys = vec![Some(1), None, Some(0), Some(1)].into();
+        let values = StringViewArray::from_iter_values(["a", "b"]);
+        let column = DictionaryArray::new(keys, std::sync::Arc::new(values));
+        let text = EncodedText::from_dictionary(&column);
+        assert_eq!(decoded(&text), [Some("b"), None, Some("a"), Some("b")]);
     }
 
     #[test]

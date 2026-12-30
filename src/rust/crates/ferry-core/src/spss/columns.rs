@@ -160,16 +160,7 @@ fn number_column(
     let name = variable.name.as_str();
     let field = field(variable);
     if let Some(labels) = labels {
-        let labels = Arc::clone(labels);
-        return OutputColumn::text(name, field, move || {
-            let labels = Arc::clone(&labels);
-            let cell = cell.clone();
-            let mut buf = String::new();
-            move |bytes, out| match cell.value(bytes) {
-                Some(value) => labels.append(value, &mut buf, out),
-                None => out.append_null(),
-            }
-        });
+        return OutputColumn::labelled(name, field, Arc::clone(labels), move |b| cell.value(b));
     }
     match variable.time_kind {
         Some(kind) => OutputColumn::times(name, field, kind, move |b| {
