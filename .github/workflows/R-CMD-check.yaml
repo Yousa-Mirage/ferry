@@ -1,5 +1,5 @@
 # R CMD check on macOS, Windows and Linux, with the test fixtures downloaded
-# once per fixtures commit and cached.
+# once per version of them and cached.
 on:
   push:
     branches: [main, master]

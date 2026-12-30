@@ -38,7 +38,7 @@ test:
     TESTTHAT_CPUS=4 Rscript -e "devtools::test(reporter = 'summary')"
     cargo test --quiet --manifest-path src/rust/Cargo.toml --workspace
 
-# Download the test fixtures from upstream
+# Download the test fixtures
 fixtures:
     @Rscript tools/download-fixtures.R
 
