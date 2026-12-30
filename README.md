@@ -233,7 +233,7 @@ These differences are on purpose:
 | `.zip`, `.gz` and other compressed files, URLs | read | download and decompress them first |
 
 [Details and edge
-cases](https://yousa-mirage.com/ferry/articles/details.html) has more
+cases](https://ferry.yousa-mirage.com/articles/details.html) has more
 about how `ferry` reads rarer kinds of data.
 
 ## Benchmark

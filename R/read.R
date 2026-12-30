@@ -57,7 +57,7 @@
 #'
 #' If a file is damaged or has invalid text, you get what can be read, with a
 #' warning of class `ferry_warning`, or an error. The article
-#' [Details and edge cases](https://yousa-mirage.com/ferry/articles/details.html)
+#' [Details and edge cases](https://ferry.yousa-mirage.com/articles/details.html)
 #' lists the warnings, and explains how rarer kinds of data are read.
 #'
 #' @param path Path to the file.

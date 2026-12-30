@@ -16,7 +16,8 @@ Description: Reads 'SAS' ('.sas7bdat', '.xpt'), 'Stata' ('.dta') and 'SPSS'
     value labels, tells special and user-defined missing values apart, and
     reads the metadata of a file without its data.
 License: MIT + file LICENSE
-URL: https://github.com/Yousa-Mirage/ferry
+URL: https://ferry.yousa-mirage.com/,
+    https://github.com/Yousa-Mirage/ferry
 BugReports: https://github.com/Yousa-Mirage/ferry/issues
 Config/roxygen2/version: 8.1.2
 Encoding: UTF-8

@@ -149,7 +149,7 @@ for strings. Use \code{empty_as_na = FALSE} to keep them.
 
 If a file is damaged or has invalid text, you get what can be read, with a
 warning of class \code{ferry_warning}, or an error. The article
-\href{https://yousa-mirage.com/ferry/articles/details.html}{Details and edge cases}
+\href{https://ferry.yousa-mirage.com/articles/details.html}{Details and edge cases}
 lists the warnings, and explains how rarer kinds of data are read.
 }
 }
