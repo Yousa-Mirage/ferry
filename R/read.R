@@ -261,6 +261,9 @@ read_impl <- function(
   check_missing_codes_selected(missing_codes, selected, call = call)
   read$col_select <- unname(selected)
 
+  # Loads tibble before there is much data in memory, as the garbage collector
+  # runs meanwhile.
+  new_tibble <- tibble::new_tibble
   # Made first, so that there are warnings even of a read that fails.
   read_warnings <- ReadWarnings$new()
   data <- run_read(
@@ -272,7 +275,7 @@ read_impl <- function(
   if (!identical(names(selected), read$col_select)) {
     names(columns) <- rename_columns(names(columns), selected, call = call)
   }
-  tibble::new_tibble(columns, nrow = data$n_rows)
+  new_tibble(columns, nrow = data$n_rows)
 }
 
 # Times of day are hms, which needs hms to be printed.
