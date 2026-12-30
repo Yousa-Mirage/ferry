@@ -4,11 +4,9 @@
 use crate::output::{Batches, ReadError, ReadResult, RowDecoder};
 use crate::parallel::MIN_PARALLEL_ROWS;
 use crate::source::{MAX_COMPRESSION, ReadSeek, ReadSource, plausible_rows, read_bytes};
-use crate::spss::columns::SAV_MISSING_DOUBLE;
-use crate::spss::data::{data_start, row_len, unexpected_end};
 use crate::spss::error::{Error, Result};
 use crate::spss::reader::SpssReader;
-use crate::spss::types::{Endian, Header, Metadata};
+use crate::spss::types::{Endian, Header, Metadata, SAV_MISSING_DOUBLE};
 use arrow_array::RecordBatch;
 use flate2::read::ZlibDecoder;
 use rayon::prelude::*;
@@ -100,7 +98,7 @@ impl RowGroups {
             return Ok(());
         }
         if self.rows.cut_off {
-            return Err(unexpected_end());
+            return Err(Error::unexpected_end());
         }
         Err(Error::Parse(format!(
             "expected {} rows (as the header records), found {}; the file may be truncated or \
@@ -280,7 +278,7 @@ impl CompressedRows {
         ahead: usize,
     ) -> Result<Self> {
         let mut reader = BufReader::with_capacity(64 * 1024, source.open_reader()?);
-        reader.seek(SeekFrom::Start(data_start(metadata)?))?;
+        reader.seek(SeekFrom::Start(metadata.data_start()?))?;
         let blocks = match header.compression {
             1 => BytecodeBlocks::Sav { reader },
             2 => {
@@ -304,7 +302,7 @@ impl CompressedRows {
             stream: SavRowStream::new(header.endian, header.bias),
             block: Vec::new(),
             block_pos: 0,
-            record_len: row_len(metadata),
+            record_len: metadata.row_len(),
             done: false,
             cut_off: false,
             ended_in_row: false,

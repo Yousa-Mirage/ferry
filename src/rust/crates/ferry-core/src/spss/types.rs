@@ -1,5 +1,9 @@
+use crate::spss::error::{Error, Result};
 use crate::times::TimeKind;
 use crate::variables::{Code, VariableMetadata};
+
+/// The system-missing value.
+pub const SAV_MISSING_DOUBLE: u64 = 0xFFEFFFFFFFFFFFFF;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Endian {
@@ -93,6 +97,17 @@ impl Default for Metadata {
 }
 
 impl Metadata {
+    /// Bytes of a row, uncompressed.
+    pub fn row_len(&self) -> usize {
+        self.variables.iter().map(|v| v.width * 8).sum()
+    }
+
+    /// Where the rows start in the file.
+    pub fn data_start(&self) -> Result<u64> {
+        self.data_offset
+            .ok_or_else(|| Error::Parse("missing data offset".to_string()))
+    }
+
     /// What the file says about each variable, with a copy of its value labels.
     pub fn described_variables(&self) -> Vec<VariableMetadata> {
         let mut variables = self.table.clone();

@@ -129,7 +129,7 @@ impl<R: Read> PorStream<R> {
             }
             let mut byte = [0u8; 1];
             if self.inner.read(&mut byte)? == 0 {
-                return Err(Error::Io(std::io::ErrorKind::UnexpectedEof.into()));
+                return Err(Error::unexpected_end());
             }
             match byte[0] {
                 b'\r' => {}

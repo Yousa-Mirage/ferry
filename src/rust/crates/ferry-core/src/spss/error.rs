@@ -10,4 +10,11 @@ pub enum Error {
     Unsupported(String),
 }
 
+impl Error {
+    /// The error of a file that was cut off.
+    pub fn unexpected_end() -> Self {
+        Self::Io(std::io::ErrorKind::UnexpectedEof.into())
+    }
+}
+
 pub type Result<T> = std::result::Result<T, Error>;

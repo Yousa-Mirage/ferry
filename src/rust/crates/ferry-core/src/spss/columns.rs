@@ -7,7 +7,9 @@ use crate::output::{
     select_columns,
 };
 use crate::spss::spss_time;
-use crate::spss::types::{ColumnPlan, Endian, Metadata, ValueLabelKey, ValueLabels, VarType};
+use crate::spss::types::{
+    ColumnPlan, Endian, Metadata, SAV_MISSING_DOUBLE, ValueLabelKey, ValueLabels, VarType,
+};
 use crate::text_utils::trim_trailing_pad;
 use arrow_array::builder::StringViewBuilder;
 use arrow_array::types::Float64Type;
@@ -15,8 +17,6 @@ use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::sync::Arc;
 
-/// The system-missing value.
-pub(crate) const SAV_MISSING_DOUBLE: u64 = 0xFFEFFFFFFFFFFFFF;
 const SAV_LOWEST_DOUBLE: u64 = 0xFFEFFFFFFFFFFFFE;
 const SAV_HIGHEST_DOUBLE: u64 = 0x7FEFFFFFFFFFFFFF;
 
