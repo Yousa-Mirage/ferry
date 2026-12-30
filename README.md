@@ -256,30 +256,39 @@ about how `ferry` reads rarer kinds of data.
 
 Median time in seconds to read whole files written by `haven`, as the
 first read of an R session, on Apple M5, with R version 4.6.2
-(2026-10-29), `ferry` 0.0.0.9000 and `haven` 2.6.1:
+(2026-10-29), `ferry` 0.1.0 and `haven` 2.6.1:
 
-| File             | Size (MB) | Rows × columns | haven | ferry | Speedup |
-|:-----------------|----------:|---------------:|------:|------:|--------:|
-| mixed.dta        |       179 | 2,000,000 × 18 |  2.78 |  0.17 |     16× |
-| mixed.sas7bdat   |       260 | 2,000,000 × 18 |  2.81 |  0.17 |     17× |
-| mixed.sav        |       287 | 2,000,000 × 18 |  2.82 |  0.23 |     12× |
-| mixed.xpt        |       257 | 2,000,000 × 18 |  3.45 |  0.17 |     21× |
-| mixed.zsav       |       169 | 2,000,000 × 18 |  3.20 |  0.33 |     10× |
-| strings.dta      |       549 |  1,000,000 × 4 |  1.42 |  0.21 |      7× |
-| strings.sas7bdat |       558 |  1,000,000 × 4 |  1.45 |  0.22 |      7× |
-| strings.sav      |       538 |  1,000,000 × 4 |  2.75 |  0.29 |      9× |
-| wide.dta         |       297 | 20,000 × 2,000 |  2.18 |  0.17 |     13× |
-| wide.sas7bdat    |       313 | 20,000 × 2,000 |  2.19 |  0.17 |     13× |
-| wide.sav         |       333 | 20,000 × 2,000 |  2.22 |  0.22 |     10× |
+| File                     | Size (MB) | Rows × columns | haven | ferry | Speedup |
+|:-------------------------|----------:|---------------:|------:|------:|--------:|
+| clinical-binary.sas7bdat |        61 |   600,000 × 10 |  1.30 |  0.10 |     14× |
+| clinical-char.sas7bdat   |        57 |   600,000 × 10 |  1.30 |  0.09 |     14× |
+| clinical.sas7bdat        |       452 |   600,000 × 10 |  1.40 |  0.10 |     14× |
+| clinical.xpt             |       446 |   600,000 × 10 |  1.49 |  0.10 |     16× |
+| mixed.dta                |       179 | 2,000,000 × 18 |  2.79 |  0.17 |     17× |
+| mixed.sas7bdat           |       260 | 2,000,000 × 18 |  3.02 |  0.16 |     19× |
+| mixed.sav                |       287 | 2,000,000 × 18 |  2.87 |  0.25 |     11× |
+| mixed.xpt                |       257 | 2,000,000 × 18 |  3.39 |  0.15 |     23× |
+| mixed.zsav               |       169 | 2,000,000 × 18 |  3.20 |  0.33 |     10× |
+| strings.dta              |       549 |  1,000,000 × 4 |  1.39 |  0.21 |      6× |
+| strings.sas7bdat         |       558 |  1,000,000 × 4 |  1.45 |  0.21 |      7× |
+| strings.sav              |       538 |  1,000,000 × 4 |  2.75 |  0.29 |      9× |
+| wide.dta                 |       297 | 20,000 × 2,000 |  2.19 |  0.16 |     13× |
+| wide.sas7bdat            |       313 | 20,000 × 2,000 |  2.50 |  0.27 |      9× |
+| wide.sav                 |       333 | 20,000 × 2,000 |  2.36 |  0.29 |      8× |
 
-`ferry` is 7 to 21 times faster than `haven` at the first read of a
-whole file. Reading a file again in the same session, it is 9 to 59
-times faster, and 4 to 70 times faster at reading 3 of the columns.
+`ferry` is 6 to 23 times faster than `haven` at the first read of a
+whole file. Reading a file again in the same session, it is 9 to 76
+times faster, and 4 to 81 times faster at reading 3 of the columns.
+
+It needs more memory while it reads most of these files: the peak of the
+R session is up to 2.3 times that with `haven`.
 
 `mixed` is typical survey data (numbers, integer codes, short strings, a
 date, a labelled column); `wide` has 2,000 columns; `strings` has 3 long
-text columns. For more information about the benchmark, see
-[`bench/`](https://github.com/Yousa-Mirage/ferry/tree/main/bench).
+text columns; `clinical` is laboratory data of clinical trials, with
+text much shorter than its columns are wide, also in compressed SAS
+files (`-char`, `-binary`). For more information about the benchmark,
+see [`bench/`](https://github.com/Yousa-Mirage/ferry/tree/main/bench).
 
 ## Acknowledgements
 
