@@ -58,7 +58,8 @@ fn read_with(
     check_read(source, format, &labels, batch_rows);
 
     let codes = ScanOptions {
-        offset: 1,
+        // So far into the file that rows before it can take several jobs.
+        offset: (rows as usize / 2).max(1),
         missing_string_as_null: false,
         value_labels_as_strings: false,
         missing_codes: Some(MissingCodeOptions {
