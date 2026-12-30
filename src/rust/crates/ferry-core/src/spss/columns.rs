@@ -173,13 +173,12 @@ fn number_column(
 /// The column of the user-defined missing values `variable` has where it reads
 /// as null: the numbers, not their labels, which several can share.
 fn number_codes_column(name: String, variable: &ColumnPlan, cell: NumberCell) -> OutputColumn {
-    OutputColumn::text(name, field(variable), move || {
+    let new_read = move || {
         let cell = cell.clone();
-        let mut buf = String::new();
-        move |bytes, out: &mut StringViewBuilder| match cell.missing_code(bytes) {
-            Some(value) => append_number(value, &mut buf, out),
-            None => out.append_null(),
-        }
+        move |bytes: &[u8]| cell.missing_code(bytes).map(f64::to_bits)
+    };
+    OutputColumn::keyed(name, field(variable), new_read, |value, buf, out| {
+        append_number(f64::from_bits(value), buf, out);
     })
 }
 

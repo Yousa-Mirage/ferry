@@ -17,6 +17,7 @@ use crate::sas::value::{decode_missing_tag, decode_number, sas_offset_to_label};
 use crate::sas::value_labels::catalog_format;
 use crate::text_utils::trim_padded_c_string;
 use crate::times::{TimeKind, since_1970};
+use arrow_array::builder::StringViewBuilder;
 use arrow_array::types::Float64Type;
 use std::collections::HashMap;
 use std::ops::Range;
@@ -121,12 +122,13 @@ pub(crate) fn columns(
         };
         columns.push(values.with_label(metadata.table[i].label.as_deref()));
         if let Some(codes_name) = codes_name {
-            columns.push(OutputColumn::text(codes_name, field(column), move || {
-                move |cell, out| match decode_missing_tag(endian, cell) {
-                    Some(offset) => out.append_value(sas_offset_to_label(offset)),
-                    None => out.append_null(),
-                }
-            }));
+            let field = field(column);
+            let new_read =
+                move || move |cell: &[u8]| decode_missing_tag(endian, cell).map(u64::from);
+            let write = |offset: u64, _: &mut String, out: &mut StringViewBuilder| {
+                out.append_value(sas_offset_to_label(offset as u8));
+            };
+            columns.push(OutputColumn::keyed(codes_name, field, new_read, write));
         }
     }
     Ok(columns)

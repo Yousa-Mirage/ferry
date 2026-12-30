@@ -23,6 +23,7 @@ use crate::stata::value::{
     read_f64_tagged, read_i8, read_i8_tagged, read_i16, read_i16_tagged, read_i32, read_i32_tagged,
 };
 use crate::times::TimeKind;
+use arrow_array::builder::StringViewBuilder;
 use arrow_array::types::{Float32Type, Float64Type, Int8Type, Int16Type, Int32Type, Int64Type};
 use std::collections::HashMap;
 use std::io::{Seek, SeekFrom};
@@ -230,12 +231,11 @@ fn columns(
                 };
                 columns.push(values.with_label(label));
                 if let Some(codes_name) = codes_name {
-                    columns.push(OutputColumn::text(codes_name, field, move || {
-                        move |bytes, out| match cell.missing_code(bytes) {
-                            Some(code) => out.append_value(offset_to_stata_label(code)),
-                            None => out.append_null(),
-                        }
-                    }));
+                    let new_read = move || move |b: &[u8]| cell.missing_code(b).map(u64::from);
+                    let write = |code: u64, _: &mut String, out: &mut StringViewBuilder| {
+                        out.append_value(offset_to_stata_label(code as u8));
+                    };
+                    columns.push(OutputColumn::keyed(codes_name, field, new_read, write));
                 }
             }
         }
