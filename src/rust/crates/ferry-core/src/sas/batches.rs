@@ -189,7 +189,7 @@ fn next_batch(
     rows: usize,
     block: &mut Vec<u8>,
 ) -> ReadResult<Option<RecordBatch>> {
-    let block_rows = (BatchBuilder::BLOCK_BYTES / decoder.row_len()).max(1);
+    let block_rows = decoder.block_rows();
     let mut batch: Option<BatchBuilder> = None;
     let mut remaining = rows;
     while remaining > 0 {

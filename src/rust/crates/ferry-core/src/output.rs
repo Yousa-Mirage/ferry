@@ -246,6 +246,15 @@ impl RowDecoder {
         self.row_len
     }
 
+    /// The rows to decode column by column at a time: few enough to stay in
+    /// the CPU's cache while every column passes over them, but no fewer than
+    /// make it worthwhile to start with a column.
+    pub(crate) fn block_rows(&self) -> usize {
+        const BLOCK_BYTES: usize = 256 << 10;
+        const MIN_ROWS: usize = 64;
+        (BLOCK_BYTES / self.row_len.max(1)).max(MIN_ROWS)
+    }
+
     /// Start a batch of about `rows` rows.
     pub(crate) fn batch(&self, rows: usize) -> BatchBuilder<'_> {
         self.reporting_batch(rows, None)
@@ -274,17 +283,13 @@ pub(crate) struct BatchBuilder<'a> {
 }
 
 impl BatchBuilder<'_> {
-    /// Bytes of rows decoded column by column at a time: few enough to stay
-    /// in the CPU's cache while every column passes over them.
-    pub(crate) const BLOCK_BYTES: usize = 256 << 10;
-
     /// Decode `rows`: whole rows, one after another.
     pub(crate) fn push(&mut self, rows: &[u8]) {
         let row_len = self.decoder.row_len;
         if row_len == 0 {
             return;
         }
-        let block_rows = (Self::BLOCK_BYTES / row_len).max(1);
+        let block_rows = self.decoder.block_rows();
         for block in rows.chunks(block_rows * row_len) {
             for column in &mut self.columns {
                 column.push(block, row_len);

@@ -16,7 +16,7 @@
 //!   for those that are running: no thread works on a read that has returned.
 
 use crate::error::{ReadError, ReadResult};
-use crate::output::{BatchBuilder, Batches, RowDecoder};
+use crate::output::{Batches, RowDecoder};
 use crate::source::{ReadSource, plausible_rows};
 use arrow_array::RecordBatch;
 use std::collections::{BTreeMap, VecDeque};
@@ -267,7 +267,7 @@ impl FixedRows {
         reader.seek(SeekFrom::Start(
             self.data_start + rows.start as u64 * row_len as u64,
         ))?;
-        let block_rows = (BatchBuilder::BLOCK_BYTES / row_len).clamp(1, rows.len());
+        let block_rows = self.decoder.block_rows().clamp(1, rows.len());
         let mut block = vec![0u8; block_rows * row_len];
         let mut batch = self.decoder.batch(rows.len());
         while batch.rows() < rows.len() {
