@@ -19,7 +19,16 @@ const END: u32 = 999;
 pub struct Records {
     pub variables: Vec<VariableRecord>,
     pub value_labels: Vec<ValueLabelsRecord>,
-    pub extensions: Vec<ExtensionRecord>,
+    extensions: Vec<ExtensionRecord>,
+}
+
+impl Records {
+    pub fn of_subtype(
+        &self,
+        subtype: Subtype,
+    ) -> impl DoubleEndedIterator<Item = &ExtensionRecord> {
+        self.extensions.iter().filter(move |r| r.subtype == subtype)
+    }
 }
 
 /// A variable, with the records that continue it if it is a string.
@@ -60,7 +69,7 @@ pub struct ValueLabelsRecord {
 /// A record of type 7, whose data depends on its subtype.
 #[derive(Debug)]
 pub struct ExtensionRecord {
-    pub subtype: Subtype,
+    subtype: Subtype,
     /// How many items its data has.
     pub count: usize,
     /// Never empty.
@@ -70,9 +79,11 @@ pub struct ExtensionRecord {
 /// The extension records that have something ferry uses.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Subtype {
+    IntegerInfo,
     Display,
     LongNames,
     VeryLongStrings,
+    Encoding,
     LongStringValueLabels,
     LongStringMissingValues,
 }
@@ -80,9 +91,11 @@ pub enum Subtype {
 impl Subtype {
     fn from_code(code: u32) -> Option<Self> {
         Some(match code {
+            3 => Self::IntegerInfo,
             11 => Self::Display,
             13 => Self::LongNames,
             14 => Self::VeryLongStrings,
+            20 => Self::Encoding,
             21 => Self::LongStringValueLabels,
             22 => Self::LongStringMissingValues,
             _ => return None,
