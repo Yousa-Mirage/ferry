@@ -7,6 +7,7 @@
 //! batch.
 
 use std::mem::MaybeUninit;
+use std::ops::Range;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::mpsc::channel;
 
@@ -346,10 +347,10 @@ fn write<T: ArrowPrimitiveType, R: Copy>(
 /// A text column of a batch, whose rows are numbers of distinct values.
 struct EncodedText {
     values: StringViewArray,
-    /// The row of `values` where each distinct value is first.
-    first_rows: Vec<u32>,
+    /// Where in `values` each distinct value is.
+    distinct: Vec<u32>,
     /// For each row, 0 if it is missing, or the 1-based position in
-    /// `first_rows` of its value.
+    /// `distinct` of its value.
     codes: Vec<u32>,
 }
 
@@ -365,7 +366,7 @@ impl TextEncoder {
     fn encode(&mut self, values: StringViewArray) -> EncodedText {
         let Self { table, hasher } = self;
         table.clear();
-        let mut first_rows: Vec<u32> = Vec::new();
+        let mut distinct: Vec<u32> = Vec::new();
         let mut codes = Vec::with_capacity(values.len());
         for row in 0..values.len() {
             if values.is_null(row) {
@@ -373,7 +374,7 @@ impl TextEncoder {
                 continue;
             }
             let value = values.value(row);
-            let known = |code: u32| values.value(first_rows[code as usize - 1] as usize);
+            let known = |code: u32| values.value(distinct[code as usize - 1] as usize);
             let entry = table.entry(
                 hasher.hash_one(value),
                 |&code| known(code) == value,
@@ -382,16 +383,16 @@ impl TextEncoder {
             codes.push(match entry {
                 Entry::Occupied(entry) => *entry.get(),
                 Entry::Vacant(entry) => {
-                    let code = first_rows.len() as u32 + 1;
+                    let code = distinct.len() as u32 + 1;
                     entry.insert(code);
-                    first_rows.push(row as u32);
+                    distinct.push(row as u32);
                     code
                 }
             });
         }
         EncodedText {
             values,
-            first_rows,
+            distinct,
             codes,
         }
     }
@@ -404,51 +405,64 @@ fn write_text(
     first_row: usize,
     texts: &[EncodedText],
 ) -> Result<(), Failure> {
-    for (vector, text) in vectors.iter_mut().zip(texts) {
-        write_strings(vector, first_row, text)?;
+    /// A text column to write.
+    struct Column<'a> {
+        vector: SEXP,
+        /// Its distinct values, as a part of `distinct`.
+        distinct: Range<usize>,
+        codes: &'a [u32],
     }
-    Ok(())
-}
 
-fn write_strings(
-    vector: &mut OwnedStringSexp,
-    first_row: usize,
-    text: &EncodedText,
-) -> Result<(), Failure> {
-    let distinct = text
-        .first_rows
-        .iter()
-        .map(|&row| {
-            let value = text.values.value(row as usize);
+    let mut distinct = Vec::new();
+    let mut columns = Vec::with_capacity(texts.len());
+    let mut most_distinct = 0;
+    for (vector, text) in vectors.iter().zip(texts) {
+        if first_row + text.codes.len() > vector.len() {
+            return Err(Failure::Bug("a text column is too long".to_string()));
+        }
+        let start = distinct.len();
+        for &i in &text.distinct {
+            let value = text.values.value(i as usize);
             let len = i32::try_from(value.len()).map_err(|_| Failure::TextTooLong)?;
-            Ok((first_row + row as usize, value.as_ptr(), len))
-        })
-        .collect::<Result<Vec<_>, Failure>>()?;
-    let end = first_row + text.codes.len();
-    if end > vector.len() {
-        return Err(Failure::Bug("a text column is too long".to_string()));
+            distinct.push((value.as_ptr(), len));
+        }
+        most_distinct = most_distinct.max(text.distinct.len());
+        columns.push(Column {
+            vector: vector.inner(),
+            distinct: start..distinct.len(),
+            codes: &text.codes,
+        });
     }
 
-    // The R string of each code.
-    let mut strings: Vec<SEXP> = Vec::with_capacity(distinct.len() + 1);
-    let (x, strings) = (vector.inner(), strings.as_mut_ptr());
-    let (distinct, codes) = (distinct.as_slice(), text.codes.as_slice());
+    // The R string of each code of a column, null until it is created.
+    let mut strings: Vec<SEXP> = vec![std::ptr::null_mut(); most_distinct + 1];
+    let strings = strings.as_mut_ptr();
+    let (columns, distinct) = (columns.as_slice(), distinct.as_slice());
     // SAFETY: This is R's main thread. An R error jumps out of the closure,
-    // which owns nothing. Rows are less than `end`, so within `x`, and
-    // codes at most the number of distinct values, whose strings are all
-    // written before they're read. Nothing else protects a new string from the
-    // garbage collector, so each is put into `x` before the next is created.
+    // which owns nothing. Rows are within their vectors, as checked above, and
+    // codes at most the number of distinct values. Nothing else protects a new
+    // string from the garbage collector, so each is put into its vector before
+    // the next is created.
+    //
+    // All columns are written in one `unwind_protect()`, as each allocates
+    // memory of R's: with one per column, files with thousands of them would
+    // have the garbage collector run most of the time.
     unsafe {
         savvy::unwind_protect(|| {
             strings.write(R_NaString);
-            for (i, &(row, start, len)) in distinct.iter().enumerate() {
-                let string = Rf_mkCharLenCE(start.cast(), len, savvy_ffi::cetype_t_CE_UTF8);
-                SET_STRING_ELT(x, row as isize, string);
-                strings.add(i + 1).write(string);
-            }
-            for (i, &code) in codes.iter().enumerate() {
-                let string = strings.add(code as usize).read();
-                SET_STRING_ELT(x, (first_row + i) as isize, string);
+            for column in columns {
+                let distinct = distinct.as_ptr().add(column.distinct.start);
+                strings.add(1).write_bytes(0, column.distinct.len());
+                for (i, &code) in column.codes.iter().enumerate() {
+                    let code = code as usize;
+                    let mut string = strings.add(code).read();
+                    if string.is_null() {
+                        let (start, len) = distinct.add(code - 1).read();
+                        string = Rf_mkCharLenCE(start.cast(), len, savvy_ffi::cetype_t_CE_UTF8);
+                        strings.add(code).write(string);
+                    }
+                    SET_STRING_ELT(column.vector, (first_row + i) as isize, string);
+                }
             }
             R_NilValue
         })?;
@@ -470,7 +484,7 @@ mod tests {
         text.codes
             .iter()
             .map(|&code| {
-                let first = text.first_rows[(code as usize).checked_sub(1)?];
+                let first = text.distinct[(code as usize).checked_sub(1)?];
                 Some(text.values.value(first as usize))
             })
             .collect()
@@ -482,7 +496,7 @@ mod tests {
         let values = [Some("b"), None, Some(""), Some(long), Some("b"), Some(long)];
         let text = TextEncoder::default().encode(StringViewArray::from_iter(values));
         assert_eq!(decoded(&text), values);
-        assert_eq!(text.first_rows, [0, 2, 3]);
+        assert_eq!(text.distinct, [0, 2, 3]);
     }
 
     #[test]
@@ -497,7 +511,7 @@ mod tests {
     fn many_distinct_values_keep_their_codes() {
         let values: Vec<String> = (0..10_000).map(|i| (i % 3000).to_string()).collect();
         let text = TextEncoder::default().encode(StringViewArray::from_iter_values(&values));
-        assert_eq!(text.first_rows.len(), 3000);
+        assert_eq!(text.distinct.len(), 3000);
         let expected: Vec<_> = values.iter().map(|v| Some(v.as_str())).collect();
         assert_eq!(decoded(&text), expected);
     }
