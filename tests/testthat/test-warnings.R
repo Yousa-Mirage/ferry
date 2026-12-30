@@ -21,19 +21,19 @@ test_that("read warnings share the class ferry_warning", {
 test_that("the corrupt row length warning names the row", {
   path <- local_corrupt_sas(2)
 
-  expect_snapshot(df <- read_sas(path))
+  expect_snapshot(df <- read_sas(path), cnd_class = TRUE)
 })
 
 test_that("the corrupt row length warning lists only the first five rows", {
   path <- local_corrupt_sas(1:10)
 
-  expect_snapshot(df <- read_sas(path))
+  expect_snapshot(df <- read_sas(path), cnd_class = TRUE)
 })
 
 test_that("rows worked around before a read fails are warned about before the error", {
   path <- local_corrupt_sas(c(2, 6), cut = c(FALSE, TRUE))
 
-  expect_snapshot(read_sas(path), error = TRUE)
+  expect_snapshot(read_sas(path), error = TRUE, cnd_class = TRUE)
 })
 
 # Work in a temporary directory for the rest of the calling test, holding the
@@ -51,22 +51,28 @@ local_corrupt_sas_pages <- function(rows, cut = FALSE, env = parent.frame()) {
 test_that("the corrupt row length warning names rows of the file with any threads", {
   path <- local_corrupt_sas_pages(c(3, 5000, 8800))
 
-  expect_snapshot(df <- read_sas(path, threads = 1))
-  expect_snapshot(df <- read_sas(path, threads = 4))
+  expect_snapshot(df <- read_sas(path, threads = 1), cnd_class = TRUE)
+  expect_snapshot(df <- read_sas(path, threads = 4), cnd_class = TRUE)
 })
 
 test_that("rows that aren't read aren't warned about with any threads", {
   path <- local_corrupt_sas_pages(c(3, 4900, 5000, 8800))
 
-  expect_snapshot(df <- read_sas(path, skip = 2000, n_max = 3000, threads = 1))
-  expect_snapshot(df <- read_sas(path, skip = 2000, n_max = 3000, threads = 4))
+  expect_snapshot(
+    df <- read_sas(path, skip = 2000, n_max = 3000, threads = 1),
+    cnd_class = TRUE
+  )
+  expect_snapshot(
+    df <- read_sas(path, skip = 2000, n_max = 3000, threads = 4),
+    cnd_class = TRUE
+  )
 })
 
 test_that("rows after one a read fails at aren't warned about with any threads", {
   path <- local_corrupt_sas_pages(c(3, 5000, 5001, 8800), c(FALSE, TRUE, FALSE))
 
-  expect_snapshot(read_sas(path, threads = 1), error = TRUE)
-  expect_snapshot(read_sas(path, threads = 4), error = TRUE)
+  expect_snapshot(read_sas(path, threads = 1), error = TRUE, cnd_class = TRUE)
+  expect_snapshot(read_sas(path, threads = 4), error = TRUE, cnd_class = TRUE)
 })
 
 test_that("a row that can't be read is no error if it isn't asked for", {
@@ -90,7 +96,8 @@ test_that("only text that is read is counted as invalid with any threads", {
         skip = 2000,
         n_max = 3000,
         threads = threads
-      )
+      ),
+      cnd_class = TRUE
     )
   }
 })
@@ -123,7 +130,7 @@ test_that("the column text warning names the columns", {
   )
   corrupt_sas_column_names("names.sas7bdat", c(1, 3))
 
-  expect_snapshot(df <- read_sas("names.sas7bdat"))
+  expect_snapshot(df <- read_sas("names.sas7bdat"), cnd_class = TRUE)
 })
 
 test_that("a SAS catalog block that can't be read in full keeps the labels read, with a warning", {
@@ -151,7 +158,10 @@ test_that("the catalog warning names the catalog", {
   file.copy(catalog, "formats.sas7bcat")
   corrupt_catalog_label_count("formats.sas7bcat", "$GENDER")
 
-  expect_snapshot(df <- read_sas(path, catalog_file = "formats.sas7bcat"))
+  expect_snapshot(
+    df <- read_sas(path, catalog_file = "formats.sas7bcat"),
+    cnd_class = TRUE
+  )
 })
 
 test_that("the metadata of a SAS file has the warnings of its catalog and column text", {
@@ -167,7 +177,8 @@ test_that("the metadata of a SAS file has the warnings of its catalog and column
     meta <- read_sas_metadata(
       "names.sas7bdat",
       catalog_file = "formats.sas7bcat"
-    )
+    ),
+    cnd_class = TRUE
   )
 })
 
@@ -179,7 +190,8 @@ test_that("the warnings of a SAS file whose metadata can't be read come before t
 
   expect_snapshot(
     read_sas_metadata("arabic.sas7bdat", catalog_file = "formats.sas7bcat"),
-    error = TRUE
+    error = TRUE,
+    cnd_class = TRUE
   )
 })
 
@@ -188,7 +200,7 @@ test_that("a SAS encoding decoded as another is warned about", {
   haven::write_sas(data.frame(x = "abc"), "arabic.sas7bdat")
   set_sas_encoding("arabic.sas7bdat", 70)
 
-  expect_snapshot(df <- read_sas("arabic.sas7bdat"))
+  expect_snapshot(df <- read_sas("arabic.sas7bdat"), cnd_class = TRUE)
 })
 
 test_that("an unknown SAS encoding is warned about", {
@@ -196,7 +208,7 @@ test_that("an unknown SAS encoding is warned about", {
   haven::write_sas(data.frame(x = "abc"), "unknown.sas7bdat")
   set_sas_encoding("unknown.sas7bdat", 99)
 
-  expect_snapshot(df <- read_sas("unknown.sas7bdat"))
+  expect_snapshot(df <- read_sas("unknown.sas7bdat"), cnd_class = TRUE)
 })
 
 test_that("an SPSS encoding that can't be decoded is warned about", {
@@ -206,11 +218,9 @@ test_that("an SPSS encoding that can't be decoded is warned about", {
   haven::write_sav(data.frame(x = "abc"), "johab.sav")
   set_sav_code_page("johab.sav", 1361)
 
-  expect_snapshot({
-    df <- read_sav("thai.sav")
-    df <- read_sav("johab.sav")
-    meta <- read_sav_metadata("johab.sav")
-  })
+  expect_snapshot(df <- read_sav("thai.sav"), cnd_class = TRUE)
+  expect_snapshot(df <- read_sav("johab.sav"), cnd_class = TRUE)
+  expect_snapshot(meta <- read_sav_metadata("johab.sav"), cnd_class = TRUE)
 })
 
 test_that("a SAS file with no recorded encoding reads without a warning", {
@@ -225,7 +235,10 @@ test_that("the invalid text warning counts the values and suggests encoding for 
   # A Stata 118 file holding Latin-1 text.
   local_fixtures_dir()
 
-  expect_snapshot(df <- read_dta("stata/stata1_encoding_118.dta"))
+  expect_snapshot(
+    df <- read_dta("stata/stata1_encoding_118.dta"),
+    cnd_class = TRUE
+  )
 })
 
 test_that("text read in the encoding it's in has no invalid text warning", {
@@ -245,7 +258,7 @@ test_that("the invalid text warning lists only the first five columns", {
   )
   patch_file("latin1.sav", "Dxss", charToRaw("D\xfcss"))
 
-  expect_snapshot(df <- read_sav("latin1.sav"))
+  expect_snapshot(df <- read_sav("latin1.sav"), cnd_class = TRUE)
 })
 
 test_that("invalid text in a SAS file is read as U+FFFD, with a warning", {
@@ -335,7 +348,7 @@ test_that("the warning about NULs names the columns", {
   haven::write_xpt(df, "nul.xpt")
   patch_file("nul.xpt", "Q", as.raw(0))
 
-  expect_snapshot(df <- read_xpt("nul.xpt"))
+  expect_snapshot(df <- read_xpt("nul.xpt"), cnd_class = TRUE)
 })
 
 # A Stata file at `path` whose third value of `x`, a strL, isn't in it.
@@ -393,5 +406,5 @@ test_that("the warning about missing strLs names the columns", {
   withr::local_dir(withr::local_tempdir())
   write_missing_strl("long.dta")
 
-  expect_snapshot(df <- read_dta("long.dta"))
+  expect_snapshot(df <- read_dta("long.dta"), cnd_class = TRUE)
 })

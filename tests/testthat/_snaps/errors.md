@@ -110,7 +110,7 @@
 
     Code
       read_sav("empty.dta")
-    Condition
+    Condition <ferry_error_truncated>
       Error in `read_sav()`:
       ! 'empty.dta' ends too early.
       i It may be damaged, or not have been copied or downloaded completely.
@@ -119,31 +119,31 @@
 
     Code
       read_sav("iris.sav", col_select = c("Species", "no_such_column"))
-    Condition
+    Condition <ferry_error_unknown_column>
       Error in `read_sav()`:
       ! `col_select` names a column that isn't in 'iris.sav': "no_such_column".
       i The file has 5 columns: "Sepal.Length", "Sepal.Width", "Petal.Length", "Petal.Width", and "Species".
     Code
       read_sav("iris.sav", col_select = c("nope", "{neither}"))
-    Condition
+    Condition <ferry_error_unknown_column>
       Error in `read_sav()`:
       ! `col_select` names columns that aren't in 'iris.sav': "nope" and "{neither}".
       i The file has 5 columns: "Sepal.Length", "Sepal.Width", "Petal.Length", "Petal.Width", and "Species".
     Code
       read_sav("one.sav", col_select = "nope")
-    Condition
+    Condition <ferry_error_unknown_column>
       Error in `read_sav()`:
       ! `col_select` names a column that isn't in 'one.sav': "nope".
       i The file has 1 column: "x".
     Code
       read_sav("iris.sav", col_select = c(Species, nope))
-    Condition
+    Condition <ferry_error_unknown_column>
       Error in `read_sav()`:
       ! `col_select` names a column that isn't in 'iris.sav': "nope".
       i The file has 5 columns: "Sepal.Length", "Sepal.Width", "Petal.Length", "Petal.Width", and "Species".
     Code
       read_sav("iris.sav", col_select = all_of(c("Species", "nope", "no")))
-    Condition
+    Condition <ferry_error_unknown_column>
       Error in `read_sav()`:
       ! `col_select` names columns that aren't in 'iris.sav': "nope" and "no".
       i The file has 5 columns: "Sepal.Length", "Sepal.Width", "Petal.Length", "Petal.Width", and "Species".
@@ -152,13 +152,13 @@
 
     Code
       read_sav("iris.sav", col_select = "species")
-    Condition
+    Condition <ferry_error_unknown_column>
       Error in `read_sav()`:
       ! `col_select` names a column that isn't in 'iris.sav': "species".
       i Did you mean "Species"?
     Code
       read_sav("iris.sav", col_select = c("Sepal.Lenght", "Petal.width"))
-    Condition
+    Condition <ferry_error_unknown_column>
       Error in `read_sav()`:
       ! `col_select` names columns that aren't in 'iris.sav': "Sepal.Lenght" and "Petal.width".
       i Did you mean "Sepal.Length" and "Petal.Width"?
@@ -221,13 +221,13 @@
 
     Code
       read_sas("data.sas7bdat", "formats.sas7bcat")
-    Condition
+    Condition <ferry_error_unknown_column>
       Error in `read_sas()`:
       ! `col_select` names a column that isn't in 'data.sas7bdat': "formats.sas7bcat".
       i Did you mean `catalog_file = "formats.sas7bcat"`?
     Code
       read_dta("data.dta", "latin1")
-    Condition
+    Condition <ferry_error_unknown_column>
       Error in `read_dta()`:
       ! `col_select` names a column that isn't in 'data.dta': "latin1".
       i Did you mean `encoding = "latin1"`?
@@ -236,13 +236,13 @@
 
     Code
       read_dta("repeated.dta")
-    Condition
+    Condition <ferry_error_repeated_column>
       Error in `read_dta()`:
       ! 'repeated.dta' has more than one column named "var1".
       i Use `col_select` to read other columns.
     Code
       read_dta("repeated.dta", col_select = c("other", "var1"))
-    Condition
+    Condition <ferry_error_repeated_column>
       Error in `read_dta()`:
       ! 'repeated.dta' has more than one column named "var1".
       i Use `col_select` to read other columns.
@@ -251,7 +251,7 @@
 
     Code
       read_readstat("sas/data/invalid_magic_number.err", format = "sas")
-    Condition
+    Condition <ferry_error_wrong_format>
       Error in `read_readstat()`:
       ! 'sas/data/invalid_magic_number.err' isn't a SAS data file.
       i It may have the wrong extension, or be damaged.
@@ -260,7 +260,7 @@
 
     Code
       read_sav("cut.sav")
-    Condition
+    Condition <ferry_error_truncated>
       Error in `read_sav()`:
       ! 'cut.sav' ends too early.
       i It may be damaged, or not have been copied or downloaded completely.
@@ -269,18 +269,18 @@
 
     Code
       read_readstat_metadata("missing.dta")
-    Condition
+    Condition <rlang_error>
       Error in `read_readstat_metadata()`:
       ! File 'missing.dta' doesn't exist.
     Code
       read_readstat_metadata("empty.dta", format = "stat")
-    Condition
+    Condition <rlang_error>
       Error in `read_readstat_metadata()`:
       ! `format` must be one of "sas", "xpt", "stata", "spss", or "por", not "stat".
       i Did you mean "stata"?
     Code
       read_readstat_metadata("empty.dta")
-    Condition
+    Condition <ferry_error_truncated>
       Error in `read_readstat_metadata()`:
       ! 'empty.dta' ends too early.
       i It may be damaged, or not have been copied or downloaded completely.
@@ -289,20 +289,20 @@
 
     Code
       read_readstat_metadata("data.bin")
-    Condition
+    Condition <rlang_error>
       Error in `read_readstat_metadata()`:
       ! Can't tell the format of 'data.bin' from its extension.
       i Known extensions: "sas7bdat", "xpt", "xpt5", "xpt8", "dta", "sav", "zsav", and "por".
       i Set `format`, or use `read_dta_metadata()`, `read_sas_metadata()`, `read_xpt_metadata()`, `read_sav_metadata()`, or `read_por_metadata()`.
     Code
       read_sav_metadata("empty.dta")
-    Condition
+    Condition <ferry_error_truncated>
       Error in `read_sav_metadata()`:
       ! 'empty.dta' ends too early.
       i It may be damaged, or not have been copied or downloaded completely.
     Code
       read_stata_metadata("missing.dta")
-    Condition
+    Condition <rlang_error>
       Error in `read_stata_metadata()`:
       ! File 'missing.dta' doesn't exist.
 
@@ -337,23 +337,23 @@
 
     Code
       read_readstat(data, catalog_file = "missing.sas7bcat")
-    Condition
+    Condition <rlang_error>
       Error in `read_readstat()`:
       ! File 'missing.sas7bcat' doesn't exist.
     Code
       read_readstat(not_catalog, catalog_file = data)
-    Condition
+    Condition <rlang_error>
       Error in `read_readstat()`:
       ! `catalog_file` only applies to SAS data files ('.sas7bdat'), not format "stata".
     Code
       read_readstat(data, catalog_file = not_catalog)
-    Condition
+    Condition <ferry_error_wrong_format>
       Error in `read_readstat()`:
       ! 'stata/sample.dta' isn't a SAS format catalog.
       i It may have the wrong extension, or be damaged.
     Code
       read_readstat_metadata(data, catalog_file = not_catalog)
-    Condition
+    Condition <ferry_error_wrong_format>
       Error in `read_readstat_metadata()`:
       ! 'stata/sample.dta' isn't a SAS format catalog.
       i It may have the wrong extension, or be damaged.
@@ -469,7 +469,7 @@
 
     Code
       read_readstat("stata/missing_test.dta", missing_codes = "no_such_column")
-    Condition
+    Condition <ferry_error_unknown_column>
       Error in `read_readstat()`:
       ! `missing_codes` names a column that isn't in 'stata/missing_test.dta': "no_such_column".
       i The file has 9 columns: "var1", "var2", "var3", ..., "var8", and "var9".
@@ -478,7 +478,7 @@
 
     Code
       read_readstat("stata/sample.dta", missing_codes = "col_21")
-    Condition
+    Condition <ferry_error_no_missing_codes>
       Error in `read_readstat()`:
       ! `missing_codes` names a column that can't have codes of missing values: "col_21".
       i Only numeric columns can.
@@ -487,7 +487,7 @@
 
     Code
       read_sav("data.sav", missing_codes = "x")
-    Condition
+    Condition <ferry_error_no_missing_codes>
       Error in `read_sav()`:
       ! `missing_codes` names a column that can't have codes of missing values: "x".
       i Only columns with user-defined missing values can.
@@ -496,7 +496,7 @@
 
     Code
       read_readstat("data.dta", missing_codes = "x")
-    Condition
+    Condition <ferry_error_no_missing_codes>
       Error in `read_readstat()`:
       ! `missing_codes` names a column that can't have codes of missing values: "x".
       i Only numeric columns can.
@@ -505,7 +505,7 @@
 
     Code
       read_readstat("data.dta", missing_codes = TRUE)
-    Condition
+    Condition <ferry_error_missing_codes_name>
       Error in `read_readstat()`:
       ! `missing_codes` can't add a column "x_missing" for "x": 'data.dta' already has one of that name.
       i Name the columns to add codes for, without "x".
@@ -514,7 +514,7 @@
 
     Code
       read_readstat(file)
-    Condition
+    Condition <ferry_error_wrong_format>
       Error in `read_readstat()`:
       ! 'text.dta' isn't a Stata data file.
       i It may have the wrong extension, or be damaged.
@@ -523,7 +523,7 @@
 
     Code
       read_readstat(file)
-    Condition
+    Condition <ferry_error_wrong_format>
       Error in `read_readstat()`:
       ! 'text.sas7bdat' isn't a SAS data file.
       i It may have the wrong extension, or be damaged.
@@ -532,7 +532,7 @@
 
     Code
       read_readstat(file)
-    Condition
+    Condition <ferry_error_wrong_format>
       Error in `read_readstat()`:
       ! 'text.xpt' isn't a SAS transport file.
       i It may have the wrong extension, or be damaged.
@@ -541,7 +541,7 @@
 
     Code
       read_readstat(file)
-    Condition
+    Condition <ferry_error_wrong_format>
       Error in `read_readstat()`:
       ! 'text.sav' isn't an SPSS data file.
       i It may have the wrong extension, or be damaged.
@@ -550,7 +550,7 @@
 
     Code
       read_readstat(file)
-    Condition
+    Condition <ferry_error_wrong_format>
       Error in `read_readstat()`:
       ! 'text.por' isn't an SPSS portable file.
       i It may have the wrong extension, or be damaged.
@@ -559,7 +559,7 @@
 
     Code
       read_dta("new.dta")
-    Condition
+    Condition <ferry_error_unsupported_version>
       Error in `read_dta()`:
       ! 'new.dta' is in version 121 of Stata's file format, which ferry can't read.
       i In Stata, `saveold` saves data in an older version.
@@ -568,7 +568,7 @@
 
     Code
       read_dta("secret.dta")
-    Condition
+    Condition <ferry_error_system>
       Error in `read_dta()`:
       ! The operating system can't read 'secret.dta'.
       x Permission denied
@@ -577,13 +577,13 @@
 
     Code
       fail_with("too_many_rows", c(rows = "3000000000"))
-    Condition
+    Condition <ferry_error_too_many_rows>
       Error in `read_dta()`:
       ! 'data.dta' has 3,000,000,000 rows, more than a data frame can have.
       i Use `skip` and `n_max` to read some of them.
     Code
       fail_with("text_too_long")
-    Condition
+    Condition <ferry_error_text_too_long>
       Error in `read_dta()`:
       ! 'data.dta' has a text of 2 GB or more, which R can't hold.
       i Use `col_select` to read other columns.
@@ -592,7 +592,7 @@
 
     Code
       fail_with("bug")
-    Condition
+    Condition <ferry_error_bug>
       Error in `read_dta()`:
       ! Can't read 'data.dta' because of a bug in ferry.
       i Please report it at <https://github.com/Yousa-Mirage/ferry/issues>, with `rlang::last_error()$detail`.
@@ -602,7 +602,7 @@
     Code
       run_read(stop("cannot allocate vector of size 8.0 Gb", call. = FALSE),
       ReadWarnings$new(), read)
-    Condition
+    Condition <ferry_error>
       Error in `read_dta()`:
       ! Can't read 'data.dta'.
       Caused by error:

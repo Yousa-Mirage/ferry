@@ -62,7 +62,8 @@ test_that("reader failures name the file", {
 
   expect_snapshot(
     read_sav("empty.dta"),
-    error = TRUE
+    error = TRUE,
+    cnd_class = TRUE
   )
 })
 
@@ -79,7 +80,8 @@ test_that("unknown columns in col_select are an error naming them", {
       read_sav("iris.sav", col_select = c(Species, nope))
       read_sav("iris.sav", col_select = all_of(c("Species", "nope", "no")))
     },
-    error = TRUE
+    error = TRUE,
+    cnd_class = TRUE
   )
 })
 
@@ -92,7 +94,8 @@ test_that("unknown columns with a name like that of another one suggest it", {
       read_sav("iris.sav", col_select = "species")
       read_sav("iris.sav", col_select = c("Sepal.Lenght", "Petal.width"))
     },
-    error = TRUE
+    error = TRUE,
+    cnd_class = TRUE
   )
 })
 
@@ -148,7 +151,8 @@ test_that("arguments given in the order of haven's are an error suggesting their
       read_sas("data.sas7bdat", "formats.sas7bcat")
       read_dta("data.dta", "latin1")
     },
-    error = TRUE
+    error = TRUE,
+    cnd_class = TRUE
   )
 })
 
@@ -171,7 +175,8 @@ test_that("a column name the file has twice is an R error", {
       read_dta("repeated.dta")
       read_dta("repeated.dta", col_select = c("other", "var1"))
     },
-    error = TRUE
+    error = TRUE,
+    cnd_class = TRUE
   )
 })
 
@@ -194,7 +199,8 @@ test_that("a corrupt file is an R error, not a crash", {
 
   expect_snapshot(
     read_readstat("sas/data/invalid_magic_number.err", format = "sas"),
-    error = TRUE
+    error = TRUE,
+    cnd_class = TRUE
   )
 })
 
@@ -205,7 +211,7 @@ test_that("an SPSS file cut off inside a row is an error, like haven", {
   writeBin(head(bytes, -4), "cut.sav")
 
   expect_error(haven::read_sav("cut.sav"))
-  expect_snapshot(read_sav("cut.sav"), error = TRUE)
+  expect_snapshot(read_sav("cut.sav"), error = TRUE, cnd_class = TRUE)
 })
 
 test_that("metadata reader failures name the file", {
@@ -218,7 +224,8 @@ test_that("metadata reader failures name the file", {
       read_readstat_metadata("empty.dta", format = "stat")
       read_readstat_metadata("empty.dta")
     },
-    error = TRUE
+    error = TRUE,
+    cnd_class = TRUE
   )
 })
 
@@ -232,7 +239,8 @@ test_that("metadata errors name the metadata reader called and suggest the other
       read_sav_metadata("empty.dta")
       read_stata_metadata("missing.dta")
     },
-    error = TRUE
+    error = TRUE,
+    cnd_class = TRUE
   )
 })
 
@@ -263,7 +271,8 @@ test_that("catalog_file must exist, be a catalog and go with a SAS file", {
       read_readstat(data, catalog_file = not_catalog)
       read_readstat_metadata(data, catalog_file = not_catalog)
     },
-    error = TRUE
+    error = TRUE,
+    cnd_class = TRUE
   )
 })
 
@@ -341,7 +350,8 @@ test_that("unknown columns in missing_codes are an error naming them", {
 
   expect_snapshot(
     read_readstat("stata/missing_test.dta", missing_codes = "no_such_column"),
-    error = TRUE
+    error = TRUE,
+    cnd_class = TRUE
   )
 })
 
@@ -350,7 +360,8 @@ test_that("missing_codes naming a column that can't have missing values is an R 
 
   expect_snapshot(
     read_readstat("stata/sample.dta", missing_codes = "col_21"),
-    error = TRUE
+    error = TRUE,
+    cnd_class = TRUE
   )
 })
 
@@ -358,7 +369,11 @@ test_that("missing_codes naming an SPSS column without user-defined missing valu
   withr::local_dir(withr::local_tempdir())
   haven::write_sav(data.frame(x = 1), "data.sav")
 
-  expect_snapshot(read_sav("data.sav", missing_codes = "x"), error = TRUE)
+  expect_snapshot(
+    read_sav("data.sav", missing_codes = "x"),
+    error = TRUE,
+    cnd_class = TRUE
+  )
 })
 
 test_that("a column of the file isn't taken for the codes that missing_codes asks for", {
@@ -367,7 +382,8 @@ test_that("a column of the file isn't taken for the codes that missing_codes ask
 
   expect_snapshot(
     read_readstat("data.dta", missing_codes = "x"),
-    error = TRUE
+    error = TRUE,
+    cnd_class = TRUE
   )
 })
 
@@ -377,7 +393,8 @@ test_that("missing_codes is an R error when the file has a column named like a c
 
   expect_snapshot(
     read_readstat("data.dta", missing_codes = TRUE),
-    error = TRUE
+    error = TRUE,
+    cnd_class = TRUE
   )
 })
 
@@ -423,7 +440,7 @@ test_that("a file of another format is an error saying so, in every format", {
   for (file in files) {
     writeLines(text, file)
 
-    expect_snapshot(read_readstat(file), error = TRUE)
+    expect_snapshot(read_readstat(file), error = TRUE, cnd_class = TRUE)
   }
 })
 
@@ -432,7 +449,7 @@ test_that("a Stata file of a version newer than those known is an error naming i
   haven::write_dta(data.frame(x = 1), "new.dta", version = 15)
   patch_file("new.dta", "<release>119", charToRaw("<release>121"))
 
-  expect_snapshot(read_dta("new.dta"), error = TRUE)
+  expect_snapshot(read_dta("new.dta"), error = TRUE, cnd_class = TRUE)
 })
 
 test_that("a file the user may not read is an error with what the system says", {
@@ -442,7 +459,7 @@ test_that("a file the user may not read is an error with what the system says", 
   Sys.chmod("secret.dta", "000")
   skip_if(file.access("secret.dta", 4) == 0, "may read every file")
 
-  expect_snapshot(read_dta("secret.dta"), error = TRUE)
+  expect_snapshot(read_dta("secret.dta"), error = TRUE, cnd_class = TRUE)
 })
 
 test_that("data that R can't hold is an error saying so", {
@@ -452,12 +469,13 @@ test_that("data that R can't hold is an error saying so", {
       fail_with("too_many_rows", c(rows = "3000000000"))
       fail_with("text_too_long")
     },
-    error = TRUE
+    error = TRUE,
+    cnd_class = TRUE
   )
 })
 
 test_that("a bug is an error asking to report it", {
-  expect_snapshot(fail_with("bug"), error = TRUE)
+  expect_snapshot(fail_with("bug"), error = TRUE, cnd_class = TRUE)
 })
 
 test_that("an error of R while reading is kept", {
@@ -469,7 +487,8 @@ test_that("an error of R while reading is kept", {
       ReadWarnings$new(),
       read
     ),
-    error = TRUE
+    error = TRUE,
+    cnd_class = TRUE
   )
 })
 

@@ -2,7 +2,7 @@
 
     Code
       df <- read_sas(path)
-    Condition
+    Condition <ferry_warning_corrupt_row_length>
       Warning in `read_sas()`:
       1 compressed row of 'corrupt.sas7bdat' records a length longer than a row.
       i It was read up to the end of the row, but its values may be wrong.
@@ -12,7 +12,7 @@
 
     Code
       df <- read_sas(path)
-    Condition
+    Condition <ferry_warning_corrupt_row_length>
       Warning in `read_sas()`:
       10 compressed rows of 'corrupt.sas7bdat' record a length longer than a row.
       i They were read up to the end of the row, but their values may be wrong.
@@ -22,11 +22,12 @@
 
     Code
       read_sas(path)
-    Condition
+    Condition <ferry_warning_corrupt_row_length>
       Warning in `read_sas()`:
       1 compressed row of 'corrupt.sas7bdat' records a length longer than a row.
       i It was read up to the end of the row, but its values may be wrong.
       i In row 2 of the file.
+    Condition <ferry_error_damaged>
       Error in `read_sas()`:
       ! 'corrupt.sas7bdat' is damaged, or isn't a valid SAS data file.
       i If other software can read it, please report this at <https://github.com/Yousa-Mirage/ferry/issues>, with `rlang::last_error()$detail`.
@@ -35,7 +36,7 @@
 
     Code
       df <- read_sas(path, threads = 1)
-    Condition
+    Condition <ferry_warning_corrupt_row_length>
       Warning in `read_sas()`:
       3 compressed rows of 'pages.sas7bdat' record a length longer than a row.
       i They were read up to the end of the row, but their values may be wrong.
@@ -45,7 +46,7 @@
 
     Code
       df <- read_sas(path, threads = 4)
-    Condition
+    Condition <ferry_warning_corrupt_row_length>
       Warning in `read_sas()`:
       3 compressed rows of 'pages.sas7bdat' record a length longer than a row.
       i They were read up to the end of the row, but their values may be wrong.
@@ -55,7 +56,7 @@
 
     Code
       df <- read_sas(path, skip = 2000, n_max = 3000, threads = 1)
-    Condition
+    Condition <ferry_warning_corrupt_row_length>
       Warning in `read_sas()`:
       2 compressed rows of 'pages.sas7bdat' record a length longer than a row.
       i They were read up to the end of the row, but their values may be wrong.
@@ -65,7 +66,7 @@
 
     Code
       df <- read_sas(path, skip = 2000, n_max = 3000, threads = 4)
-    Condition
+    Condition <ferry_warning_corrupt_row_length>
       Warning in `read_sas()`:
       2 compressed rows of 'pages.sas7bdat' record a length longer than a row.
       i They were read up to the end of the row, but their values may be wrong.
@@ -75,11 +76,12 @@
 
     Code
       read_sas(path, threads = 1)
-    Condition
+    Condition <ferry_warning_corrupt_row_length>
       Warning in `read_sas()`:
       1 compressed row of 'pages.sas7bdat' records a length longer than a row.
       i It was read up to the end of the row, but its values may be wrong.
       i In row 3 of the file.
+    Condition <ferry_error_damaged>
       Error in `read_sas()`:
       ! 'pages.sas7bdat' is damaged, or isn't a valid SAS data file.
       i If other software can read it, please report this at <https://github.com/Yousa-Mirage/ferry/issues>, with `rlang::last_error()$detail`.
@@ -88,11 +90,12 @@
 
     Code
       read_sas(path, threads = 4)
-    Condition
+    Condition <ferry_warning_corrupt_row_length>
       Warning in `read_sas()`:
       1 compressed row of 'pages.sas7bdat' records a length longer than a row.
       i It was read up to the end of the row, but its values may be wrong.
       i In row 3 of the file.
+    Condition <ferry_error_damaged>
       Error in `read_sas()`:
       ! 'pages.sas7bdat' is damaged, or isn't a valid SAS data file.
       i If other software can read it, please report this at <https://github.com/Yousa-Mirage/ferry/issues>, with `rlang::last_error()$detail`.
@@ -101,7 +104,7 @@
 
     Code
       df <- read_sas("text.sas7bdat", skip = 2000, n_max = 3000, threads = threads)
-    Condition
+    Condition <ferry_warning_invalid_text>
       Warning in `read_sas()`:
       2 text values of 'text.sas7bdat' have bytes that aren't valid UTF-8.
       i Each invalid sequence was read as the replacement character U+FFFD.
@@ -111,7 +114,7 @@
 
     Code
       df <- read_sas("text.sas7bdat", skip = 2000, n_max = 3000, threads = threads)
-    Condition
+    Condition <ferry_warning_invalid_text>
       Warning in `read_sas()`:
       2 text values of 'text.sas7bdat' have bytes that aren't valid UTF-8.
       i Each invalid sequence was read as the replacement character U+FFFD.
@@ -121,7 +124,7 @@
 
     Code
       df <- read_sas("names.sas7bdat")
-    Condition
+    Condition <ferry_warning_column_text_out_of_range>
       Warning in `read_sas()`:
       2 column names, formats or labels of 'names.sas7bdat' point past the file's column text.
       i They were read from the last block of column text, so they may be wrong.
@@ -131,7 +134,7 @@
 
     Code
       df <- read_sas(path, catalog_file = "formats.sas7bcat")
-    Condition
+    Condition <ferry_warning_unreadable_catalog_blocks>
       Warning in `read_sas()`:
       1 block of the SAS catalog 'formats.sas7bcat' couldn't be read in full.
       i Value labels in it may be missing, so some values may have no label.
@@ -140,11 +143,12 @@
 
     Code
       meta <- read_sas_metadata("names.sas7bdat", catalog_file = "formats.sas7bcat")
-    Condition
+    Condition <ferry_warning_column_text_out_of_range>
       Warning in `read_sas_metadata()`:
       1 column name, format or label of 'names.sas7bdat' points past the file's column text.
       i It was read from the last block of column text, so it may be wrong.
       i In column 1.
+    Condition <ferry_warning_unreadable_catalog_blocks>
       Warning in `read_sas_metadata()`:
       1 block of the SAS catalog 'formats.sas7bcat' couldn't be read in full.
       i Value labels in it may be missing, so some values may have no label.
@@ -153,10 +157,11 @@
 
     Code
       read_sas_metadata("arabic.sas7bdat", catalog_file = "formats.sas7bcat")
-    Condition
+    Condition <ferry_warning_unsupported_encoding>
       Warning in `read_sas_metadata()`:
       'arabic.sas7bdat' is in the SAS encoding MACARABIC (code 70), which can't be decoded exactly.
       i Its text was decoded as macintosh instead, so text other than ASCII may be wrong.
+    Condition <ferry_error_wrong_format>
       Error in `read_sas_metadata()`:
       ! 'formats.sas7bcat' isn't a SAS format catalog.
       i It may have the wrong extension, or be damaged.
@@ -165,7 +170,7 @@
 
     Code
       df <- read_sas("arabic.sas7bdat")
-    Condition
+    Condition <ferry_warning_unsupported_encoding>
       Warning in `read_sas()`:
       'arabic.sas7bdat' is in the SAS encoding MACARABIC (code 70), which can't be decoded exactly.
       i Its text was decoded as macintosh instead, so text other than ASCII may be wrong.
@@ -174,7 +179,7 @@
 
     Code
       df <- read_sas("unknown.sas7bdat")
-    Condition
+    Condition <ferry_warning_unsupported_encoding>
       Warning in `read_sas()`:
       'unknown.sas7bdat' records an unknown SAS encoding (code 99).
       i Its text was decoded as windows-1252 instead, so text other than ASCII may be wrong.
@@ -183,19 +188,25 @@
 
     Code
       df <- read_sav("thai.sav")
-    Condition
+    Condition <ferry_warning_unsupported_encoding>
       Warning in `read_sav()`:
       'thai.sav' is in the encoding MACTHAI, which ferry can't decode.
       i Its text was decoded as UTF-8 instead, so text other than ASCII may be wrong.
+
+---
+
     Code
       df <- read_sav("johab.sav")
-    Condition
+    Condition <ferry_warning_unsupported_encoding>
       Warning in `read_sav()`:
       'johab.sav' is in the code page 1361, which ferry can't decode.
       i Its text was decoded as windows-1252 instead, so text other than ASCII may be wrong.
+
+---
+
     Code
       meta <- read_sav_metadata("johab.sav")
-    Condition
+    Condition <ferry_warning_unsupported_encoding>
       Warning in `read_sav_metadata()`:
       'johab.sav' is in the code page 1361, which ferry can't decode.
       i Its text was decoded as windows-1252 instead, so text other than ASCII may be wrong.
@@ -204,7 +215,7 @@
 
     Code
       df <- read_dta("stata/stata1_encoding_118.dta")
-    Condition
+    Condition <ferry_warning_invalid_text>
       Warning in `read_dta()`:
       151 text values of 'stata/stata1_encoding_118.dta' have bytes that aren't valid UTF-8.
       i Each invalid sequence was read as the replacement character U+FFFD.
@@ -215,7 +226,7 @@
 
     Code
       df <- read_sav("latin1.sav")
-    Condition
+    Condition <ferry_warning_invalid_text>
       Warning in `read_sav()`:
       14 text values of 'latin1.sav' have bytes that aren't valid UTF-8.
       i Each invalid sequence was read as the replacement character U+FFFD.
@@ -225,7 +236,7 @@
 
     Code
       df <- read_xpt("nul.xpt")
-    Condition
+    Condition <ferry_warning_text_after_nul>
       Warning in `read_xpt()`:
       3 text values of 'nul.xpt' have a NUL byte, which text in R can't hold.
       i They were read up to that byte, as haven does.
@@ -235,7 +246,7 @@
 
     Code
       df <- read_dta("long.dta")
-    Condition
+    Condition <ferry_warning_missing_long_text>
       Warning in `read_dta()`:
       1 long string (strL) of 'long.dta' isn't in the file, which may be damaged.
       i It is `NA`.
