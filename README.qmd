@@ -55,13 +55,26 @@ read_readstat(path)
 
 ## Installation
 
-`ferry` isn't released yet. Install the development version from GitHub with [pak](https://pak.r-lib.org/):
+Install `ferry` from [R-universe](https://yousa-mirage.r-universe.dev) or [R-multiverse](https://community.r-multiverse.org), which have binaries for Windows and macOS:
+
+``` r
+install.packages(
+  "ferry",
+  repos = c(
+    "https://yousa-mirage.r-universe.dev",
+    "https://community.r-multiverse.org",
+    "https://cloud.r-project.org"
+  )
+)
+```
+
+Or install the development version from GitHub with [pak](https://pak.r-lib.org/):
 
 ``` r
 pak::pak("Yousa-Mirage/ferry")
 ```
 
-This compiles the Rust code, so it needs the [Rust toolchain](https://rustup.rs) (1.88 or later).
+This, and installing on Linux, compiles the Rust code, so it needs the [Rust toolchain](https://rustup.rs) (1.88 or later).
 
 ## Usage
 
