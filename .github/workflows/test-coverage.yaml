@@ -1,4 +1,4 @@
-# Measure which R and Rust code the tests run, and upload it to Codecov.
+# Measure which R and Rust code the R tests run, and upload it to Codecov.
 on:
   push:
     branches: [main, master]
@@ -18,10 +18,16 @@ jobs:
 
     env:
       GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+      NOT_CRAN: true
+      TESTTHAT_PARALLEL: false
+      # Tests without their fixtures fail instead of being skipped.
+      FERRY_REQUIRE_FIXTURES: true
+      FERRY_FIXTURES: ${{ github.workspace }}/tests/testthat/fixtures
 
     steps:
       - uses: actions/checkout@v7
 
+      # covr measures the Rust code, too, with these tools.
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: llvm-tools
@@ -35,18 +41,27 @@ jobs:
           extra-packages: any::covr, any::xml2
 
       - name: Cache the test fixtures
+        id: fixtures
         uses: actions/cache@v6
         with:
           path: tests/testthat/fixtures
           key: fixtures-coverage-${{ hashFiles('tests/testthat/helper-fixtures.R') }}
 
+      - name: Download the test fixtures
+        if: steps.fixtures.outputs.cache-hit != 'true'
+        run: Rscript tools/download-fixtures.R
+
       - name: Run the tests
-        run: tools/checks/coverage.sh coverage
+        run: |
+          coverage <- covr::package_coverage(quiet = FALSE)
+          print(coverage)
+          covr::to_cobertura(coverage)
+        shell: Rscript {0}
 
       # Pull requests from forks get no id-token, and need none.
       - uses: codecov/codecov-action@v7
         with:
-          files: coverage/r.xml,coverage/rust.lcov
+          files: cobertura.xml
           disable_search: true
           use_oidc: ${{ !github.event.pull_request.head.repo.fork }}
           fail_ci_if_error: ${{ github.event_name != 'pull_request' }}

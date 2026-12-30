@@ -28,7 +28,6 @@ ferry.md
 docs
 
 # Test Files
-coverage
 tests/testthat/fixtures
 tests/testthat/fixtures.lock
 # What testthat leaves of failed tests
