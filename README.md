@@ -11,6 +11,8 @@
 [![GitHub
 Stars](https://img.shields.io/github/stars/Yousa-Mirage/ferry?style=social)](https://github.com/Yousa-Mirage/ferry)
 [![R-CMD-check](https://github.com/Yousa-Mirage/ferry/actions/workflows/R-CMD-check.yaml/badge.svg)](https://github.com/Yousa-Mirage/ferry/actions/workflows/R-CMD-check.yaml)
+[![R-universe
+version](https://yousa-mirage.r-universe.dev/ferry/badges/version)](https://yousa-mirage.r-universe.dev/ferry)
 [![Codecov](https://codecov.io/gh/Yousa-Mirage/ferry/graph/badge.svg)](https://app.codecov.io/gh/Yousa-Mirage/ferry)
 [![License:
 MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
@@ -19,12 +21,14 @@ MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.or
 
 </div>
 
-`ferry` reads SAS, Stata and SPSS data files into tibbles, many times
-faster than [`haven`](https://haven.tidyverse.org). The files are parsed
-in Rust, on several threads.
+`ferry` (“渡船” in Chinese) reads SAS, Stata and SPSS data files into
+tibbles, many times faster than [`haven`](https://haven.tidyverse.org)
+(“避风港” in Chinese). The files are parsed in Rust, on several threads.
 
-> **Note:** `ferry` is in early development. Functions, arguments and
-> return types may still change.
+For a data-reading tool, accuracy is of the utmost importance. The
+accuracy of `ferry` is ensured by extensive testing against `haven` on
+over 1,200 real data files, written by many programs and versions.
+Damaged files can be processed stabily, ensured by long-time fuzz tests.
 
 ``` r
 library(ferry)
@@ -49,9 +53,11 @@ read_data(path)
 
 ## Features
 
-- **Formats**: SAS (`.sas7bdat`, transport `.xpt` v5/v8), Stata (`.dta`
-  formats 102 to 119) and SPSS (`.sav`, compressed `.zsav`, portable
-  `.por`).
+- **Accurate**: `ferry` reads the same values as `haven`, apart from a
+  few [deliberate type differences](#differences-from-haven).
+- **Various formats**: SAS (`.sas7bdat`, transport `.xpt` v5/v8), Stata
+  (`.dta` formats 102 to 119) and SPSS (`.sav`, compressed `.zsav`,
+  portable `.por`).
 - **Reading part of a file**: a subset of columns (`col_select`, with
   the [selection
   helpers](https://tidyselect.r-lib.org/reference/language.html) of
@@ -60,13 +66,13 @@ read_data(path)
   (UTC) and `hms`, including Stata’s weekly to yearly periods, and SPSS
   durations become `difftime`; Stata `byte`/`int`/`long` are integers.
 - **Variable labels** are kept as the `label` attribute of the columns,
-  which RStudio’s data viewer shows.
-- **Value labels** become text (`value_labels = TRUE`, the default) or
-  keep their codes. SAS value labels are read from a format catalog
+  which Positron’s and RStudio’s data viewer can preview.
+- **Value labels** become text (`value_labels = TRUE`) or keep their
+  codes. SAS value labels can be read from a format catalog
   (`catalog_file`).
 - **Missing values**: system and extended missing values (`.a`–`.z`) are
-  `NA`; SPSS user-defined missing values are `NA` or kept (`user_na`). A
-  column of codes tells which missing value each `NA` was
+  `NA`; SPSS user-defined missing values can be `NA` or kept
+  (`user_na`). A column of codes tells which missing value each `NA` was
   (`missing_codes`).
 - **Text encodings**: SAS and SPSS files declare theirs; old Stata files
   (before Stata 14) can be read in any code page (`encoding`).
@@ -76,36 +82,40 @@ read_data(path)
 
 ## Installation
 
+### Install from R-universe or R-multiverse
+
 Install `ferry` from [R-universe](https://yousa-mirage.r-universe.dev)
 or [R-multiverse](https://community.r-multiverse.org), which have
-binaries for Windows and macOS:
+binaries for Windows, macOS, and Ubuntu 24.04:
 
 ``` r
 install.packages(
   "ferry",
   repos = c(
     "https://yousa-mirage.r-universe.dev",
-    "https://community.r-multiverse.org",
-    "https://cloud.r-project.org"
+    "https://community.r-multiverse.org"
   )
 )
 ```
 
-Or install the development version from GitHub with
+### Install from source
+
+Install the development version from GitHub with
 [pak](https://pak.r-lib.org/):
 
 ``` r
 pak::pak("Yousa-Mirage/ferry")
 ```
 
-This, and installing on Linux, compiles the Rust code, so it needs the
-[Rust toolchain](https://rustup.rs) (1.88 or later).
+This, and installing on other Linux platforms, will compile the Rust
+code, so it needs the [Rust toolchain](https://rustup.rs) (1.88 or
+later).
 
 ## Usage
 
-`read_data()` picks the reader from the file extension; `read_dta()`,
-`read_sas()`, `read_xpt()`, `read_sav()` and `read_por()` read one
-format whatever the extension. As in `haven`, `read_stata()` is
+`read_data()` picks the reader from the file extension automatically;
+`read_dta()`, `read_sas()`, `read_xpt()`, `read_sav()` and `read_por()`
+read one format whatever the extension. As in `haven`, `read_stata()` is
 `read_dta()`, and `read_spss()` reads `.sav`, `.zsav` and `.por` files
 automatically.
 
@@ -127,9 +137,10 @@ read_spss(path)
 #> # ℹ 140 more rows
 ```
 
-`haven` has functions of the same names. If you load both packages, the
-one loaded last provides them, so write `ferry::read_dta()` or
-`haven::read_dta()` to be sure which one you call.
+`haven` has functions of the same names. If you load both packages
+together, the one loaded last provides them, so write
+`ferry::read_dta()` or `haven::read_dta()` to be sure which one you call
+when necessary.
 
 Labelled values come back as their labels. Set `value_labels = FALSE` to
 keep the codes, and use `col_select`, `skip` and `n_max` to read part of
@@ -223,9 +234,11 @@ read_dta("old_chinese.dta", encoding = "GBK")
 ## Differences from `haven`
 
 `ferry` reads the same values as `haven`. The tests compare the two on
-hundreds of files, written by many programs and versions, including
-those of the test suites of `haven` and
-[`ReadStat`](https://github.com/WizardMac/ReadStat).
+over 1,200 files, written by many programs and versions, including those
+of the test suites of
+[`haven`](https://github.com/tidyverse/haven/tree/464867bb038fe05016ad9adc93cb432aada30337/tests/testthat)
+and
+[`ReadStat`](https://github.com/WizardMac/ReadStat/tree/b076cefccfe0f9c5fbbc5e2b0a84105936b8db41/src/test).
 
 These differences are on purpose:
 
@@ -242,12 +255,12 @@ These differences are on purpose:
 | Empty rows at the end of SAS transport v5 files | dropped | kept, unless they can be padding |
 | Dates with a part of a day | keep it | whole days |
 | SPSS `DTIME` durations | `hms` | `difftime` |
-| Stata formats 102 and 103 | error | read |
+| Stata formats 102 and 103 | error | readable |
 | SAS files with no variables | error | empty tibble |
 | Bytes that aren’t valid in the file’s encoding | an error, or invalid text | U+FFFD, with a warning |
 | Damaged files | an error, or the data that could be read | an error, or the data with a warning |
 | Empty strings | `""` | `NA`, or their value label (`empty_as_na = FALSE` keeps `""`) |
-| `.zip`, `.gz` and other compressed files, URLs | read | download and decompress them first |
+| Files from URLs | read | download first |
 
 [Details and edge
 cases](https://ferry.yousa-mirage.com/articles/details.html) has more
