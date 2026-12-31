@@ -107,14 +107,9 @@ pub(crate) fn stata_time_format_kind(
         // the display format shows, so a time-only display is still a datetime.
         'c' => allow_datetime(var_type).then_some(StataTimeFormatKind::DateTime),
         'C' => allow_datetime(var_type).then_some(StataTimeFormatKind::DateTimeWithLeapSeconds),
-        unit @ ('d' | 'w' | 'm' | 'q' | 'h' | 'y') => {
-            if allow_date(var_type) {
-                StataDateUnit::from_char(unit).map(StataTimeFormatKind::Date)
-            } else {
-                None
-            }
-        }
-        _ => None,
+        unit => StataDateUnit::from_char(unit)
+            .filter(|_| allow_date(var_type))
+            .map(StataTimeFormatKind::Date),
     }
 }
 

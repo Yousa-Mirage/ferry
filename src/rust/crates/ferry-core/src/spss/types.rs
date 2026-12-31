@@ -83,6 +83,7 @@ pub struct Metadata {
     pub diagnostics: Option<std::sync::Arc<crate::Diagnostics>>,
 }
 
+#[cfg(test)]
 impl Default for Metadata {
     fn default() -> Self {
         Self {

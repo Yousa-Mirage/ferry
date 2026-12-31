@@ -115,11 +115,6 @@ pub fn trim_sas_string(bytes: &[u8]) -> &[u8] {
         .map(|i| i + 1)
         .unwrap_or(0);
 
-    // If end is 0, the entire string is whitespace/null
-    if end == 0 {
-        return &bytes[0..0];
-    }
-
     // Trim leading whitespace (only search up to end)
     let start = bytes[..end]
         .iter()

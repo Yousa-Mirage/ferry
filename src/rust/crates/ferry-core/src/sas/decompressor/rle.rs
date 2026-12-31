@@ -44,10 +44,6 @@ impl RleDecompressor {
         let mut src_pos = 0;
 
         while src_pos < input.len() && pos < expected_output_size {
-            if src_pos >= input.len() {
-                break;
-            }
-
             let control_byte = input[src_pos];
             src_pos += 1;
 

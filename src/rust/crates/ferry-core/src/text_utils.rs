@@ -63,10 +63,8 @@ pub(crate) fn up_to_nul(bytes: &[u8]) -> &[u8] {
     if !bytes.contains(&0) {
         return bytes;
     }
-    match bytes.iter().position(|&b| b == 0) {
-        Some(nul) => &bytes[..nul],
-        None => bytes,
-    }
+    let end = bytes.iter().position(|&b| b == 0);
+    &bytes[..end.unwrap_or(bytes.len())]
 }
 
 /// The text of a file's metadata, e.g. a label: [`TextEncoding::decode_into`]
