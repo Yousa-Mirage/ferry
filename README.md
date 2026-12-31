@@ -286,25 +286,11 @@ than `haven`.[^1]
 | wide.sas7bdat | 313 | 20,000 × 2,000 | 2.06 | 0.09 | 24× |
 | wide.sav | 333 | 20,000 × 2,000 | 2.14 | 0.12 | 18× |
 
-`ferry` is 12 to 45 times faster than `haven` at the first read of a
-whole file. Reading a file again in the same session, it is 11 to 68
-times faster, and 6 to 88 times faster at reading 3 of the columns.
-
-`ferry` may need more memory to read most of these files: the peak of
-the R session is up to 1.8 times that with `haven`. For the largest
-file, it is about the same (7.6 and 7.4 GB).
-
-`randhrs1992_2022v1` is a real file, the [RAND HRS Longitudinal File
-2022
-(V1)](https://www.rand.org/well-being/social-and-behavioral-policy/portfolios/aging-longevity/dataprod/hrs-data.html),
-a survey with thousands of labelled variables. The others were written
-by `haven`: `mixed` is typical survey data (numbers, integer codes,
-short strings, a date, a labelled column); `wide` has 2,000 columns;
-`strings` has 3 long text columns; `clinical` is laboratory data of
-clinical trials, with text much shorter than its columns are wide, also
-in compressed SAS files (`-char`, `-binary`). For more information about
-the benchmark, see
-[`bench/`](https://github.com/Yousa-Mirage/ferry/tree/main/bench).
+`randhrs1992_2022v1` is a real survey with thousands of labelled
+variables; the other files were written by `haven`. See the [benchmark
+article](https://ferry.yousa-mirage.com/articles/benchmark.html) for
+what is in the files, how they were timed, memory use, and the speed of
+reading some of the columns or on one thread.
 
 ## Acknowledgements
 

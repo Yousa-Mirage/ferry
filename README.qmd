@@ -191,8 +191,7 @@ wide <- reshape(
     "rows",
     "columns",
     "reader",
-    "seconds",
-    "memory_mb"
+    "seconds"
   )],
   idvar = c("dataset", "format", "size_mb", "rows", "columns"),
   timevar = "reader",
@@ -202,9 +201,6 @@ names(wide) <- sub("^seconds[.]", "", names(wide))
 # The real file first.
 is_real <- startsWith(wide$dataset, "randhrs")
 wide <- wide[order(!is_real), ]
-real <- wide[1, ]
-more_memory <- max(wide$memory_mb.ferry / wide$memory_mb.haven)
-speedup <- function(a, b) sprintf("%.0f×", a / b)
 fmt <- function(x) sprintf("%.2f", x)
 table <- data.frame(
   File = paste0(wide$dataset, ".", wide$format),
@@ -216,26 +212,9 @@ table <- data.frame(
   ),
   `haven (s)` = fmt(wide$haven),
   `ferry (s)` = fmt(wide$ferry),
-  Speedup = speedup(wide$haven, wide$ferry),
+  Speedup = sprintf("%.0f×", wide$haven / wide$ferry),
   check.names = FALSE
 )
-
-subset3 <- subset(results, task == "3 columns")
-cols <- reshape(
-  subset3[c("dataset", "format", "reader", "seconds")],
-  idvar = c("dataset", "format"),
-  timevar = "reader",
-  direction = "wide"
-)
-range_speedup <- range(wide$haven / wide$ferry)
-full <- reshape(
-  subset(results, task == "full")[c("dataset", "format", "reader", "seconds")],
-  idvar = c("dataset", "format"),
-  timevar = "reader",
-  direction = "wide"
-)
-range_again <- range(full$seconds.haven / full$seconds.ferry)
-range_cols <- range(cols$seconds.haven / cols$seconds.ferry)
 ```
 
 In the vast majority of cases, `ferry` is **more than 10 times faster** than `haven`.[^benchmark]
@@ -247,11 +226,7 @@ In the vast majority of cases, `ferry` is **more than 10 times faster** than `ha
 knitr::kable(table, align = "lrrrrr")
 ```
 
-`ferry` is `r sprintf("%.0f to %.0f", range_speedup[1], range_speedup[2])` times faster than `haven` at the first read of a whole file. Reading a file again in the same session, it is `r sprintf("%.0f to %.0f", range_again[1], range_again[2])` times faster, and `r sprintf("%.0f to %.0f", range_cols[1], range_cols[2])` times faster at reading 3 of the columns.
-
-`ferry` may need more memory to read most of these files: the peak of the R session is up to `r sprintf("%.1f", more_memory)` times that with `haven`. For the largest file, it is about the same (`r sprintf("%.1f", real$memory_mb.ferry / 1000)` and `r sprintf("%.1f", real$memory_mb.haven / 1000)` GB).
-
-`randhrs1992_2022v1` is a real file, the [RAND HRS Longitudinal File 2022 (V1)](https://www.rand.org/well-being/social-and-behavioral-policy/portfolios/aging-longevity/dataprod/hrs-data.html), a survey with thousands of labelled variables. The others were written by `haven`: `mixed` is typical survey data (numbers, integer codes, short strings, a date, a labelled column); `wide` has 2,000 columns; `strings` has 3 long text columns; `clinical` is laboratory data of clinical trials, with text much shorter than its columns are wide, also in compressed SAS files (`-char`, `-binary`). For more information about the benchmark, see [`bench/`](https://github.com/Yousa-Mirage/ferry/tree/main/bench).
+`randhrs1992_2022v1` is a real survey with thousands of labelled variables; the other files were written by `haven`. See the [benchmark article](https://ferry.yousa-mirage.com/articles/benchmark.html) for what is in the files, how they were timed, memory use, and the speed of reading some of the columns or on one thread.
 
 ## Acknowledgements
 

@@ -47,6 +47,8 @@ navbar:
       menu:
         - text: Details and edge cases
           href: articles/details.html
+        - text: Benchmark
+          href: articles/benchmark.html
 
 reference:
   - title: Read data

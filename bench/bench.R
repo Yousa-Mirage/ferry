@@ -22,7 +22,7 @@
 #
 # Writes the package's rows of `bench/results.csv`, keeping those of the other
 # one, and `bench/session.csv` (machine and package versions), which README.qmd
-# reads.
+# and vignettes/articles/benchmark.qmd read.
 
 args <- commandArgs(trailingOnly = TRUE)
 if (length(args) != 2L || !args[[1L]] %in% c("ferry", "haven")) {

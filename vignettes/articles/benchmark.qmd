@@ -1,0 +1,163 @@
+---
+title: "Benchmark"
+---
+
+```{r}
+#| include: false
+results <- read.csv("../../bench/results.csv")
+session <- read.csv("../../bench/session.csv")
+session <- setNames(session$value, session$key)
+
+results$file <- paste0(results$dataset, ".", results$format)
+# The real file first.
+is_real <- startsWith(results$file, "randhrs")
+files <- unique(results$file[order(!is_real)])
+
+# `column` of `reader`'s results of `task`, a value per file.
+result <- function(reader, task, column = "seconds") {
+  of_task <- results[results$reader == reader & results$task == task, ]
+  of_task[[column]][match(files, of_task$file)]
+}
+speedup <- function(task, haven_task = task) {
+  result("haven", haven_task) / result("ferry", task)
+}
+times <- function(x) sprintf("%.0f×", x)
+range_of <- function(x) sprintf("%.0f to %.0f", min(x), max(x))
+milliseconds <- function(x) {
+  format(round(x * 1000), big.mark = ",", trim = TRUE)
+}
+big <- function(x) format(x, big.mark = ",", trim = TRUE, scientific = FALSE)
+show_table <- function(...) {
+  table <- data.frame(File = files, ..., check.names = FALSE)
+  knitr::kable(table, align = c("l", rep("r", ncol(table) - 1L)))
+}
+memory <- result("ferry", "first read", "memory_mb") /
+  result("haven", "first read", "memory_mb")
+```
+
+This page has all results of comparing the speed of `ferry` with that of `haven`, and how they were measured.
+
+In short:
+
+- Reading a whole file, `ferry` is **`r range_of(speedup("first read"))` times faster** than `haven`.
+- Reading 3 columns, it is `r range_of(speedup("3 columns"))` times faster.
+- Even on one thread, it is `r range_of(speedup("1 thread", "full"))` times faster.
+- It needs from `r sprintf("%.1f", min(memory))` to `r sprintf("%.1f", max(memory))` times the memory of `haven`.
+
+## Whole files
+
+```{r}
+#| echo: false
+#| fig-width: 7
+#| fig-height: 5
+#| fig-dpi: 200
+#| fig-cap: "How many times faster `ferry` is than `haven` at the first read of a whole file."
+#| fig-alt: !expr 'paste0("Bar chart of how many times faster ferry is than haven at the first read of each file: ", paste(files, times(speedup("first read")), collapse = ", "), ".")'
+library(ggplot2)
+
+bars <- data.frame(file = files, speedup = speedup("first read"))
+ggplot(bars, aes(speedup, reorder(file, speedup))) +
+  geom_col(fill = "#0C8DA4", width = 0.65) +
+  geom_text(
+    aes(label = times(speedup)),
+    hjust = -0.25,
+    size = 3.4,
+    colour = "#404040"
+  ) +
+  scale_x_continuous(expand = expansion(mult = c(0, 0.08))) +
+  labs(x = NULL, y = NULL) +
+  theme_minimal(base_size = 12) +
+  theme(
+    panel.grid = element_blank(),
+    axis.text.x = element_blank(),
+    axis.text.y = element_text(colour = "#404040")
+  )
+```
+
+The first read of `ferry` in an R session is slower than later ones, as R has to get memory for the data from the system. For `haven`, whose reads take longer, this makes little difference. Times are in milliseconds:
+
+```{r}
+#| echo: false
+show_table(
+  `haven, first read` = milliseconds(result("haven", "first read")),
+  `ferry, first read` = milliseconds(result("ferry", "first read")),
+  Speedup = times(speedup("first read")),
+  `haven, again` = milliseconds(result("haven", "full")),
+  `ferry, again` = milliseconds(result("ferry", "full")),
+  Speedup = times(speedup("full"))
+)
+```
+
+## Some of the columns
+
+Both packages are faster if they read only some of the columns, with `col_select`. These are the times for the first 3 columns, in milliseconds:
+
+```{r}
+#| echo: false
+show_table(
+  haven = milliseconds(result("haven", "3 columns")),
+  ferry = milliseconds(result("ferry", "3 columns")),
+  Speedup = times(speedup("3 columns"))
+)
+```
+
+`ferry` is least ahead for the `.zsav` file. In compressed SPSS files, which most `.sav` files are too, only the data itself tells where each row starts, so `ferry` has to go over all of it. All of a `.zsav` has to be decompressed first as well.
+
+## One thread
+
+`ferry` uses all CPU cores by default, and `haven` one. With `threads = 1`, `ferry` uses one too. These are the times for whole files, not as the first read, in milliseconds:
+
+```{r}
+#| echo: false
+show_table(
+  haven = milliseconds(result("haven", "full")),
+  `ferry, 1 thread` = milliseconds(result("ferry", "1 thread")),
+  Speedup = times(speedup("1 thread", "full")),
+  `ferry, all threads` = milliseconds(result("ferry", "full")),
+  Speedup = times(speedup("full"))
+)
+```
+
+## Memory
+
+The peak memory of an R session that reads the whole file once, in MB. It includes the data itself, and R:
+
+```{r}
+#| echo: false
+show_table(
+  haven = big(result("haven", "first read", "memory_mb")),
+  ferry = big(result("ferry", "first read", "memory_mb")),
+  `ferry / haven` = sprintf("%.1f", memory)
+)
+```
+
+`ferry` often needs more, as several threads each work on a part of the file at the same time.
+
+## The files
+
+```{r}
+#| echo: false
+show_table(
+  `Size (MB)` = big(result("ferry", "first read", "size_mb")),
+  Rows = big(result("ferry", "first read", "rows")),
+  Columns = big(result("ferry", "first read", "columns"))
+)
+```
+
+- **`randhrs1992_2022v1`** is a real file, the [RAND HRS Longitudinal File 2022 (V1)](https://www.rand.org/well-being/social-and-behavioral-policy/portfolios/aging-longevity/dataprod/hrs-data.html): a survey with thousands of labelled variables.
+- **`mixed`** is like typical survey data: numbers, integer codes, short strings, a date and a labelled column.
+- **`wide`** has 2,000 columns, most of them numbers.
+- **`strings`** has 3 columns of long text.
+- **`clinical`** is like laboratory data of clinical trials: its text is much shorter than its columns are wide. `-char` and `-binary` are SAS files compressed with these methods.
+
+All but the first were written by `haven`, with random data.
+
+## How it was measured
+
+- **Computer:** `r session[["cpu"]]` with `r session[["logical_cores"]]` cores, `r session[["os"]]`.
+- **Versions:** `r session[["r"]]`, `ferry` `r session[["ferry"]]` and `haven` `r session[["haven"]]`.
+- **Times** are the mean of 3 reads, or of up to 10 if they are short. Loading the packages isn't timed. Each first read is in an R session of its own. If these take more than 10 seconds, they count as later reads too.
+- **The disk** plays no role: the system has the files in memory before they are read. From a slow disk, both packages take longer, and `ferry` is less far ahead.
+- Both `ferry` and `haven` were used with their default settings.
+
+To run it on your computer, see the scripts in [`bench/`](https://github.com/Yousa-Mirage/ferry/tree/main/bench). Results will differ with the number of CPU cores and with your data.
