@@ -5,8 +5,8 @@ use crate::diagnostics::TextTally;
 use crate::encoding::TextEncoding;
 use crate::error::ReadResult;
 use crate::output::{
-    NumberLabels, OutputColumn, TextDecoder, append_number, append_text, missing_code_columns,
-    select_columns,
+    BatchDiagnostics, NumberLabels, OutputColumn, TextDecoder, append_number, append_text,
+    missing_code_columns, select_columns,
 };
 use crate::spss::spss_time;
 use crate::spss::types::{
@@ -74,7 +74,9 @@ pub(crate) fn columns(
                     let diagnostics = metadata.diagnostics.clone();
                     let name = variable.name.clone();
                     let encoding = metadata.encoding;
-                    move || TextTally::new(diagnostics.as_ref(), i, &name, encoding)
+                    move |_: BatchDiagnostics| {
+                        TextTally::new(diagnostics.as_ref(), i, &name, encoding)
+                    }
                 };
                 let null_if_empty = opts.missing_string_as_null;
                 let values = text_column(variable, cell.clone(), labels, null_if_empty, tally);
@@ -210,12 +212,12 @@ impl TextCell {
         }
     }
 
-    fn reader(&self, tally: TextTally) -> TextReader {
+    fn reader(&self) -> TextReader {
         TextReader {
             len: self.len,
             drop_nuls: self.encoding == TextEncoding::UTF_8,
             bytes: Vec::new(),
-            text: TextDecoder::new(self.encoding, tally),
+            text: TextDecoder::new(self.encoding),
         }
     }
 }
@@ -262,41 +264,55 @@ fn text_column(
     cell: TextCell,
     labels: Option<Arc<HashMap<String, String>>>,
     null_if_empty: bool,
-    tally: impl Fn() -> TextTally + Send + Sync + 'static,
+    new_tally: impl Fn(BatchDiagnostics) -> TextTally + Send + Sync + 'static,
 ) -> OutputColumn {
-    OutputColumn::text(variable.name.as_str(), field(variable), move || {
-        let mut reader = cell.reader(tally());
-        let missing = Arc::clone(&cell.missing);
-        let labels = labels.clone();
-        move |bytes, out: &mut StringViewBuilder| {
-            let value = reader.read(bytes);
-            if missing.contains(value) {
-                out.append_null();
-            } else {
-                let label = labels.as_ref().and_then(|labels| labels.get(value));
-                append_text(value, label.map(String::as_str), null_if_empty, out);
+    let name = variable.name.as_str();
+    OutputColumn::text(
+        name,
+        field(variable),
+        trim_trailing_pad,
+        new_tally,
+        move || {
+            let mut reader = cell.reader();
+            let missing = Arc::clone(&cell.missing);
+            let labels = labels.clone();
+            move |bytes, out: &mut StringViewBuilder| {
+                let value = reader.read(bytes);
+                if missing.contains(value) {
+                    out.append_null();
+                } else {
+                    let label = labels.as_ref().and_then(|labels| labels.get(value));
+                    append_text(value, label.map(String::as_str), null_if_empty, out);
+                }
+                reader.text.take_flaws()
             }
-        }
-    })
+        },
+    )
 }
 
 /// [`number_codes_column`] of a text variable.
 fn text_codes_column(name: String, variable: &ColumnPlan, cell: TextCell) -> OutputColumn {
-    let variable_name = variable.name.clone();
-    OutputColumn::text(name, field(variable), move || {
-        // The variable's own column reports its malformed text.
-        let unreported = TextTally::new(None, 0, &variable_name, cell.encoding);
-        let mut reader = cell.reader(unreported);
-        let missing = Arc::clone(&cell.missing);
-        move |bytes, out: &mut StringViewBuilder| {
-            let value = reader.read(bytes);
-            if value.is_empty() || !missing.contains(value) {
-                out.append_null();
-            } else {
-                out.append_value(value);
+    // The variable's own column reports its malformed text.
+    let new_tally = |_: BatchDiagnostics| TextTally::default();
+    OutputColumn::text(
+        name,
+        field(variable),
+        trim_trailing_pad,
+        new_tally,
+        move || {
+            let mut reader = cell.reader();
+            let missing = Arc::clone(&cell.missing);
+            move |bytes, out: &mut StringViewBuilder| {
+                let value = reader.read(bytes);
+                if value.is_empty() || !missing.contains(value) {
+                    out.append_null();
+                } else {
+                    out.append_value(value);
+                }
+                reader.text.take_flaws()
             }
-        }
-    })
+        },
+    )
 }
 
 pub(crate) fn number_labels(set: &ValueLabels) -> NumberLabels {

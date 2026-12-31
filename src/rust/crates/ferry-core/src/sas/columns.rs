@@ -15,7 +15,7 @@ use crate::sas::encoding::encoding;
 use crate::sas::types::{Column, ColumnType, Endian, Metadata};
 use crate::sas::value::{decode_missing_tag, decode_number, sas_offset_to_label};
 use crate::sas::value_labels::catalog_format;
-use crate::text_utils::trim_padded_c_string;
+use crate::text_utils::{trim_padded_c_string, trim_trailing_pad};
 use crate::times::{TimeKind, since_1970};
 use arrow_array::builder::StringViewBuilder;
 use arrow_array::types::Float64Type;
@@ -182,17 +182,25 @@ fn text_column(
     encoding_byte: u8,
     null_if_empty: bool,
     labels: Option<Arc<HashMap<String, String>>>,
-    tally: impl Fn(BatchDiagnostics) -> TextTally + Send + Sync + 'static,
+    new_tally: impl Fn(BatchDiagnostics) -> TextTally + Send + Sync + 'static,
 ) -> OutputColumn {
-    OutputColumn::reporting_text(column.name.as_str(), field(column), move |diagnostics| {
-        let mut text = TextDecoder::new(encoding(encoding_byte), tally(diagnostics));
-        let labels = labels.clone();
-        move |cell, out| {
-            let value = text.decode(trim_padded_c_string(cell));
-            let label = labels.as_ref().and_then(|labels| labels.get(value));
-            append_text(value, label.map(String::as_str), null_if_empty, out);
-        }
-    })
+    let name = column.name.as_str();
+    OutputColumn::text(
+        name,
+        field(column),
+        trim_trailing_pad,
+        new_tally,
+        move || {
+            let mut text = TextDecoder::new(encoding(encoding_byte));
+            let labels = labels.clone();
+            move |cell, out| {
+                let value = text.decode(trim_padded_c_string(cell));
+                let label = labels.as_ref().and_then(|labels| labels.get(value));
+                append_text(value, label.map(String::as_str), null_if_empty, out);
+                text.take_flaws()
+            }
+        },
+    )
 }
 
 #[cfg(test)]

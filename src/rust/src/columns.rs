@@ -2,16 +2,14 @@
 //!
 //! R can only be called from the main thread. So that thread allocates the
 //! vectors, hands each batch to a worker thread with the parts of them its
-//! rows go to, and creates the R strings: the workers write the numbers, and
-//! find the distinct values of text, so that each is only created once per
-//! batch.
+//! rows go to, and creates the R strings: the workers write the numbers. Text
+//! comes as a dictionary, so that each string is only created once per batch.
 
 use std::mem::MaybeUninit;
 use std::ops::Range;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::mpsc::channel;
 
-use ahash::RandomState;
 use arrow_array::cast::AsArray;
 use arrow_array::types::{
     ArrowPrimitiveType, Float32Type, Float64Type, Int8Type, Int16Type, Int32Type, Int64Type,
@@ -20,8 +18,6 @@ use arrow_array::types::{
 use arrow_array::{Array, ArrayRef, DictionaryArray, RecordBatch, StringViewArray};
 use arrow_schema::{DataType, Field, Fields};
 use ferry_core::{Batches, ReadError, TimeKind, label_of_field};
-use hashbrown::HashTable;
-use hashbrown::hash_table::Entry;
 use savvy::{
     NotAvailableValue, OwnedIntegerSexp, OwnedListSexp, OwnedRealSexp, OwnedStringSexp, Sexp,
 };
@@ -71,12 +67,9 @@ pub fn read_columns(
     Ok(out.into())
 }
 
-/// Whether `field` is of text: labels are dictionaries of it.
+/// Whether `field` is of text, all of which are dictionaries.
 fn is_text(field: &Field) -> bool {
-    matches!(
-        field.data_type(),
-        DataType::Utf8View | DataType::Dictionary(_, _)
-    )
+    matches!(field.data_type(), DataType::Dictionary(_, _))
 }
 
 /// A vector per field, of `rows` rows.
@@ -306,16 +299,15 @@ impl Slot<'_> {
 /// Write the numbers of `batch` into `slots`, a slot per column, and return its
 /// text columns.
 fn convert(batch: RecordBatch, slots: Vec<Slot>, na: Missing) -> Result<Vec<EncodedText>, String> {
-    let mut encoder = TextEncoder::default();
     let mut texts = Vec::new();
     for (column, slot) in batch.columns().iter().zip(slots) {
         match slot {
             Slot::Integer(out) => write_integers(column, out, na.integer)?,
             Slot::Real(out) => write_reals(column, out, na.real)?,
-            Slot::Text => texts.push(match column.as_dictionary_opt() {
-                Some(column) => EncodedText::from_dictionary(column),
-                None => encoder.encode(column.as_string_view().clone()),
-            }),
+            Slot::Text => match column.as_dictionary_opt() {
+                Some(column) => texts.push(EncodedText::new(column)),
+                None => return Err(unexpected_type(column.data_type())),
+            },
         }
     }
     Ok(texts)
@@ -365,20 +357,16 @@ fn write<T: ArrowPrimitiveType, R: Copy>(
     }
 }
 
-/// A text column of a batch, whose rows are numbers of distinct values.
+/// A text column of a batch, whose rows are numbers of its distinct values.
 struct EncodedText {
     values: StringViewArray,
-    /// Where in `values` each distinct value is.
-    distinct: Vec<u32>,
-    /// For each row, 0 if it is missing, or the 1-based position in
-    /// `distinct` of its value.
+    /// For each row, 0 if it is missing, or the 1-based position in `values`
+    /// of its value.
     codes: Vec<u32>,
 }
 
 impl EncodedText {
-    /// `column`, whose values the parser has numbered.
-    fn from_dictionary(column: &DictionaryArray<UInt32Type>) -> Self {
-        let values = column.values().as_string_view().clone();
+    fn new(column: &DictionaryArray<UInt32Type>) -> Self {
         let keys = column.keys();
         let codes = match keys.nulls() {
             None => keys.values().iter().map(|key| key + 1).collect(),
@@ -389,52 +377,7 @@ impl EncodedText {
             }
         };
         Self {
-            distinct: (0..values.len() as u32).collect(),
-            values,
-            codes,
-        }
-    }
-}
-
-/// Finds the distinct values of text columns.
-#[derive(Default)]
-struct TextEncoder {
-    /// The codes of the values found, reused between columns.
-    table: HashTable<u32>,
-    hasher: RandomState,
-}
-
-impl TextEncoder {
-    fn encode(&mut self, values: StringViewArray) -> EncodedText {
-        let Self { table, hasher } = self;
-        table.clear();
-        let mut distinct: Vec<u32> = Vec::new();
-        let mut codes = Vec::with_capacity(values.len());
-        for row in 0..values.len() {
-            if values.is_null(row) {
-                codes.push(0);
-                continue;
-            }
-            let value = values.value(row);
-            let known = |code: u32| values.value(distinct[code as usize - 1] as usize);
-            let entry = table.entry(
-                hasher.hash_one(value),
-                |&code| known(code) == value,
-                |&code| hasher.hash_one(known(code)),
-            );
-            codes.push(match entry {
-                Entry::Occupied(entry) => *entry.get(),
-                Entry::Vacant(entry) => {
-                    let code = distinct.len() as u32 + 1;
-                    entry.insert(code);
-                    distinct.push(row as u32);
-                    code
-                }
-            });
-        }
-        EncodedText {
-            values,
-            distinct,
+            values: column.values().as_string_view().clone(),
             codes,
         }
     }
@@ -463,12 +406,13 @@ fn write_text(
             return Err(Failure::Bug("a text column is too long".to_string()));
         }
         let start = distinct.len();
-        for &i in &text.distinct {
-            let value = text.values.value(i as usize);
+        for i in 0..text.values.len() {
+            // The one of rows without text is empty.
+            let value = text.values.value(i);
             let len = i32::try_from(value.len()).map_err(|_| Failure::TextTooLong)?;
             distinct.push((value.as_ptr(), len));
         }
-        most_distinct = most_distinct.max(text.distinct.len());
+        most_distinct = most_distinct.max(text.values.len());
         columns.push(Column {
             vector: vector.inner(),
             distinct: start..distinct.len(),
@@ -521,50 +465,12 @@ mod tests {
         slot.iter().map(|x| unsafe { x.assume_init() }).collect()
     }
 
-    /// What the codes of `text` stand for.
-    fn decoded(text: &EncodedText) -> Vec<Option<&str>> {
-        text.codes
-            .iter()
-            .map(|&code| {
-                let first = text.distinct[(code as usize).checked_sub(1)?];
-                Some(text.values.value(first as usize))
-            })
-            .collect()
-    }
-
     #[test]
-    fn codes_stand_for_the_values_of_their_rows() {
-        let long = "longer than what a view holds itself";
-        let values = [Some("b"), None, Some(""), Some(long), Some("b"), Some(long)];
-        let text = TextEncoder::default().encode(StringViewArray::from_iter(values));
-        assert_eq!(decoded(&text), values);
-        assert_eq!(text.distinct, [0, 2, 3]);
-    }
-
-    #[test]
-    fn an_encoder_forgets_the_values_of_the_column_before() {
-        let mut encoder = TextEncoder::default();
-        encoder.encode(StringViewArray::from_iter_values(["a", "b", "c"]));
-        let text = encoder.encode(StringViewArray::from_iter_values(["c", "a", "c"]));
-        assert_eq!(decoded(&text), [Some("c"), Some("a"), Some("c")]);
-    }
-
-    #[test]
-    fn many_distinct_values_keep_their_codes() {
-        let values: Vec<String> = (0..10_000).map(|i| (i % 3000).to_string()).collect();
-        let text = TextEncoder::default().encode(StringViewArray::from_iter_values(&values));
-        assert_eq!(text.distinct.len(), 3000);
-        let expected: Vec<_> = values.iter().map(|v| Some(v.as_str())).collect();
-        assert_eq!(decoded(&text), expected);
-    }
-
-    #[test]
-    fn dictionaries_keep_their_numbers() {
+    fn the_codes_of_rows_are_those_of_their_values() {
         let keys = vec![Some(1), None, Some(0), Some(1)].into();
         let values = StringViewArray::from_iter_values(["a", "b"]);
         let column = DictionaryArray::new(keys, std::sync::Arc::new(values));
-        let text = EncodedText::from_dictionary(&column);
-        assert_eq!(decoded(&text), [Some("b"), None, Some("a"), Some("b")]);
+        assert_eq!(EncodedText::new(&column).codes, [2, 0, 1, 2]);
     }
 
     #[test]

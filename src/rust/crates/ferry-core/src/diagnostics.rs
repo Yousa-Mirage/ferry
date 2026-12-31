@@ -189,11 +189,18 @@ impl Diagnostics {
     }
 }
 
-/// Counts the values of one string column of a batch whose text had
-/// malformed bytes ([`WarningKind::InvalidText`]) or a NUL
-/// ([`WarningKind::TextAfterNul`]), and reports them when dropped, so a
-/// decoder reports however its batch ends.
-#[derive(Debug)]
+/// What is wrong with the text of a cell.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct TextFlaws {
+    /// It has malformed bytes ([`WarningKind::InvalidText`]).
+    pub(crate) invalid: bool,
+    /// It has a NUL with more text after it ([`WarningKind::TextAfterNul`]).
+    pub(crate) after_nul: bool,
+}
+
+/// Counts the values of one string column of a batch whose text has flaws or
+/// isn't in the file, and reports them when dropped.
+#[derive(Debug, Default)]
 pub(crate) struct TextTally {
     /// `None` when the read collects no warnings: nothing to report.
     target: Option<(Arc<Diagnostics>, usize, String, &'static str)>,
@@ -219,16 +226,11 @@ impl TextTally {
         }
     }
 
-    /// Count a value if its text `had_errors`.
+    /// Count `values` whose text has these `flaws`.
     #[inline]
-    pub(crate) fn record_invalid(&mut self, had_errors: bool) {
-        self.invalid += usize::from(had_errors);
-    }
-
-    /// Count a value if it `had_nul` with more text after it.
-    #[inline]
-    pub(crate) fn record_after_nul(&mut self, had_nul: bool) {
-        self.after_nul += usize::from(had_nul);
+    pub(crate) fn record(&mut self, flaws: TextFlaws, values: usize) {
+        self.invalid += usize::from(flaws.invalid) * values;
+        self.after_nul += usize::from(flaws.after_nul) * values;
     }
 
     /// Count a value whose text isn't in the file.
@@ -265,7 +267,7 @@ impl Drop for TextTally {
 
 #[cfg(test)]
 mod tests {
-    use super::{Diagnostics, TextEncoding, TextTally, WarningKind, WarningReport};
+    use super::{Diagnostics, TextEncoding, TextFlaws, TextTally, WarningKind, WarningReport};
     use std::sync::Arc;
 
     const GBK: TextEncoding = TextEncoding::web(encoding_rs::GBK);
@@ -367,12 +369,16 @@ mod tests {
             (1, "a", [false, true, false]),
         ] {
             let mut tally = TextTally::new(Some(&diagnostics), column, name, GBK);
-            for had_errors in errors {
-                tally.record_invalid(had_errors);
+            for invalid in errors {
+                let flaws = TextFlaws {
+                    invalid,
+                    after_nul: false,
+                };
+                tally.record(flaws, 1);
             }
         }
         let mut clean = TextTally::new(Some(&diagnostics), 0, "z", GBK);
-        clean.record_invalid(false);
+        clean.record(TextFlaws::default(), 3);
         drop(clean);
         let report = |column: usize, name: &str, count| WarningReport {
             kind: WarningKind::InvalidText {

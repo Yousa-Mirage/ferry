@@ -1,11 +1,11 @@
 //! The columns of a Stata file's data, and how their cells are decoded.
 
 use crate::ScanOptions;
-use crate::diagnostics::TextTally;
+use crate::diagnostics::{TextFlaws, TextTally};
 use crate::error::ReadResult;
 use crate::output::{
-    Batches, NumberLabels, OutputColumn, RowDecoder, TextDecoder, missing_code_columns,
-    select_columns,
+    BatchDiagnostics, Batches, NumberLabels, OutputColumn, RowDecoder, TextDecoder,
+    missing_code_columns, select_columns,
 };
 use crate::parallel::FixedRows;
 use crate::source::ReadSource;
@@ -26,6 +26,7 @@ use crate::times::TimeKind;
 use arrow_array::builder::StringViewBuilder;
 use arrow_array::types::{Float32Type, Float64Type, Int8Type, Int16Type, Int32Type, Int64Type};
 use std::collections::HashMap;
+use std::ffi::CStr;
 use std::io::{Seek, SeekFrom};
 use std::ops::Range;
 use std::sync::Arc;
@@ -172,11 +173,15 @@ fn columns(
         match variable.var_type {
             VarType::Str(_) => {
                 let encoding = metadata.encoding;
-                let values = OutputColumn::text(name, field, move || {
-                    let mut text = TextDecoder::new(encoding, tally());
-                    move |cell, out| match text.decode(str_bytes(cell)) {
-                        "" if null_if_empty => out.append_null(),
-                        value => out.append_value(value),
+                let new_tally = move |_: BatchDiagnostics| tally();
+                let values = OutputColumn::text(name, field, str_bytes, new_tally, move || {
+                    let mut text = TextDecoder::new(encoding);
+                    move |cell, out| {
+                        match text.decode(str_bytes(cell)) {
+                            "" if null_if_empty => out.append_null(),
+                            value => out.append_value(value),
+                        }
+                        text.take_flaws()
                     }
                 });
                 columns.push(values.with_label(label));
@@ -196,7 +201,11 @@ fn columns(
                             return None;
                         };
                         let (text, malformed) = strls.get(position);
-                        tally.record_invalid(*malformed);
+                        let flaws = TextFlaws {
+                            invalid: *malformed,
+                            after_nul: false,
+                        };
+                        tally.record(flaws, 1);
                         (!(null_if_empty && text.is_empty())).then_some(position as u64)
                     }
                 };
@@ -319,8 +328,7 @@ fn long_needs_int64(ds_format: u16) -> bool {
 /// The text of a `str#` cell: up to its first NUL. Stata pads with NULs, so
 /// trailing spaces are data.
 fn str_bytes(cell: &[u8]) -> &[u8] {
-    let len = cell.iter().position(|&b| b == 0).unwrap_or(cell.len());
-    &cell[..len]
+    CStr::from_bytes_until_nul(cell).map_or(cell, CStr::to_bytes)
 }
 
 #[cfg(test)]

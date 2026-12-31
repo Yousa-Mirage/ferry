@@ -1,6 +1,9 @@
 use crate::ScanOptions;
+use crate::distinct::DistinctTexts;
 use crate::error::ReadResult;
-use crate::output::{Batches, NumberLabels, append_number, append_text, select_columns};
+use crate::output::{
+    Batches, NumberLabels, append_number, append_text, select_columns, text_field,
+};
 use crate::source::ReadSource;
 use crate::spss::base30;
 use crate::spss::columns::number_labels;
@@ -10,9 +13,9 @@ use crate::spss::{spss_time, time_kind_of_format};
 use crate::text_utils::up_to_nul;
 use crate::times::TimeKind;
 use crate::variables::{Code, SharedLabels, VariableMetadata, label_field};
-use arrow_array::builder::{Float64Builder, StringViewBuilder};
+use arrow_array::builder::Float64Builder;
 use arrow_array::{ArrayRef, RecordBatch};
-use arrow_schema::{Field, Schema};
+use arrow_schema::{DataType, Field, Schema};
 use std::collections::HashMap;
 use std::io::{BufReader, Read};
 use std::rc::Rc;
@@ -532,7 +535,7 @@ fn last_variable(variables: &mut [PorVariable], tag: u8) -> Result<&mut PorVaria
 enum Values {
     Float(Float64Builder),
     Time(TimeKind, Float64Builder),
-    Text(StringViewBuilder),
+    Text(Box<DistinctTexts>),
 }
 
 /// A set of value labels, to look values up in.
@@ -568,7 +571,7 @@ struct ColumnReader<'a> {
 impl<'a> ColumnReader<'a> {
     fn new(var: &'a PorVariable, labels: Option<Rc<Labels<'a>>>, opts: &ScanOptions) -> Self {
         let values = if var.is_string() || labels.is_some() {
-            Values::Text(StringViewBuilder::new())
+            Values::Text(Box::new(DistinctTexts::new(0)))
         } else {
             match var.time_kind {
                 Some(kind) => Values::Time(kind, Float64Builder::new()),
@@ -585,16 +588,17 @@ impl<'a> ColumnReader<'a> {
     }
 
     fn push_text(&mut self, text: &str) {
-        let Values::Text(out) = &mut self.values else {
+        let Values::Text(texts) = &mut self.values else {
             return;
         };
-        let missing = self.missing.is_some_and(|m| m.is_missing_str(text));
-        if missing {
-            out.append_null();
-        } else {
-            let label = self.labels.as_ref().and_then(|l| l.texts.get(text));
-            append_text(text, label.copied(), self.null_if_empty, out);
-        }
+        texts.push(text.as_bytes(), |_, out| {
+            if self.missing.is_some_and(|m| m.is_missing_str(text)) {
+                out.append_null();
+            } else {
+                let label = self.labels.as_ref().and_then(|l| l.texts.get(text));
+                append_text(text, label.copied(), self.null_if_empty, out);
+            }
+        });
     }
 
     fn push_number(&mut self, number: f64) {
@@ -606,32 +610,26 @@ impl<'a> ColumnReader<'a> {
             Values::Time(kind, out) => {
                 out.append_option(value.map(|value| spss_time(*kind, value)))
             }
-            Values::Text(out) => match (value, &self.labels) {
-                (Some(value), Some(labels)) => labels.numbers.append(value, &mut self.buf, out),
-                (Some(value), None) => append_number(value, &mut self.buf, out),
-                (None, _) => out.append_null(),
+            Values::Text(texts) => match value {
+                Some(value) => texts.push(&value.to_ne_bytes(), |_, out| match &self.labels {
+                    Some(labels) => labels.numbers.append(value, &mut self.buf, out),
+                    None => append_number(value, &mut self.buf, out),
+                }),
+                None => texts.push_null(),
             },
         }
     }
 
     /// The column of `variable`.
     fn finish(self, variable: &PorVariable) -> (Field, ArrayRef) {
-        let kind = match &self.values {
-            Values::Time(kind, _) => Some(*kind),
-            _ => None,
+        let name = &variable.name;
+        let number_field = || Field::new(name, DataType::Float64, true);
+        let (field, array): (Field, ArrayRef) = match self.values {
+            Values::Float(mut out) => (number_field(), Arc::new(out.finish())),
+            Values::Time(kind, mut out) => (kind.mark(number_field()), Arc::new(out.finish())),
+            Values::Text(texts) => (text_field(name), texts.finish()),
         };
-        let array: ArrayRef = match self.values {
-            Values::Float(mut out) => Arc::new(out.finish()),
-            Values::Time(_, mut out) => Arc::new(out.finish()),
-            Values::Text(mut out) => Arc::new(out.finish()),
-        };
-        let field = Field::new(&variable.name, array.data_type().clone(), true);
-        let field = label_field(field, variable.label());
-        let field = match kind {
-            Some(kind) => kind.mark(field),
-            None => field,
-        };
-        (field, array)
+        (label_field(field, variable.label()), array)
     }
 }
 

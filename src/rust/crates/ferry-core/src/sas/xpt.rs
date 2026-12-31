@@ -2,7 +2,9 @@ use crate::ScanOptions;
 use crate::diagnostics::TextTally;
 use crate::encoding::TextEncoding;
 use crate::error::{ReadError, ReadResult};
-use crate::output::{Batches, OutputColumn, RowDecoder, TextDecoder, select_columns};
+use crate::output::{
+    BatchDiagnostics, Batches, OutputColumn, RowDecoder, TextDecoder, select_columns,
+};
 use crate::parallel::FixedRows;
 use crate::sas::columns::{sas_time, time_kind};
 use crate::sas::error::Error;
@@ -460,16 +462,19 @@ fn output_column(i: usize, column: &XptColumn, opts: &ScanOptions) -> OutputColu
         let null_if_empty = opts.missing_string_as_null;
         let diagnostics = opts.diagnostics.clone();
         let tally_name = column.name.clone();
-        return OutputColumn::text(name, field, move || {
-            let encoding = TextEncoding::UTF_8;
-            let tally = TextTally::new(diagnostics.as_ref(), i, &tally_name, encoding);
-            let mut text = TextDecoder::new(encoding, tally);
+        let encoding = TextEncoding::UTF_8;
+        let new_tally = move |_: BatchDiagnostics| {
+            TextTally::new(diagnostics.as_ref(), i, &tally_name, encoding)
+        };
+        return OutputColumn::text(name, field, trim_trailing_pad, new_tally, move || {
+            let mut text = TextDecoder::new(encoding);
             move |cell, out| {
                 let cell = text.up_to_nul(trim_trailing_pad(cell));
                 match text.decode(cell) {
                     "" if null_if_empty => out.append_null(),
                     value => out.append_value(value),
                 }
+                text.take_flaws()
             }
         });
     }

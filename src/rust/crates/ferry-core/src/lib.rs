@@ -7,6 +7,7 @@
 
 mod code_pages;
 mod diagnostics;
+mod distinct;
 mod encoding;
 mod error;
 #[cfg(test)]

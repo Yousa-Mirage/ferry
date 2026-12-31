@@ -232,6 +232,7 @@ dependencies = [
  "byteorder",
  "encoding_rs",
  "flate2",
+ "hashbrown",
  "num_cpus",
  "rayon",
  "thiserror",

@@ -6,7 +6,8 @@
 //! its batches come from it, so the two can't disagree.
 
 use crate::ScanOptions;
-use crate::diagnostics::{Diagnostics, TextTally};
+use crate::diagnostics::{Diagnostics, TextFlaws, TextTally};
+use crate::distinct::DistinctTexts;
 use crate::encoding::TextEncoding;
 use crate::error::{ReadError, ReadResult};
 use crate::text_utils::up_to_nul;
@@ -82,7 +83,7 @@ pub(crate) trait ColumnDecoder {
 }
 
 /// Where the decoders of a batch record their warnings, for columns that don't
-/// have a place of their own: see [`OutputColumn::reporting_text`].
+/// have a place of their own: see [`RowDecoder::reporting_batch`].
 pub(crate) type BatchDiagnostics<'a> = Option<&'a Arc<Diagnostics>>;
 
 type NewDecoder =
@@ -164,7 +165,7 @@ impl OutputColumn {
     {
         let write = Arc::new(write);
         Self {
-            field: Field::new_dictionary(name, DataType::UInt32, DataType::Utf8View, true),
+            field: text_field(name),
             cell: field,
             new_decoder: Box::new(move |cell, rows, _| {
                 Box::new(Keyed {
@@ -192,41 +193,43 @@ impl OutputColumn {
         }
     }
 
-    /// A text column: `new_writer` makes the closure that appends each cell of
-    /// a batch, the `field` bytes of a row, to the column. The closure is per
-    /// batch, so it can hold buffers. A row too short for the cell is null.
+    /// A text column: `new_writer` makes the closure that appends the text of a
+    /// cell, the `field` bytes of a row, to those of a batch, or null, and
+    /// returns what is wrong with it, for the tally that `new_tally` makes. The
+    /// closure is per batch, so it can hold buffers. Cells that `trim` leaves
+    /// the same bytes of have the same text, so that each text is only made
+    /// once per batch: the column is a dictionary. A row too short for the cell
+    /// is null.
     pub(crate) fn text<W>(
         name: impl Into<String>,
         field: Range<usize>,
+        trim: fn(&[u8]) -> &[u8],
+        new_tally: impl Fn(BatchDiagnostics) -> TextTally + Send + Sync + 'static,
         new_writer: impl Fn() -> W + Send + Sync + 'static,
     ) -> Self
     where
-        W: FnMut(&[u8], &mut StringViewBuilder) + 'static,
-    {
-        Self::reporting_text(name, field, move |_| new_writer())
-    }
-
-    /// [`Self::text`] whose warnings go where the batch's do.
-    pub(crate) fn reporting_text<W>(
-        name: impl Into<String>,
-        field: Range<usize>,
-        new_writer: impl Fn(BatchDiagnostics) -> W + Send + Sync + 'static,
-    ) -> Self
-    where
-        W: FnMut(&[u8], &mut StringViewBuilder) + 'static,
+        W: FnMut(&[u8], &mut StringViewBuilder) -> TextFlaws + 'static,
     {
         Self {
-            field: Field::new(name, DataType::Utf8View, true),
+            field: text_field(name),
             cell: field,
             new_decoder: Box::new(move |cell, rows, diagnostics| {
                 Box::new(Text {
                     field: cell,
-                    write: new_writer(diagnostics),
-                    builder: StringViewBuilder::with_capacity(rows),
+                    trim,
+                    write: new_writer(),
+                    texts: DistinctTexts::new(rows),
+                    flawed: Vec::new(),
+                    tally: new_tally(diagnostics),
                 })
             }),
         }
     }
+}
+
+/// The field of a text column, whose cells refer to its distinct texts.
+pub(crate) fn text_field(name: impl Into<String>) -> Field {
+    Field::new_dictionary(name, DataType::UInt32, DataType::Utf8View, true)
 }
 
 struct Keyed<R, W> {
@@ -317,22 +320,41 @@ where
 
 struct Text<W> {
     field: Range<usize>,
+    trim: fn(&[u8]) -> &[u8],
     write: W,
-    builder: StringViewBuilder,
+    texts: DistinctTexts,
+    /// The codes of the texts that have flaws.
+    flawed: Vec<(u32, TextFlaws)>,
+    tally: TextTally,
 }
 
-impl<W: FnMut(&[u8], &mut StringViewBuilder)> ColumnDecoder for Text<W> {
+impl<W> ColumnDecoder for Text<W>
+where
+    W: FnMut(&[u8], &mut StringViewBuilder) -> TextFlaws,
+{
     fn push(&mut self, rows: &[u8], row_len: usize) {
         for row in rows.chunks_exact(row_len) {
-            match row.get(self.field.clone()) {
-                Some(cell) => (self.write)(cell, &mut self.builder),
-                None => self.builder.append_null(),
-            }
+            let Some(cell) = row.get(self.field.clone()) else {
+                self.texts.push_null();
+                continue;
+            };
+            self.texts.push((self.trim)(cell), |code, out| {
+                let flaws = (self.write)(cell, out);
+                if flaws != TextFlaws::default() {
+                    self.flawed.push((code, flaws));
+                }
+            });
         }
     }
 
     fn finish(mut self: Box<Self>) -> ArrayRef {
-        Arc::new(self.builder.finish())
+        if !self.flawed.is_empty() {
+            let cells = self.texts.cells_per_code();
+            for (code, flaws) in self.flawed {
+                self.tally.record(flaws, cells[code as usize]);
+            }
+        }
+        self.texts.finish()
     }
 }
 
@@ -591,28 +613,32 @@ pub(crate) fn append_text(
     }
 }
 
-/// Decodes the text of one string column of a batch, counting the values with
-/// malformed bytes.
+/// Decodes the text of the cells of a string column.
 pub(crate) struct TextDecoder {
     encoding: TextEncoding,
     buf: String,
-    tally: TextTally,
+    flaws: TextFlaws,
 }
 
 impl TextDecoder {
-    pub(crate) fn new(encoding: TextEncoding, tally: TextTally) -> Self {
+    pub(crate) fn new(encoding: TextEncoding) -> Self {
         Self {
             encoding,
             buf: String::new(),
-            tally,
+            flaws: TextFlaws::default(),
         }
     }
 
+    /// What was wrong with the text decoded since this was last asked.
+    pub(crate) fn take_flaws(&mut self) -> TextFlaws {
+        std::mem::take(&mut self.flaws)
+    }
+
     /// `bytes` before their first NUL. For formats where that isn't how a text
-    /// ends, but which ReadStat reads so all the same: it is counted.
+    /// ends, but which ReadStat reads so all the same: it is a flaw.
     pub(crate) fn up_to_nul<'a>(&mut self, bytes: &'a [u8]) -> &'a [u8] {
         let text = up_to_nul(bytes);
-        self.tally.record_after_nul(text.len() < bytes.len());
+        self.flaws.after_nul |= text.len() < bytes.len();
         text
     }
 
@@ -625,8 +651,7 @@ impl TextDecoder {
             return text;
         }
         self.buf.clear();
-        let malformed = self.encoding.decode_into(bytes, &mut self.buf);
-        self.tally.record_invalid(malformed);
+        self.flaws.invalid |= self.encoding.decode_into(bytes, &mut self.buf);
         &self.buf
     }
 }
@@ -635,6 +660,9 @@ impl TextDecoder {
 mod tests {
     use super::*;
     use crate::MissingCodeOptions;
+    use crate::diagnostics::WarningKind;
+    use crate::text_utils::trim_trailing_pad;
+    use arrow_array::StringViewArray;
     use arrow_array::cast::AsArray;
     use arrow_array::types::UInt32Type;
 
@@ -689,11 +717,19 @@ mod tests {
     #[test]
     fn rows_can_be_cut_down_to_the_cells_of_columns() {
         let column = |cell: Range<usize>| {
-            OutputColumn::text("x", cell, || {
-                |cell: &[u8], out: &mut StringViewBuilder| {
-                    out.append_value(std::str::from_utf8(cell).unwrap())
-                }
-            })
+            let tally = |_: BatchDiagnostics| TextTally::default();
+            OutputColumn::text(
+                "x",
+                cell,
+                |cell| cell,
+                tally,
+                || {
+                    |cell: &[u8], out: &mut StringViewBuilder| {
+                        out.append_value(std::str::from_utf8(cell).unwrap());
+                        TextFlaws::default()
+                    }
+                },
+            )
         };
         let decoded = |decoder: &RowDecoder, rows: &[u8]| {
             let mut batch = decoder.batch(2);
@@ -709,8 +745,57 @@ mod tests {
         assert_eq!(kept, [0..1, 2..5, 7..9, 11..15]);
         assert_eq!(decoder.row_len(), 10);
         assert_eq!(decoded(&decoder, b"023478bcdeACDEHILMNO"), expected);
-        let first = expected.column(0).as_string_view();
-        assert_eq!(first.iter().collect::<Vec<_>>(), [Some("78"), Some("HI")]);
+        let first = expected.column(0).as_dictionary::<UInt32Type>();
+        let first = first.downcast_dict::<StringViewArray>().unwrap();
+        assert_eq!(
+            first.into_iter().collect::<Vec<_>>(),
+            [Some("78"), Some("HI")]
+        );
+    }
+
+    #[test]
+    fn a_flaw_is_counted_for_each_cell_that_has_it() {
+        let new_tally = |diagnostics: BatchDiagnostics| {
+            TextTally::new(diagnostics, 0, "x", TextEncoding::UTF_8)
+        };
+        let column = OutputColumn::text("x", 0..3, trim_trailing_pad, new_tally, || {
+            let mut text = TextDecoder::new(TextEncoding::UTF_8);
+            move |cell: &[u8], out: &mut StringViewBuilder| {
+                let cell = text.up_to_nul(trim_trailing_pad(cell));
+                out.append_value(text.decode(cell));
+                text.take_flaws()
+            }
+        });
+        let decoder = RowDecoder::new(vec![column], 3);
+        let diagnostics = Arc::new(Diagnostics::new());
+        let mut batch = decoder.reporting_batch(8, Some(&diagnostics));
+        // Two are malformed, three have text after a NUL, and one has both.
+        batch.push(b"a  \xFFb a\0bab \xFFb a\0ba\0b\xFF\0b");
+        let batch = batch.finish().unwrap();
+        let column = batch.column(0).as_dictionary::<UInt32Type>();
+        let texts = column.downcast_dict::<StringViewArray>().unwrap();
+        assert_eq!(
+            texts.into_iter().flatten().collect::<Vec<_>>(),
+            [
+                "a",
+                "\u{FFFD}b",
+                "a",
+                "ab",
+                "\u{FFFD}b",
+                "a",
+                "a",
+                "\u{FFFD}"
+            ]
+        );
+        let reports = diagnostics.take();
+        let counts = reports.iter().map(|report| match &report.kind {
+            WarningKind::InvalidText { .. } => ("invalid", report.count),
+            WarningKind::TextAfterNul { .. } => ("after NUL", report.count),
+            other => panic!("{other:?}"),
+        });
+        let mut counts: Vec<_> = counts.collect();
+        counts.sort_unstable();
+        assert_eq!(counts, [("after NUL", 4), ("invalid", 3)]);
     }
 
     #[test]
