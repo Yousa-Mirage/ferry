@@ -9,7 +9,7 @@ use crate::spss::error::{Error, Result};
 use crate::spss::reader::SpssReader;
 use crate::spss::types::{Endian, Header, Metadata, SAV_MISSING_DOUBLE};
 use arrow_array::RecordBatch;
-use flate2::read::ZlibDecoder;
+use flate2::{Decompress, FlushDecompress, Status};
 use rayon::prelude::*;
 use std::collections::VecDeque;
 use std::io::{BufReader, Read, Seek, SeekFrom};
@@ -365,12 +365,17 @@ fn blocks_ahead(
 /// How many times shorter zlib can make data at most.
 const MAX_ZLIB_RATIO: usize = 1032;
 
+/// The `size` bytes that `compressed` is made from.
 fn inflate_zsav_block(compressed: &[u8], size: usize) -> Result<Vec<u8>> {
-    let mut out = Vec::with_capacity(size.min(MAX_ZLIB_RATIO * compressed.len()));
     // One byte more shows that the block is longer.
-    ZlibDecoder::new(compressed)
-        .take(size as u64 + 1)
-        .read_to_end(&mut out)?;
+    let mut out = Vec::with_capacity(size.min(MAX_ZLIB_RATIO * compressed.len()) + 1);
+    // All at once, which is faster than to read it from a decoder.
+    let status = Decompress::new(true)
+        .decompress_vec(compressed, &mut out, FlushDecompress::Finish)
+        .map_err(|e| Error::Parse(e.to_string()))?;
+    if status != Status::StreamEnd && out.len() <= size {
+        return Err(Error::unexpected_end());
+    }
     if out.len() != size {
         return Err(Error::Parse("zsav block size mismatch".to_string()));
     }
@@ -878,6 +883,7 @@ fn read_i32(bytes: &[u8], at: usize, endian: Endian) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::error::ErrorKind;
     use crate::source::InMemorySource;
     use crate::spss::columns::tests::number;
     use crate::spss::data::count_rows;
@@ -952,6 +958,36 @@ mod tests {
             &entries,
         ]
         .concat()
+    }
+
+    #[test]
+    fn a_zlib_block_must_be_whole_and_of_the_size_recorded() {
+        let block: Vec<u8> = (0..100_000u32)
+            .flat_map(|i| i.wrapping_mul(i).to_le_bytes())
+            .collect();
+        let mut encoder = ZlibEncoder::new(Vec::new(), flate2::Compression::default());
+        encoder.write_all(&block).unwrap();
+        let zlib = encoder.finish().unwrap();
+        let size = block.len();
+        let kind = |zlib: &[u8], size| inflate_zsav_block(zlib, size).unwrap_err().kind();
+
+        assert_eq!(inflate_zsav_block(&zlib, size).unwrap(), block);
+        // What follows the block isn't a part of it.
+        let longer = [&zlib[..], b"more"].concat();
+        assert_eq!(inflate_zsav_block(&longer, size).unwrap(), block);
+
+        for wrong in [0, 1, size - 1, size + 1, usize::MAX] {
+            assert_eq!(kind(&zlib, wrong), ErrorKind::Damaged, "{wrong}");
+        }
+        // The last 4 bytes are a checksum.
+        for len in [0, 1, 2, 1000, zlib.len() - 4, zlib.len() - 1] {
+            assert_eq!(kind(&zlib[..len], size), ErrorKind::TRUNCATED, "{len}");
+        }
+        for at in [0, zlib.len() - 1] {
+            let mut damaged = zlib.clone();
+            damaged[at] ^= 0xff;
+            assert_eq!(kind(&damaged, size), ErrorKind::Damaged, "{at}");
+        }
     }
 
     #[test]
