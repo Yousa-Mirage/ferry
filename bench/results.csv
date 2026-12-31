@@ -55,13 +55,13 @@
 "mixed","xpt",2000000,18,257,"3 columns","ferry",0.00769,NA
 "mixed","xpt",2000000,18,257,"3 columns","haven",0.679,NA
 "mixed","xpt",2000000,18,257,"1 thread","ferry",0.179,NA
-"mixed","zsav",2000000,18,169,"first read","ferry",0.175,604
+"mixed","zsav",2000000,18,169,"first read","ferry",0.147,605
 "mixed","zsav",2000000,18,169,"first read","haven",3.11,392
-"mixed","zsav",2000000,18,169,"full","ferry",0.142,NA
+"mixed","zsav",2000000,18,169,"full","ferry",0.129,NA
 "mixed","zsav",2000000,18,169,"full","haven",3.06,NA
-"mixed","zsav",2000000,18,169,"3 columns","ferry",0.102,NA
+"mixed","zsav",2000000,18,169,"3 columns","ferry",0.0905,NA
 "mixed","zsav",2000000,18,169,"3 columns","haven",0.642,NA
-"mixed","zsav",2000000,18,169,"1 thread","ferry",0.7,NA
+"mixed","zsav",2000000,18,169,"1 thread","ferry",0.632,NA
 "randhrs1992_2022v1","sav",45234,19880,1026,"first read","ferry",5.62,7635
 "randhrs1992_2022v1","sav",45234,19880,1026,"first read","haven",66.4,7378
 "randhrs1992_2022v1","sav",45234,19880,1026,"full","ferry",5.43,NA
