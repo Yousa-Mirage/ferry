@@ -47,14 +47,14 @@ read_data(path)
 ## Features
 
 - **Accurate**: `ferry` reads the same values as `haven`, apart from a few [deliberate type differences](#differences-from-haven).
+- **Extremely fast**: typically [10 to 40 times faster](#benchmark) than `haven`.
 - **Various formats**: SAS (`.sas7bdat`, transport `.xpt` v5/v8), Stata (`.dta` formats 102 to 119) and SPSS (`.sav`, compressed `.zsav`, portable `.por`).
-- **Reading part of a file**: a subset of columns (`col_select`, with the [selection helpers](https://tidyselect.r-lib.org/reference/language.html) of `dplyr::select()`) or a range of rows (`skip`, `n_max`).
-- **Proper types**: dates, datetimes and times become `Date`, `POSIXct` (UTC) and `hms`, including Stata's weekly to yearly periods, and SPSS durations become `difftime`; Stata `byte`/`int`/`long` are integers.
-- **Variable labels** are kept as the `label` attribute of the columns, which Positron's and RStudio's data viewer can preview.
-- **Value labels** become text (`value_labels = TRUE`) or keep their codes. SAS value labels can be read from a format catalog (`catalog_file`).
-- **Missing values**: system and extended missing values (`.a`–`.z`) are `NA`; SPSS user-defined missing values can be `NA` or kept (`user_na`). A column of codes tells which missing value each `NA` was (`missing_codes`).
-- **Text encodings**: SAS and SPSS files declare theirs; old Stata files (before Stata 14) can be read in any code page (`encoding`).
-- **Metadata** without reading the data: variable labels, display formats, value labels, user-defined missing values, SPSS measures (`read_metadata()`).
+- **Partial reading**: read only the columns and rows you need, with [tidy-select](https://tidyselect.r-lib.org/reference/language.html) support.
+- **Proper types**: dates, datetimes, times and durations come as the right R types.
+- **Variable labels** are kept, and shown by the data viewers of Positron and RStudio.
+- **Value labels** become text, or keep their codes. SAS format catalogs are supported.
+- **Missing values** of every kind are handled properly, and their original values can be kept.
+- **Metadata** can be read without the data: labels, display formats, missing values and more.
 
 ## Installation
 
