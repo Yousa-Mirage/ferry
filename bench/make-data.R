@@ -18,6 +18,11 @@
 #   text much shorter than its columns are wide, and numbers of few digits with
 #   missing values. SAS, also compressed (`-char` and `-binary`).
 
+# The results also have a real file, which isn't made here: the SPSS file of the
+# RAND HRS Longitudinal File 2022 (V1), `randhrs1992_2022v1.sav` (1 GB, 45,234
+# rows and 19,880 columns). It is free after registering at
+# https://hrsdata.isr.umich.edu/data-products/rand. Put it in `out_dir`.
+
 args <- commandArgs(trailingOnly = TRUE)
 out_dir <- if (length(args) >= 1L) {
   args[[1L]]

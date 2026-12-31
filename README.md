@@ -236,9 +236,10 @@ read_dta("old_chinese.dta", encoding = "GBK")
 `ferry` reads the same values as `haven`. The tests compare the two on
 over 1,200 files, written by many programs and versions, including those
 of the test suites of
-[`haven`](https://github.com/tidyverse/haven/tree/464867bb038fe05016ad9adc93cb432aada30337/tests/testthat)
+[`haven`](https://github.com/tidyverse/haven/tree/464867bb038fe05016ad9adc93cb432aada30337/tests/testthat),
+[`ReadStat`](https://github.com/WizardMac/ReadStat/tree/b076cefccfe0f9c5fbbc5e2b0a84105936b8db41/src/test),
 and
-[`ReadStat`](https://github.com/WizardMac/ReadStat/tree/b076cefccfe0f9c5fbbc5e2b0a84105936b8db41/src/test).
+[`polars_readstat`](https://github.com/Yousa-Mirage/ferry/releases/tag/test-data-1).
 
 These differences are on purpose:
 
@@ -268,41 +269,48 @@ about how `ferry` reads rarer kinds of data.
 
 ## Benchmark
 
-Median time in seconds to read whole files written by `haven`, as the
-first read of an R session, on Apple M5, with R version 4.6.2
-(2026-10-29), `ferry` 0.1.0 and `haven` 2.6.1:
+Mean time of 3 runs in seconds to read whole files, as the first read of
+an R session, on Apple M5, with R version 4.6.2 (2026-10-29), `ferry`
+0.1.0 and `haven` 2.6.1:
 
-| File                     | Size (MB) | Rows × columns | haven | ferry | Speedup |
-|:-------------------------|----------:|---------------:|------:|------:|--------:|
-| clinical-binary.sas7bdat |        61 |   600,000 × 10 |  1.30 |  0.10 |     14× |
-| clinical-char.sas7bdat   |        57 |   600,000 × 10 |  1.30 |  0.09 |     14× |
-| clinical.sas7bdat        |       452 |   600,000 × 10 |  1.40 |  0.10 |     14× |
-| clinical.xpt             |       446 |   600,000 × 10 |  1.49 |  0.10 |     16× |
-| mixed.dta                |       179 | 2,000,000 × 18 |  2.79 |  0.17 |     17× |
-| mixed.sas7bdat           |       260 | 2,000,000 × 18 |  3.02 |  0.16 |     19× |
-| mixed.sav                |       287 | 2,000,000 × 18 |  2.87 |  0.25 |     11× |
-| mixed.xpt                |       257 | 2,000,000 × 18 |  3.39 |  0.15 |     23× |
-| mixed.zsav               |       169 | 2,000,000 × 18 |  3.20 |  0.33 |     10× |
-| strings.dta              |       549 |  1,000,000 × 4 |  1.39 |  0.21 |      6× |
-| strings.sas7bdat         |       558 |  1,000,000 × 4 |  1.45 |  0.21 |      7× |
-| strings.sav              |       538 |  1,000,000 × 4 |  2.75 |  0.29 |      9× |
-| wide.dta                 |       297 | 20,000 × 2,000 |  2.19 |  0.16 |     13× |
-| wide.sas7bdat            |       313 | 20,000 × 2,000 |  2.50 |  0.27 |      9× |
-| wide.sav                 |       333 | 20,000 × 2,000 |  2.36 |  0.29 |      8× |
+| File                     | Size (MB) |  Rows × columns | haven | ferry | Speedup |
+|:-------------------------|----------:|----------------:|------:|------:|--------:|
+| randhrs1992_2022v1.sav   |      1026 | 45,234 × 19,880 | 66.40 |  6.25 |     11× |
+| clinical.sas7bdat        |       452 |    600,000 × 10 |  1.29 |  0.09 |     15× |
+| clinical.xpt             |       446 |    600,000 × 10 |  1.45 |  0.08 |     18× |
+| clinical-binary.sas7bdat |        61 |    600,000 × 10 |  1.26 |  0.08 |     15× |
+| clinical-char.sas7bdat   |        57 |    600,000 × 10 |  1.28 |  0.09 |     14× |
+| mixed.dta                |       179 |  2,000,000 × 18 |  2.76 |  0.16 |     17× |
+| mixed.sas7bdat           |       260 |  2,000,000 × 18 |  2.70 |  0.14 |     20× |
+| mixed.sav                |       287 |  2,000,000 × 18 |  2.86 |  0.17 |     16× |
+| mixed.xpt                |       257 |  2,000,000 × 18 |  3.37 |  0.14 |     25× |
+| mixed.zsav               |       169 |  2,000,000 × 18 |  3.11 |  0.24 |     13× |
+| strings.dta              |       549 |   1,000,000 × 4 |  1.34 |  0.20 |      7× |
+| strings.sas7bdat         |       558 |   1,000,000 × 4 |  1.39 |  0.20 |      7× |
+| strings.sav              |       538 |   1,000,000 × 4 |  2.64 |  0.23 |     12× |
+| wide.dta                 |       297 |  20,000 × 2,000 |  2.09 |  0.16 |     13× |
+| wide.sas7bdat            |       313 |  20,000 × 2,000 |  2.06 |  0.17 |     12× |
+| wide.sav                 |       333 |  20,000 × 2,000 |  2.14 |  0.28 |      8× |
 
-`ferry` is 6 to 23 times faster than `haven` at the first read of a
-whole file. Reading a file again in the same session, it is 9 to 76
-times faster, and 4 to 81 times faster at reading 3 of the columns.
+`ferry` is 7 to 25 times faster than `haven` at the first read of a
+whole file. Reading a file again in the same session, it is 8 to 67
+times faster, and 5 to 93 times faster at reading 3 of the columns.
 
 It needs more memory while it reads most of these files: the peak of the
-R session is up to 2.3 times that with `haven`.
+R session is up to 2.5 times that with `haven`, and 1.1 times for the
+largest file (8.0 and 7.4 GB).
 
-`mixed` is typical survey data (numbers, integer codes, short strings, a
-date, a labelled column); `wide` has 2,000 columns; `strings` has 3 long
-text columns; `clinical` is laboratory data of clinical trials, with
-text much shorter than its columns are wide, also in compressed SAS
-files (`-char`, `-binary`). For more information about the benchmark,
-see [`bench/`](https://github.com/Yousa-Mirage/ferry/tree/main/bench).
+`randhrs1992_2022v1` is a real file, the [RAND HRS Longitudinal File
+2022
+(V1)](https://www.rand.org/well-being/social-and-behavioral-policy/portfolios/aging-longevity/dataprod/hrs-data.html),
+a survey with thousands of labelled variables. The others were written
+by `haven`: `mixed` is typical survey data (numbers, integer codes,
+short strings, a date, a labelled column); `wide` has 2,000 columns;
+`strings` has 3 long text columns; `clinical` is laboratory data of
+clinical trials, with text much shorter than its columns are wide, also
+in compressed SAS files (`-char`, `-binary`). For more information about
+the benchmark, see
+[`bench/`](https://github.com/Yousa-Mirage/ferry/tree/main/bench).
 
 ## Acknowledgements
 

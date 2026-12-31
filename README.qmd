@@ -148,7 +148,7 @@ read_dta("old_chinese.dta", encoding = "GBK")
 
 ## Differences from `haven`
 
-`ferry` reads the same values as `haven`. The tests compare the two on over 1,200 files, written by many programs and versions, including those of the test suites of [`haven`](https://github.com/tidyverse/haven/tree/464867bb038fe05016ad9adc93cb432aada30337/tests/testthat) and [`ReadStat`](https://github.com/WizardMac/ReadStat/tree/b076cefccfe0f9c5fbbc5e2b0a84105936b8db41/src/test).
+`ferry` reads the same values as `haven`. The tests compare the two on over 1,200 files, written by many programs and versions, including those of the test suites of [`haven`](https://github.com/tidyverse/haven/tree/464867bb038fe05016ad9adc93cb432aada30337/tests/testthat), [`ReadStat`](https://github.com/WizardMac/ReadStat/tree/b076cefccfe0f9c5fbbc5e2b0a84105936b8db41/src/test), and [`polars_readstat`](https://github.com/Yousa-Mirage/ferry/releases/tag/test-data-1).
 
 These differences are on purpose:
 
@@ -191,13 +191,19 @@ wide <- reshape(
     "rows",
     "columns",
     "reader",
-    "seconds"
+    "seconds",
+    "memory_mb"
   )],
   idvar = c("dataset", "format", "size_mb", "rows", "columns"),
   timevar = "reader",
   direction = "wide"
 )
 names(wide) <- sub("^seconds[.]", "", names(wide))
+# The real file first.
+is_real <- startsWith(wide$dataset, "randhrs")
+wide <- wide[order(!is_real), ]
+real <- wide[1, ]
+more_memory <- max(wide$memory_mb.ferry / wide$memory_mb.haven)
 speedup <- function(a, b) sprintf("%.0f×", a / b)
 fmt <- function(x) sprintf("%.2f", x)
 table <- data.frame(
@@ -232,7 +238,7 @@ range_again <- range(full$seconds.haven / full$seconds.ferry)
 range_cols <- range(cols$seconds.haven / cols$seconds.ferry)
 ```
 
-Median time in seconds to read whole files written by `haven`, as the first read of an R session, on `r session[["cpu"]]`, with `r session[["r"]]`, `ferry` `r session[["ferry"]]` and `haven` `r session[["haven"]]`:
+Mean time of 3 runs in seconds to read whole files, as the first read of an R session, on `r session[["cpu"]]`, with `r session[["r"]]`, `ferry` `r session[["ferry"]]` and `haven` `r session[["haven"]]`:
 
 ```{r}
 #| echo: false
@@ -241,9 +247,9 @@ knitr::kable(table, align = "lrrrrr")
 
 `ferry` is `r sprintf("%.0f to %.0f", range_speedup[1], range_speedup[2])` times faster than `haven` at the first read of a whole file. Reading a file again in the same session, it is `r sprintf("%.0f to %.0f", range_again[1], range_again[2])` times faster, and `r sprintf("%.0f to %.0f", range_cols[1], range_cols[2])` times faster at reading 3 of the columns.
 
-It needs more memory while it reads most of these files: the peak of the R session is up to 2.3 times that with `haven`.
+It needs more memory while it reads most of these files: the peak of the R session is up to `r sprintf("%.1f", more_memory)` times that with `haven`, and `r sprintf("%.1f", real$memory_mb.ferry / real$memory_mb.haven)` times for the largest file (`r sprintf("%.1f", real$memory_mb.ferry / 1000)` and `r sprintf("%.1f", real$memory_mb.haven / 1000)` GB).
 
-`mixed` is typical survey data (numbers, integer codes, short strings, a date, a labelled column); `wide` has 2,000 columns; `strings` has 3 long text columns; `clinical` is laboratory data of clinical trials, with text much shorter than its columns are wide, also in compressed SAS files (`-char`, `-binary`). For more information about the benchmark, see [`bench/`](https://github.com/Yousa-Mirage/ferry/tree/main/bench).
+`randhrs1992_2022v1` is a real file, the [RAND HRS Longitudinal File 2022 (V1)](https://www.rand.org/well-being/social-and-behavioral-policy/portfolios/aging-longevity/dataprod/hrs-data.html), a survey with thousands of labelled variables. The others were written by `haven`: `mixed` is typical survey data (numbers, integer codes, short strings, a date, a labelled column); `wide` has 2,000 columns; `strings` has 3 long text columns; `clinical` is laboratory data of clinical trials, with text much shorter than its columns are wide, also in compressed SAS files (`-char`, `-binary`). For more information about the benchmark, see [`bench/`](https://github.com/Yousa-Mirage/ferry/tree/main/bench).
 
 ## Acknowledgements
 
