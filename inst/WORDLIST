@@ -3,12 +3,10 @@ CMD
 Codecov
 FFFD
 Labelled
-MacArabic
 NUL
-Polars
+NULs
 RStudio
-RStudio's
-ReadStat
+SAS's
 SAS’s
 Stata
 Stata's
@@ -18,11 +16,8 @@ dta
 labelled
 pak
 parsers
-polars
 por
-pre
 randhrs
-readstat
 reimplementation
 sas
 sav
