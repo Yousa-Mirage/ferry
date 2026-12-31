@@ -39,7 +39,8 @@ tryCatch(
     pkgdown::build_site(
       preview = FALSE,
       devel = TRUE,
-      lazy = TRUE,
+      # Pages whose source didn't change have the navigation bar too.
+      lazy = FALSE,
       install = FALSE
     )
   },
