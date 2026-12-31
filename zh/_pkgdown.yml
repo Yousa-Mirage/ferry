@@ -1,0 +1,48 @@
+# What differs from ../_pkgdown.yml, for tools/build-site-zh.R.
+url: https://ferry.yousa-mirage.com/zh/
+
+lang: zh_CN
+
+home:
+  title: 快速读取 SAS、Stata 和 SPSS 文件
+  description: >
+    用 Rust 编写的多线程解析器把 SAS、Stata 和 SPSS 文件读取为 tibble，速度通常是 haven 的 10 倍以上。
+  sidebar:
+    structure: [links, license, citation, authors, dev, toc]
+
+navbar:
+  structure:
+    left: [guide, vignettes, reference, news]
+    right: [search, english, github]
+  components:
+    english:
+      text: English
+      href: ../index.html
+    guide:
+      text: 使用指南
+      menu:
+        - text: 安装
+          href: index.html#安装
+        - text: 用法
+          href: index.html#用法
+        - text: 读取元数据
+          href: index.html#读取元数据
+        - text: 各格式的专用选项
+          href: index.html#各格式的专用选项
+        - text: 与 haven 的区别
+          href: index.html#与-haven-的区别
+        - text: 性能测试
+          href: index.html#性能测试
+    vignettes:
+      text: 文章
+      menu:
+        - text: 细节与特殊情况
+          href: articles/details.html
+        - text: 性能测试
+          href: articles/benchmark.html
+    reference:
+      text: 函数参考
+      href: ../reference/index.html
+    news:
+      text: 更新日志
+      href: ../news/index.html

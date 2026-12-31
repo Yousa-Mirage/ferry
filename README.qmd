@@ -31,6 +31,8 @@ knitr::opts_chunk$set(
 
 <!-- badges: end -->
 
+English | [中文](https://ferry.yousa-mirage.com/zh/)
+
 </div>
 
 `ferry` (“渡船” in Chinese) reads SAS, Stata and SPSS data files into tibbles, typically **more than 10 times faster** than [`haven`](https://haven.tidyverse.org) (“避风港” in Chinese). The files are parsed in Rust, on several threads.

@@ -18,6 +18,7 @@
 # statistics.
 /NAMESPACE linguist-generated
 /README.md linguist-generated
+/zh/README.md linguist-generated
 /man/*.Rd linguist-generated
 /R/000-wrappers.R linguist-generated
 /src/init.c linguist-generated

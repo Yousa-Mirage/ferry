@@ -19,6 +19,8 @@ MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.or
 
 <!-- badges: end -->
 
+English \| [中文](https://ferry.yousa-mirage.com/zh/)
+
 </div>
 
 `ferry` (“渡船” in Chinese) reads SAS, Stata and SPSS data files into

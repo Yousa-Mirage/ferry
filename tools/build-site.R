@@ -18,6 +18,9 @@ callr::rcmd(
 Sys.setenv(R_LIBS = paste(.libPaths(), collapse = .Platform$path.sep))
 
 quarto::quarto_render("README.qmd", quiet = TRUE)
+quarto::quarto_render("zh/README.qmd", quiet = TRUE)
+# Or the search of the English pages would find those of the last build.
+unlink("docs/zh", recursive = TRUE)
 
 restore_agents <- function() {
   if (file.exists(hidden_agents_path) && !file.exists(agents_path)) {
@@ -51,3 +54,5 @@ unlink("docs/AGENTS.html")
 unlink("docs/dev/AGENTS.html")
 unlink("docs/AGENTS.md")
 unlink("docs/dev/AGENTS.md")
+
+source("tools/build-site-zh.R")

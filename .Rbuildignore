@@ -23,6 +23,7 @@
 ^jarl\.toml$
 ^justfile$
 ^tools/build-site\.R$
+^tools/build-site-zh\.R$
 ^tools/checks$
 ^tools/download-fixtures\.R$
 ^tools/readstat-cases$
@@ -34,3 +35,4 @@
 ^\.github$
 ^\.gitattributes$
 ^vignettes$
+^zh$

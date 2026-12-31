@@ -1,0 +1,94 @@
+---
+title: "细节与特殊情况"
+---
+
+读取大多数文件都不需要了解本页的内容：直接用 `read_data()` 的默认设置就可以。
+
+如果读取结果出乎意料，或者某个文件需要特别处理，再来看这一页。这里说明 `ferry` 如何转换不常见的日期、数值、文本和缺失值，旧的 Stata 文件该选哪种编码，以及各种警告和错误的含义。
+
+## 日期和时间
+
+- **时区**：文件中保存的是时钟时间，不带时区。`ferry` 与 `haven` 一样以 UTC 返回，因此无论你的电脑在哪个时区，看到的时钟时间都相同。
+- **Stata 的 `%tc`**：这种列始终是日期时间，即使它的显示格式只显示一天中的时间。
+- **Stata 的 `%tC`**：这种日期时间还计入了闰秒，而 R 不计。`ferry` 会像 Stata 的 `cofC()` 那样去掉闰秒，得到时钟显示的时间。
+- **Stata 的 `%tw`、`%tm`、`%tq`、`%th` 和 `%ty`**：周、月、季度、半年和年会转换为该时期第一天的 `Date`。
+
+## 数值
+
+Stata 的 `byte`、`int` 和 `long` 在 R 中是整数。例外是 Stata 8 之前的文件中的 `long`，它们会成为双精度浮点数：在这些文件中 -2147483648 是有效值，而 R 的整数无法表示它。
+
+## 文本
+
+- **末尾的空格**：SAS 和 SPSS 会用空格把字符串补齐，因此 `ferry` 会去掉末尾的空格，只含空格的字符串就是空字符串。Stata 不会补空格，因此它的字符串末尾的空格会保留。
+- **无效的文本**：在文件编码中无效的字节会替换为替换字符（U+FFFD），并给出警告。如果只是字符串的最后一个字符不完整，也就是它在列宽处被截断，那么会与 `haven` 一样直接去掉它，不给警告。
+- **NUL 字节**：R 的文本中不能有 NUL，因此文本会在第一个 NUL 处结束。对于 UTF-8 编码的 SPSS 文件，则只去掉 NUL 本身。
+
+## 旧 Stata 文件的编码
+
+Stata 14 之前的文件不记录文本使用的编码。`ferry` 按 Windows-1252 读取，这适用于西欧语言 Windows 系统上的大多数文件。对于其他文件，请设置 `encoding`：
+
+- 来自中文、日文等系统的文件：`"GBK"`、`"Big5"`、`"Shift_JIS"`。
+- 带重音的字母变成了成对的奇怪字符：`"UTF-8"`。有些程序会把 UTF-8 文本写入旧格式，例如 `haven::write_dta(version = 13)`。
+
+## SAS 文件
+
+- **值标签**：如果格式目录中有与某一列的显示格式同名的格式，这一列就会使用它的标签。
+- **已删除的行**：与 SAS 一样，被 SAS 标记为已删除的行不会读取。
+
+## 是哪一种缺失值？
+
+文件中可以有多种缺失值，它们在 R 中都是 `NA`。使用 `missing_codes` 时，会增加一列 `<列名>_missing` 来区分它们：
+
+| 缺失值 | 代码 |
+|---|---|
+| Stata 的 `.a` 到 `.z` | `".a"` 到 `".z"` |
+| SAS 的 `.A` 到 `.Z` 和 `._` | `".A"` 到 `".Z"` 和 `"._"` |
+| SPSS 的用户自定义缺失值 | 原来的值，例如 `"-99"` |
+| 系统缺失值 | `NA` |
+
+这些代码的标签可以用 `read_metadata()` 查看：Stata 和 SAS 的在 `missing_labels` 中，SPSS 的在 `value_labels` 中。
+
+## 警告
+
+如果文件损坏，或者其中有些内容无法准确读取，`ferry` 会尽量读取，并对每一类问题各给出一次警告。这些警告都属于 `ferry_warning` 类，并另有一个类表示具体的问题：
+
+| 类 | 问题 |
+|---|---|
+| `ferry_warning_invalid_text` | 文本在文件的编码中无效。 |
+| `ferry_warning_text_after_nul` | 文本中有 NUL 字节，其后的内容被舍去。 |
+| `ferry_warning_missing_long_text` | Stata 文件中缺少一些长字符串（strL），它们会成为 `NA`。 |
+| `ferry_warning_unsupported_encoding` | SAS 或 SPSS 文件的编码未知或不受支持，因此改用了另一种编码。 |
+| `ferry_warning_column_text_out_of_range` | SAS 列的名称、格式或标签已损坏，可能有误；列是否为日期或时间也可能判断错误。 |
+| `ferry_warning_unreadable_catalog_blocks` | SAS 格式目录的一部分已损坏，可能缺少一些值标签。 |
+| `ferry_warning_corrupt_row_length` | 压缩的 SAS 行已损坏，其中的值可能有误。 |
+
+在代码中可以根据类来处理警告，例如一有问题就停止：
+
+```{r}
+#| eval: false
+withCallingHandlers(
+  read_data("data.sas7bdat"),
+  ferry_warning = \(w) stop(conditionMessage(w), call. = FALSE)
+)
+```
+
+## 错误
+
+如果文件无法读取，错误属于 `ferry_error` 类，并另有一个类表示具体的原因：
+
+| 类 | 问题 |
+|---|---|
+| `ferry_error_truncated` | 文件不完整，例如下载时中断了。 |
+| `ferry_error_wrong_format` | 文件的格式与读取时使用的格式不符。 |
+| `ferry_error_unsupported_version` | 文件格式的版本比 `ferry` 支持的更新。 |
+| `ferry_error_damaged` | 文件中有不符合格式规定的内容，或 `ferry` 不认识的内容。 |
+| `ferry_error_unknown_column` | `col_select` 或 `missing_codes` 指定了文件中没有的列。 |
+| `ferry_error_repeated_column` | 文件中有多个同名的列。 |
+| `ferry_error_no_missing_codes` | `missing_codes` 指定的列不可能有缺失值代码。 |
+| `ferry_error_missing_codes_name` | 文件中已有一列与 `missing_codes` 要增加的列同名。 |
+| `ferry_error_too_many_rows` | 文件的行数超过了数据框的上限。 |
+| `ferry_error_text_too_long` | 某个文本太长，R 无法容纳。 |
+| `ferry_error_system` | 操作系统无法读取文件，例如没有权限。 |
+| `ferry_error_bug` | `ferry` 自身出了问题。 |
+
+错误的 `detail` 字段记录了 `ferry` 具体遇到了什么。报告问题时请附上它：出错后运行 `rlang::last_error()$detail` 就能得到。
