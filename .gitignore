@@ -40,3 +40,10 @@ tests/testthat/fixtures.lock
 # What testthat leaves of failed tests
 tests/testthat/_problems
 tests/testthat/testthat-problems.rds
+
+# Quarto writes these when it renders the articles
+vignettes/**/.gitignore
+vignettes/articles/*_files
+
+# Quarto writes this while it renders README.qmd
+README.rmarkdown

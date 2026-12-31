@@ -2,8 +2,13 @@
 title: "Details and edge cases"
 ---
 
-What `ferry` does with rarer kinds of data. Most files need none of this: see
-`?read_data` for how to read a file.
+You can read most files without knowing anything on this page: `read_data()`
+handles them with its default settings.
+
+This page is for when a result surprises you, or a file needs special care. It
+explains how `ferry` converts unusual dates, numbers, text and missing values,
+which encoding to choose for an old Stata file, and what the warnings and errors
+mean.
 
 ## Dates and times
 
