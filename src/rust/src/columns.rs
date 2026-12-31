@@ -3,13 +3,16 @@
 //! R can only be called from the main thread. So that thread allocates the
 //! vectors, hands each batch to a worker thread with the parts of them its
 //! rows go to, and creates the R strings: the workers write the numbers. Text
-//! comes as a dictionary, so that each string is only created once per batch.
+//! comes as a dictionary, so that each string is only created once per batch,
+//! and those of the batches before are looked up, which is faster than to have
+//! R find them.
 
+use std::cell::Cell;
 use std::mem::MaybeUninit;
-use std::ops::Range;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::mpsc::channel;
 
+use ahash::RandomState;
 use arrow_array::cast::AsArray;
 use arrow_array::types::{
     ArrowPrimitiveType, Float32Type, Float64Type, Int8Type, Int16Type, Int32Type, Int64Type,
@@ -18,10 +21,13 @@ use arrow_array::types::{
 use arrow_array::{Array, ArrayRef, DictionaryArray, RecordBatch, StringViewArray};
 use arrow_schema::{DataType, Field, Fields};
 use ferry_core::{Batches, ReadError, TimeKind, label_of_field};
+use hashbrown::HashTable;
 use savvy::{
     NotAvailableValue, OwnedIntegerSexp, OwnedListSexp, OwnedRealSexp, OwnedStringSexp, Sexp,
 };
-use savvy_ffi::{INTEGER, R_NaString, R_NilValue, REAL, Rf_mkCharLenCE, SET_STRING_ELT, SEXP};
+use savvy_ffi::{
+    INTEGER, R_CHAR, R_NaString, R_NilValue, REAL, Rf_mkCharLenCE, SET_STRING_ELT, SEXP,
+};
 
 use crate::error::Failure;
 use crate::interrupts::Interrupts;
@@ -194,7 +200,10 @@ fn fill(
     let mut texts = Vec::new();
     for vector in vectors {
         if let Vector::Text(x) = vector {
-            texts.push(x);
+            texts.push(TextVector {
+                vector: x,
+                known: KnownStrings::default(),
+            });
             unfilled.push(Slot::Text);
         } else {
             unfilled.push(vector.slot());
@@ -363,12 +372,15 @@ struct EncodedText {
     /// For each row, 0 if it is missing, or the 1-based position in `values`
     /// of its value.
     codes: Vec<u32>,
+    /// The hashes of `values`. None if most rows have a text of their own, as
+    /// those of later batches will have others then.
+    hashes: Vec<u64>,
 }
 
 impl EncodedText {
     fn new(column: &DictionaryArray<UInt32Type>) -> Self {
         let keys = column.keys();
-        let codes = match keys.nulls() {
+        let codes: Vec<u32> = match keys.nulls() {
             None => keys.values().iter().map(|key| key + 1).collect(),
             Some(nulls) => {
                 let keys = keys.values().iter().zip(nulls);
@@ -376,9 +388,96 @@ impl EncodedText {
                     .collect()
             }
         };
+        let values = column.values().as_string_view().clone();
+        let hashes = if values.len() <= codes.len() / 2 {
+            // The same for every batch.
+            let hasher = RandomState::with_seeds(1, 2, 3, 4);
+            let hashes = (0..values.len()).map(|i| hasher.hash_one(values.value(i)));
+            hashes.collect()
+        } else {
+            Vec::new()
+        };
         Self {
-            values: column.values().as_string_view().clone(),
+            values,
             codes,
+            hashes,
+        }
+    }
+}
+
+/// The vector of a text column, and the strings it has so far.
+struct TextVector<'a> {
+    vector: &'a mut OwnedStringSexp,
+    known: KnownStrings,
+}
+
+/// The R strings of a text column, to look up instead of creating them again.
+/// They are in its vector, which protects them from the garbage collector.
+#[derive(Default)]
+struct KnownStrings {
+    strings: HashTable<KnownString>,
+    /// Whether later batches had mostly other text, so that it isn't worth it.
+    given_up: bool,
+}
+
+struct KnownString {
+    hash: u64,
+    string: SEXP,
+    /// Its bytes, which stay where they are as long as the string.
+    start: *const u8,
+    len: usize,
+}
+
+impl KnownStrings {
+    /// The string of each value of `text`, null if it isn't known.
+    fn find(&mut self, text: &EncodedText) -> Vec<Cell<SEXP>> {
+        let n = text.values.len();
+        if self.strings.is_empty() || text.hashes.is_empty() {
+            return vec![Cell::new(std::ptr::null_mut()); n];
+        }
+        let mut found = 0;
+        let strings = text.hashes.iter().enumerate().map(|(i, &hash)| {
+            let value = text.values.value(i).as_bytes();
+            let known = self.strings.find(hash, |known| {
+                // SAFETY: the string is protected, and has so many bytes.
+                known.hash == hash
+                    && value == unsafe { std::slice::from_raw_parts(known.start, known.len) }
+            });
+            Cell::new(known.map_or(std::ptr::null_mut(), |known| {
+                found += 1;
+                known.string
+            }))
+        });
+        let strings = strings.collect();
+        if found < n / 2 {
+            *self = Self {
+                strings: HashTable::new(),
+                given_up: true,
+            };
+        }
+        strings
+    }
+
+    /// Add the `strings` of the values of `text` that `find()` didn't know,
+    /// which are in the column's vector by now. Those that are null aren't used
+    /// by any row.
+    fn add(&mut self, text: &EncodedText, unknown: &[usize], strings: &[Cell<SEXP>]) {
+        if self.given_up || text.hashes.is_empty() {
+            return;
+        }
+        for &i in unknown {
+            let (hash, string) = (text.hashes[i], strings[i].get());
+            if string.is_null() {
+                continue;
+            }
+            let known = KnownString {
+                hash,
+                string,
+                // SAFETY: it is a string.
+                start: unsafe { R_CHAR(string) }.cast(),
+                len: text.values.value(i).len(),
+            };
+            self.strings.insert_unique(hash, known, |known| known.hash);
         }
     }
 }
@@ -386,44 +485,47 @@ impl EncodedText {
 /// Write the text columns of a batch, whose first row is `first_row`, into
 /// `vectors`.
 fn write_text(
-    vectors: &mut [&mut OwnedStringSexp],
+    vectors: &mut [TextVector],
     first_row: usize,
     texts: &[EncodedText],
 ) -> Result<(), Failure> {
     /// A text column to write.
     struct Column<'a> {
         vector: SEXP,
-        /// Its distinct values, as a part of `distinct`.
-        distinct: Range<usize>,
         codes: &'a [u32],
+        /// Its distinct values: where the bytes of each start, and how many.
+        values: Vec<(*const u8, i32)>,
+        /// The R string of each value, null until it is known.
+        strings: Vec<Cell<SEXP>>,
+        /// The values whose string wasn't known before.
+        unknown: Vec<usize>,
     }
 
-    let mut distinct = Vec::new();
     let mut columns = Vec::with_capacity(texts.len());
-    let mut most_distinct = 0;
-    for (vector, text) in vectors.iter().zip(texts) {
-        if first_row + text.codes.len() > vector.len() {
+    for (to, text) in vectors.iter_mut().zip(texts) {
+        if first_row + text.codes.len() > to.vector.len() {
             return Err(Failure::Bug("a text column is too long".to_string()));
         }
-        let start = distinct.len();
-        for i in 0..text.values.len() {
+        let values = (0..text.values.len()).map(|i| {
             // The one of rows without text is empty.
             let value = text.values.value(i);
             let len = i32::try_from(value.len()).map_err(|_| Failure::TextTooLong)?;
-            distinct.push((value.as_ptr(), len));
-        }
-        most_distinct = most_distinct.max(text.values.len());
+            Ok((value.as_ptr(), len))
+        });
+        let values = values.collect::<Result<_, Failure>>()?;
+        let strings = to.known.find(text);
+        let unknown = strings.iter().enumerate();
+        let unknown = unknown.filter_map(|(i, string)| string.get().is_null().then_some(i));
         columns.push(Column {
-            vector: vector.inner(),
-            distinct: start..distinct.len(),
+            vector: to.vector.inner(),
             codes: &text.codes,
+            values,
+            unknown: unknown.collect(),
+            strings,
         });
     }
 
-    // The R string of each code of a column, null until it is created.
-    let mut strings: Vec<SEXP> = vec![std::ptr::null_mut(); most_distinct + 1];
-    let strings = strings.as_mut_ptr();
-    let (columns, distinct) = (columns.as_slice(), distinct.as_slice());
+    let to_write = columns.as_slice();
     // SAFETY: This is R's main thread. An R error jumps out of the closure,
     // which owns nothing. Rows are within their vectors, as checked above, and
     // codes at most the number of distinct values. Nothing else protects a new
@@ -435,23 +537,31 @@ fn write_text(
     // have the garbage collector run most of the time.
     unsafe {
         savvy::unwind_protect(|| {
-            strings.write(R_NaString);
-            for column in columns {
-                let distinct = distinct.as_ptr().add(column.distinct.start);
-                strings.add(1).write_bytes(0, column.distinct.len());
+            for column in to_write {
+                let values = column.values.as_ptr();
+                let strings = column.strings.as_ptr();
                 for (i, &code) in column.codes.iter().enumerate() {
-                    let code = code as usize;
-                    let mut string = strings.add(code).read();
-                    if string.is_null() {
-                        let (start, len) = distinct.add(code - 1).read();
-                        string = Rf_mkCharLenCE(start.cast(), len, savvy_ffi::cetype_t_CE_UTF8);
-                        strings.add(code).write(string);
-                    }
+                    let string = if code == 0 {
+                        R_NaString
+                    } else {
+                        let value = code as usize - 1;
+                        let known = &*strings.add(value);
+                        let mut string = known.get();
+                        if string.is_null() {
+                            let (start, len) = values.add(value).read();
+                            string = Rf_mkCharLenCE(start.cast(), len, savvy_ffi::cetype_t_CE_UTF8);
+                            known.set(string);
+                        }
+                        string
+                    };
                     SET_STRING_ELT(column.vector, (first_row + i) as isize, string);
                 }
             }
             R_NilValue
         })?;
+    }
+    for ((to, text), column) in vectors.iter_mut().zip(texts).zip(&columns) {
+        to.known.add(text, &column.unknown, &column.strings);
     }
     Ok(())
 }
@@ -471,6 +581,19 @@ mod tests {
         let values = StringViewArray::from_iter_values(["a", "b"]);
         let column = DictionaryArray::new(keys, std::sync::Arc::new(values));
         assert_eq!(EncodedText::new(&column).codes, [2, 0, 1, 2]);
+    }
+
+    #[test]
+    fn only_text_that_rows_repeat_is_hashed() {
+        let hashes = |keys: Vec<u32>| {
+            let values = StringViewArray::from_iter_values(["a", "b"]);
+            let column = DictionaryArray::new(keys.into(), std::sync::Arc::new(values));
+            EncodedText::new(&column).hashes
+        };
+        assert_eq!(hashes(vec![0, 1, 1]), []);
+        let repeated = hashes(vec![0, 1, 1, 0]);
+        assert_eq!(repeated.len(), 2);
+        assert_eq!(hashes(vec![1, 0, 1, 0, 1]), repeated);
     }
 
     #[test]
