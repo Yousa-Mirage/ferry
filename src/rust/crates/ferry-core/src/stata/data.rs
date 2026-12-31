@@ -15,6 +15,7 @@ use crate::stata::dates::{
 };
 use crate::stata::error::{Error, Result};
 use crate::stata::io::read_tag;
+use crate::stata::metadata::value_label_code;
 use crate::stata::reader::StataReader;
 use crate::stata::strl::{StoredRows, read_strls, strl_ref};
 use crate::stata::types::{Endian, Metadata, NumericType, VarType};
@@ -23,6 +24,7 @@ use crate::stata::value::{
     read_f64_tagged, read_i8, read_i8_tagged, read_i16, read_i16_tagged, read_i32, read_i32_tagged,
 };
 use crate::times::TimeKind;
+use crate::variables::Code;
 use arrow_array::builder::StringViewBuilder;
 use arrow_array::types::{Float32Type, Float64Type, Int8Type, Int16Type, Int32Type, Int64Type};
 use std::collections::HashMap;
@@ -226,6 +228,12 @@ fn columns(
                     .filter(|_| opts.value_labels_as_strings);
                 let labels = set.and_then(|name| {
                     let labels = metadata.value_labels.get(name)?;
+                    // Missing values are null: labels of only these don't show.
+                    let is_missing =
+                        |value| matches!(value_label_code(value, cell.rules), Code::Missing(_));
+                    if !labels.is_empty() && labels.iter().all(|(v, _)| is_missing(*v)) {
+                        return None;
+                    }
                     let table = number_labels.entry(name).or_insert_with(|| {
                         let labels = labels.iter().map(|(v, l)| (f64::from(*v), l.clone()));
                         Arc::new(labels.collect())

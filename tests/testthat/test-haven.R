@@ -27,7 +27,7 @@ test_that("empty_as_na = FALSE keeps empty strings like haven", {
 })
 
 test_that("every fixture is read with its value labels like haven::as_factor() gives them", {
-  for (file in setdiff(haven_fixtures(), labels_differ_from_haven)) {
+  for (file in setdiff(haven_fixtures(), differs_from_haven)) {
     path <- fixture(file)
 
     expect_equal_data(
@@ -38,7 +38,7 @@ test_that("every fixture is read with its value labels like haven::as_factor() g
 })
 
 test_that("columns and rows of every fixture are read with their value labels like haven", {
-  for (file in setdiff(haven_fixtures(), labels_differ_from_haven)) {
+  for (file in setdiff(haven_fixtures(), differs_from_haven)) {
     path <- fixture(file)
     theirs <- read_haven(path, value_labels = TRUE)
     # Not those of names that the file has twice, which can't be selected.

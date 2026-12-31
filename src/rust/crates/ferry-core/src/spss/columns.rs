@@ -58,6 +58,7 @@ pub(crate) fn columns(
                     let new = || Arc::new(number_labels(&metadata.value_labels[i]));
                     &*number_sets.entry(i).or_insert_with(new)
                 });
+                let labels = labels.filter(|labels| labels.apply(|value| cell.is_null(value)));
                 let values = number_column(variable, cell.clone(), labels);
                 columns.push(values.with_label(label));
                 if let Some(codes_name) = codes_name {
@@ -127,6 +128,13 @@ impl NumberCell {
             Endian::Little => f64::from_le_bytes(bytes),
             Endian::Big => f64::from_be_bytes(bytes),
         };
+        self.classify(value)
+    }
+
+    /// `value`, and whether the variable defines it as missing. `None` if it is
+    /// system-missing.
+    #[inline]
+    fn classify(&self, value: f64) -> Option<(f64, bool)> {
         if matches!(
             value.to_bits(),
             SAV_MISSING_DOUBLE | SAV_LOWEST_DOUBLE | SAV_HIGHEST_DOUBLE
@@ -138,6 +146,11 @@ impl NumberCell {
             .missing_range
             .is_some_and(|(low, high)| low <= value && value <= high);
         Some((value, in_range || self.missing_values.contains(&value)))
+    }
+
+    /// Whether cells of `value` are null.
+    fn is_null(&self, value: f64) -> bool {
+        self.classify(value).is_none_or(|(_, missing)| missing)
     }
 
     /// The number of a cell, unless it is missing.

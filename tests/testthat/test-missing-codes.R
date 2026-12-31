@@ -17,7 +17,7 @@ test_that("missing_codes = TRUE adds the codes of the missing values haven keeps
 test_that("missing_codes = TRUE adds the codes next to value labels, too", {
   files <- setdiff(
     haven_fixtures(c("dta", "sas7bdat", "sav", "zsav")),
-    labels_differ_from_haven
+    differs_from_haven
   )
 
   for (file in files) {

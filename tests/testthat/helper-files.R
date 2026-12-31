@@ -83,3 +83,15 @@ local_gunzipped_fixture <- function(..., fileext, env = parent.frame()) {
 local_fixtures_dir <- function(env = parent.frame()) {
   withr::local_dir(fixture(), .local_envir = env)
 }
+
+# The path of a copy of haven's catalog tagged-na.sas7bcat, which has labels of
+# the missing values .A, "Apple", and .Z, "Zebra", in which "Zebra" is the label
+# of 5 instead. It lasts until the calling test ends.
+local_catalog_with_a_labelled_5 <- function(env = parent.frame()) {
+  path <- withr::local_tempfile(fileext = ".sas7bcat", .local_envir = env)
+  file.copy(test_file("haven", "sas", "tagged-na.sas7bcat"), path)
+  # Catalogs have numbers with the other sign.
+  z <- as.raw(c(0x00, 0x00, 0x5a, 0xff, 0xff, 0xff, 0xff, 0xff))
+  patch_file(path, z, writeBin(-5, raw(), endian = "big"))
+  path
+}

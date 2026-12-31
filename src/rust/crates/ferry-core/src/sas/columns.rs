@@ -91,8 +91,12 @@ pub(crate) fn columns(
         let values = match column.col_type {
             ColumnType::Numeric => {
                 let kind = time_kind(&column.format);
-                // Labels apply to plain numbers, not e.g. to dates.
-                let set = set.filter(|_| kind.is_none());
+                // Labels apply to plain numbers, not e.g. to dates. Missing values
+                // are null: labels of only these don't show.
+                let set = set.filter(|(_, labels)| {
+                    let is_missing = |key: &CatalogKey| matches!(key, CatalogKey::Missing(_));
+                    kind.is_none() && !labels.iter().all(|(key, _)| is_missing(key))
+                });
                 let labels = set.map(|(name, labels)| {
                     let new = || Arc::new(number_labels(labels));
                     Arc::clone(number_sets.entry(name).or_insert_with(new))

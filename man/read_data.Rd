@@ -132,6 +132,11 @@ By default, labelled values are replaced by their labels, which makes the
 column a character column. Values without a label become text: \code{2} becomes
 \code{"2"}. Use \code{value_labels = FALSE} to get the stored values instead.
 
+Numbers and dates of which only missing values have labels, such as \code{-99} for
+"refused", keep their type, as these values are read as \code{NA}. With
+\code{user_na = TRUE}, the user-defined ones of SPSS are kept, so such a column
+becomes a character column, too.
+
 SAS stores value labels in a separate file, a format catalog. To use them,
 pass its path as \code{catalog_file}.
 }

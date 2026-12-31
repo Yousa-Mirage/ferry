@@ -171,20 +171,16 @@ test_that("empty SAS strings that have a label are read as the label, like in ha
 })
 
 test_that("labels of SAS special missing values don't apply: the values are null (haven labels them)", {
-  path <- fixture("sas", "haven", "tagged-na.sas7bdat")
-  catalog <- fixture("sas", "haven", "tagged-na.sas7bcat")
-  expected <- read_haven(path, value_labels = TRUE, catalog_file = catalog)
-
-  expect_not_equal_data(
-    read_data(path, catalog_file = catalog),
-    expected
-  )
-
-  expected$x[expected$x %in% c("Apple", "Zebra")] <- NA
+  path <- test_file("haven", "sas", "tagged-na.sas7bdat")
+  catalog <- local_catalog_with_a_labelled_5()
 
   expect_equal_data(
+    read_haven(path, value_labels = TRUE, catalog_file = catalog),
+    data.frame(x = c("1", "2", "3", "4", "Zebra", "Apple", NA, NA))
+  )
+  expect_equal_data(
     read_data(path, catalog_file = catalog),
-    expected
+    data.frame(x = c("1", "2", "3", "4", "Zebra", NA, NA, NA))
   )
 })
 

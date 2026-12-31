@@ -1,5 +1,12 @@
 # ferry 0.1.1
 
+- Columns of numbers and dates keep their type if only missing values have
+  labels, such as an income of which only `-99`, "refused", has one and is
+  defined as missing. They became character columns, although no label showed,
+  as these values are read as `NA`. This changes the type of such columns by
+  default, in `read_data_arrow()` as well. With `user_na = TRUE`, columns whose
+  labels are of user-defined missing values of SPSS still become text.
+
 - `read_data_arrow()` needs much less memory for files with many thousands of
   columns, and is faster: 13 GB instead of 22 GB for one of 45,234 rows and
   19,880 columns. Their data come in a few large batches instead of hundreds of

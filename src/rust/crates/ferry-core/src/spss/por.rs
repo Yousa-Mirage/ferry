@@ -557,6 +557,12 @@ impl<'a> Labels<'a> {
     }
 }
 
+/// Whether a number is null, given the variable's `missing` values, if they are.
+fn is_null(number: f64, missing: Option<&PorMissing>) -> bool {
+    // NaN is the system-missing value.
+    number.is_nan() || missing.is_some_and(|m| m.is_missing_num(number))
+}
+
 /// Reads the values of one variable into a column.
 struct ColumnReader<'a> {
     values: Values,
@@ -570,6 +576,10 @@ struct ColumnReader<'a> {
 
 impl<'a> ColumnReader<'a> {
     fn new(var: &'a PorVariable, labels: Option<Rc<Labels<'a>>>, opts: &ScanOptions) -> Self {
+        let missing = (!opts.keep_user_missing).then_some(&var.missing);
+        let labels = labels.filter(|labels| {
+            var.is_string() || labels.numbers.apply(|value| is_null(value, missing))
+        });
         let values = if var.is_string() || labels.is_some() {
             Values::Text(Box::new(DistinctTexts::new(0)))
         } else {
@@ -580,7 +590,7 @@ impl<'a> ColumnReader<'a> {
         };
         Self {
             values,
-            missing: (!opts.keep_user_missing).then_some(&var.missing),
+            missing,
             null_if_empty: opts.missing_string_as_null,
             labels,
             buf: String::new(),
@@ -602,9 +612,7 @@ impl<'a> ColumnReader<'a> {
     }
 
     fn push_number(&mut self, number: f64) {
-        // NaN is the system-missing value.
-        let missing = number.is_nan() || self.missing.is_some_and(|m| m.is_missing_num(number));
-        let value = (!missing).then_some(number);
+        let value = (!is_null(number, self.missing)).then_some(number);
         match &mut self.values {
             Values::Float(out) => out.append_option(value),
             Values::Time(kind, out) => {

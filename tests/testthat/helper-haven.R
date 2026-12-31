@@ -17,7 +17,8 @@ haven_reader <- function(path) {
 # Read `path` with haven and strip what ferry doesn't return: the dataset's
 # label and notes, and the display formats and widths. Labelled values become
 # their codes, or with `value_labels = TRUE` their labels as by
-# haven::as_factor(). With `user_na = TRUE`, SPSS user-defined missing values
+# haven::as_factor(), unless only missing values have some: haven doesn't look
+# at which do, and gives text then, too. With `user_na = TRUE`, SPSS user-defined missing values
 # are kept; `catalog_file` gives a SAS file's value labels and `encoding` a
 # Stata file's encoding.
 read_haven <- function(
@@ -38,7 +39,12 @@ read_haven <- function(
   if (value_labels) {
     # Only columns with labels: haven also makes a column with SPSS missing
     # values but no labels "labelled".
-    df[] <- lapply(df, function(col) {
+    keep <- vapply(
+      haven_only_missing_labelled(path, df, user_na),
+      isTRUE,
+      logical(1)
+    )
+    df[!keep] <- lapply(df[!keep], function(col) {
       if (is.null(attr(col, "labels", exact = TRUE))) {
         col
       } else {
@@ -65,6 +71,29 @@ read_haven <- function(
   attr(df, "notes") <- NULL
   attr(df, "label") <- NULL
   as.data.frame(df)
+}
+
+# For each column of `df`, which haven read from `path`, whether it has numbers
+# of which only missing values have labels: Stata's and SAS's special ones, or,
+# unless `user_na`, those that the variable defines in an SPSS file.
+haven_only_missing_labelled <- function(path, df, user_na = FALSE) {
+  # haven only tells them if it keeps these values.
+  spss <- tolower(tools::file_ext(path)) %in% c("sav", "zsav", "por")
+  defined <- if (spss && !user_na) {
+    haven_reader(path)(path, user_na = TRUE, n_max = 0)
+  }
+  lapply(stats::setNames(nm = names(df)), function(name) {
+    labels <- attr(df[[name]], "labels", exact = TRUE)
+    if (!is.numeric(labels) || length(labels) == 0) {
+      return(FALSE)
+    }
+    range <- attr(defined[[name]], "na_range") %||% c(Inf, -Inf)
+    all(
+      is.na(labels) |
+        labels %in% attr(defined[[name]], "na_values") |
+        (labels >= range[[1]] & labels <= range[[2]])
+    )
+  })
 }
 
 # Display format of column `col` of a data frame haven read, or NA.
@@ -250,7 +279,3 @@ differs_from_haven <- c(
   "stata/stata9_117.dta",
   "stata/stata1_encoding_118.dta"
 )
-
-# Files whose value labels, or data, differ from haven on purpose: of
-# missing_test.dta, the label of a special missing value (see test-stata.R).
-labels_differ_from_haven <- c(differs_from_haven, "stata/missing_test.dta")

@@ -565,6 +565,12 @@ impl NumberLabels {
         (value + 0.0).to_bits()
     }
 
+    /// Whether the column is read as these labels, given which numbers are null
+    /// in it: not if only those have labels, as no cell would show one.
+    pub(crate) fn apply(&self, is_null: impl Fn(f64) -> bool) -> bool {
+        self.0.is_empty() || self.0.keys().any(|&key| !is_null(f64::from_bits(key)))
+    }
+
     /// Append the label of `value`, or the number itself if it has none.
     /// `buf` is reused between values.
     pub(crate) fn append(&self, value: f64, buf: &mut String, out: &mut StringViewBuilder) {
