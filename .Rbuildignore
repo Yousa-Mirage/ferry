@@ -38,3 +38,5 @@
 ^\.gitattributes$
 ^vignettes$
 ^zh$
+^cran-comments\.md$
+^CRAN-SUBMISSION$

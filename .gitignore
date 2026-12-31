@@ -47,3 +47,7 @@ vignettes/articles/*_files
 
 # Quarto writes this while it renders README.qmd
 README.rmarkdown
+
+# CRAN
+cran-comments.md
+CRAN-SUBMISSION
