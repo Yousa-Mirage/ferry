@@ -277,7 +277,9 @@ read_impl <- function(
     check_whole_number(threads, min = 1, call = call)
   }
 
-  format <- resolve_format(format, path, call = call)
+  # The readers of one format return tibbles.
+  suffix <- if (!as_arrow) ""
+  format <- resolve_format(format, path, suffix = suffix, call = call)
 
   catalog_path <- catalog_file
   catalog_file <- check_catalog_file(catalog_file, format, call = call)

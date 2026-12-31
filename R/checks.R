@@ -145,12 +145,17 @@ resolve_format <- function(
   ext <- tolower(tools::file_ext(path))
   format <- unname(extension_formats[ext])
   if (is.na(format)) {
+    formats <- unique(extension_formats)
     readers <- paste0("read_", c("dta", "sas", "xpt", "sav", "por"), suffix)
     cli::cli_abort(
       c(
         "Can't tell the format of {.file {path}} from its extension.",
         "i" = "Known extensions: {.val {names(extension_formats)}}.",
-        "i" = "Set {.arg {arg}}, or use {.or {.fn {readers}}}."
+        "i" = if (is.null(suffix)) {
+          "Set {.arg {arg}} to {.or {.val {formats}}}."
+        } else {
+          "Set {.arg {arg}}, or use {.or {.fn {readers}}}."
+        }
       ),
       call = call
     )

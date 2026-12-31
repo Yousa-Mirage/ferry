@@ -249,3 +249,19 @@ test_that("the warnings of a read are raised for Arrow data too", {
   )
   expect_equal(data$x, "\ufffdbc")
 })
+
+test_that("a file of an unknown format is an error that suggests no reader", {
+  withr::local_dir(withr::local_tempdir())
+  file.create("data.bin")
+  read_data_polars <- function(path, ...) {
+    read_data_arrow(path, ..., call = rlang::current_env())
+  }
+
+  expect_snapshot(
+    {
+      read_data_arrow("data.bin")
+      read_data_polars("data.bin")
+    },
+    error = TRUE
+  )
+})
