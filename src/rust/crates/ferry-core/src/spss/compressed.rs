@@ -87,7 +87,7 @@ pub(crate) fn batches(
 /// How many bytes of rows a group of batches has at most, as long as it has
 /// `MIN_GROUP_BATCHES`: a few groups are in memory at a time, and the batches
 /// of wide files are large.
-const GROUP_BYTES: usize = 128 << 20;
+const GROUP_BYTES: usize = 32 << 20;
 const MIN_GROUP_BATCHES: usize = 2;
 
 /// The rows of a batch.
