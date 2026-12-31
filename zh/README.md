@@ -195,6 +195,9 @@ tibble。[polars](https://pola-rs.github.io/r-polars/) 等使用 Arrow
 polars::as_polars_df(read_data_arrow("survey.sav"))
 ```
 
+想直接得到 Polars DataFrame，请用
+[`polarsreadstat`](https://polarsreadstat.yousa-mirage.com/)。
+
 ### 各格式的专用选项
 
 SAS 的值标签保存在单独的格式目录文件中，可以用 `catalog_file` 指定：

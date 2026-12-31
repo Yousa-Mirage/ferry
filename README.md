@@ -206,6 +206,9 @@ another conversion:
 polars::as_polars_df(read_data_arrow("survey.sav"))
 ```
 
+To get a Polars DataFrame directly, use
+[`polarsreadstat`](https://polarsreadstat.yousa-mirage.com/).
+
 ### Format-specific options
 
 For SAS, value labels live in a separate format catalog and you can
