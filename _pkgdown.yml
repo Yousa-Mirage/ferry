@@ -24,7 +24,7 @@ home:
 
 navbar:
   structure:
-    left: [guide, reference, news]
+    left: [guide, vignettes, reference, news]
     right: [search, github]
   components:
     guide:
@@ -40,10 +40,13 @@ navbar:
           href: index.html#format-specific-options
         - text: Differences from haven
           href: index.html#differences-from-haven
-        - text: Details and edge cases
-          href: articles/details.html
         - text: Benchmark
           href: index.html#benchmark
+    vignettes:
+      text: Vignettes
+      menu:
+        - text: Details and edge cases
+          href: articles/details.html
 
 reference:
   - title: Read data
