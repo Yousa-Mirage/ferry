@@ -115,6 +115,7 @@ spss_single_byte <- c(
   "1257" = "CP1257",
   "10000" = "MACROMAN",
   "20866" = "KOI8-R",
+  "28591" = "ISO-8859-1",
   "28592" = "ISO-8859-2",
   "28593" = "ISO-8859-3",
   "28594" = "ISO-8859-4",
@@ -122,6 +123,7 @@ spss_single_byte <- c(
   "28596" = "ISO-8859-6",
   "28597" = "ISO-8859-7",
   "28598" = "ISO-8859-8",
+  "28599" = "ISO-8859-9",
   "28603" = "ISO-8859-13",
   "28605" = "ISO-8859-15"
 )
@@ -242,6 +244,27 @@ test_that("SPSS files in the code pages of East Asia are read like haven", {
 
     expect_read_like_haven(path, file$encoding)
     expect_equal_data(read_codes(path), data.frame(x = file$text))
+  }
+})
+
+test_that("every byte of SPSS files that name an ISO encoding is read like haven", {
+  encodings <- known_to_iconv(c(
+    "ISO-8859-1",
+    "ISO8859-1",
+    "ISO_8859-1",
+    "LATIN1",
+    "ISO-8859-9",
+    "ISO8859-9",
+    "ISO_8859-9",
+    "LATIN5",
+    "ISO-8859-11",
+    "ISO8859-11"
+  ))
+  for (encoding in encodings) {
+    path <- local_encoded(texts_in(encoding), "sav")
+    set_sav_encoding(path, encoding)
+
+    expect_read_like_haven(path, encoding)
   }
 })
 
