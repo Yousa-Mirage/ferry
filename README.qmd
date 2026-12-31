@@ -33,7 +33,7 @@ knitr::opts_chunk$set(
 
 </div>
 
-`ferry` (“渡船” in Chinese) reads SAS, Stata and SPSS data files into tibbles, many times faster than [`haven`](https://haven.tidyverse.org) (“避风港” in Chinese). The files are parsed in Rust, on several threads.
+`ferry` (“渡船” in Chinese) reads SAS, Stata and SPSS data files into tibbles, typically **more than 10 times faster** than [`haven`](https://haven.tidyverse.org) (“避风港” in Chinese). The files are parsed in Rust, on several threads.
 
 For a data-reading tool, accuracy is of the utmost importance. The accuracy of `ferry` is ensured by extensive testing against `haven` on over 1,200 real data files, written by many programs and versions. Damaged files can be processed stabily, ensured by long-time fuzz tests.
 
@@ -214,8 +214,8 @@ table <- data.frame(
     " × ",
     format(wide$columns, big.mark = ",", trim = TRUE)
   ),
-  haven = fmt(wide$haven),
-  ferry = fmt(wide$ferry),
+  `haven (s)` = fmt(wide$haven),
+  `ferry (s)` = fmt(wide$ferry),
   Speedup = speedup(wide$haven, wide$ferry),
   check.names = FALSE
 )
@@ -238,7 +238,9 @@ range_again <- range(full$seconds.haven / full$seconds.ferry)
 range_cols <- range(cols$seconds.haven / cols$seconds.ferry)
 ```
 
-Mean time of 3 runs in seconds to read whole files, as the first read of an R session (loading the package isn't timed), on `r session[["cpu"]]`, with `r session[["r"]]`, `ferry` `r session[["ferry"]]` and `haven` `r session[["haven"]]`:
+In the vast majority of cases, `ferry` is **more than 10 times faster** than `haven`.[^benchmark]
+
+[^benchmark]: Mean time of 3 runs in seconds to read whole files, as the first read of an R session (loading the package isn't timed), on `r session[["cpu"]]`, with `r session[["r"]]`, `ferry` `r session[["ferry"]]` and `haven` `r session[["haven"]]`.
 
 ```{r}
 #| echo: false
@@ -247,7 +249,7 @@ knitr::kable(table, align = "lrrrrr")
 
 `ferry` is `r sprintf("%.0f to %.0f", range_speedup[1], range_speedup[2])` times faster than `haven` at the first read of a whole file. Reading a file again in the same session, it is `r sprintf("%.0f to %.0f", range_again[1], range_again[2])` times faster, and `r sprintf("%.0f to %.0f", range_cols[1], range_cols[2])` times faster at reading 3 of the columns.
 
-It needs more memory while it reads most of these files: the peak of the R session is up to `r sprintf("%.1f", more_memory)` times that with `haven`. For the largest file, it is about the same (`r sprintf("%.1f", real$memory_mb.ferry / 1000)` and `r sprintf("%.1f", real$memory_mb.haven / 1000)` GB).
+`ferry` may need more memory to read most of these files: the peak of the R session is up to `r sprintf("%.1f", more_memory)` times that with `haven`. For the largest file, it is about the same (`r sprintf("%.1f", real$memory_mb.ferry / 1000)` and `r sprintf("%.1f", real$memory_mb.haven / 1000)` GB).
 
 `randhrs1992_2022v1` is a real file, the [RAND HRS Longitudinal File 2022 (V1)](https://www.rand.org/well-being/social-and-behavioral-policy/portfolios/aging-longevity/dataprod/hrs-data.html), a survey with thousands of labelled variables. The others were written by `haven`: `mixed` is typical survey data (numbers, integer codes, short strings, a date, a labelled column); `wide` has 2,000 columns; `strings` has 3 long text columns; `clinical` is laboratory data of clinical trials, with text much shorter than its columns are wide, also in compressed SAS files (`-char`, `-binary`). For more information about the benchmark, see [`bench/`](https://github.com/Yousa-Mirage/ferry/tree/main/bench).
 

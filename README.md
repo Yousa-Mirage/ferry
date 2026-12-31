@@ -22,8 +22,9 @@ MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.or
 </div>
 
 `ferry` (“渡船” in Chinese) reads SAS, Stata and SPSS data files into
-tibbles, many times faster than [`haven`](https://haven.tidyverse.org)
-(“避风港” in Chinese). The files are parsed in Rust, on several threads.
+tibbles, typically **more than 10 times faster** than
+[`haven`](https://haven.tidyverse.org) (“避风港” in Chinese). The files
+are parsed in Rust, on several threads.
 
 For a data-reading tool, accuracy is of the utmost importance. The
 accuracy of `ferry` is ensured by extensive testing against `haven` on
@@ -269,36 +270,35 @@ about how `ferry` reads rarer kinds of data.
 
 ## Benchmark
 
-Mean time of 3 runs in seconds to read whole files, as the first read of
-an R session (loading the package isn’t timed), on Apple M5, with R
-version 4.6.2 (2026-10-29), `ferry` 0.1.0 and `haven` 2.6.1:
+In the vast majority of cases, `ferry` is **more than 10 times faster**
+than `haven`.[^1]
 
-| File                     | Size (MB) |  Rows × columns | haven | ferry | Speedup |
-|:-------------------------|----------:|----------------:|------:|------:|--------:|
-| randhrs1992_2022v1.sav   |      1026 | 45,234 × 19,880 | 66.40 |  5.62 |     12× |
-| clinical.sas7bdat        |       452 |    600,000 × 10 |  1.29 |  0.04 |     35× |
-| clinical.xpt             |       446 |    600,000 × 10 |  1.45 |  0.03 |     45× |
-| clinical-binary.sas7bdat |        61 |    600,000 × 10 |  1.26 |  0.03 |     40× |
-| clinical-char.sas7bdat   |        57 |    600,000 × 10 |  1.28 |  0.03 |     40× |
-| mixed.dta                |       179 |  2,000,000 × 18 |  2.76 |  0.08 |     34× |
-| mixed.sas7bdat           |       260 |  2,000,000 × 18 |  2.70 |  0.09 |     31× |
-| mixed.sav                |       287 |  2,000,000 × 18 |  2.86 |  0.11 |     27× |
-| mixed.xpt                |       257 |  2,000,000 × 18 |  3.37 |  0.07 |     45× |
-| mixed.zsav               |       169 |  2,000,000 × 18 |  3.11 |  0.17 |     18× |
-| strings.dta              |       549 |   1,000,000 × 4 |  1.34 |  0.06 |     21× |
-| strings.sas7bdat         |       558 |   1,000,000 × 4 |  1.39 |  0.06 |     24× |
-| strings.sav              |       538 |   1,000,000 × 4 |  2.64 |  0.10 |     26× |
-| wide.dta                 |       297 |  20,000 × 2,000 |  2.09 |  0.09 |     22× |
-| wide.sas7bdat            |       313 |  20,000 × 2,000 |  2.06 |  0.09 |     24× |
-| wide.sav                 |       333 |  20,000 × 2,000 |  2.14 |  0.12 |     18× |
+| File | Size (MB) | Rows × columns | haven (s) | ferry (s) | Speedup |
+|:---|---:|---:|---:|---:|---:|
+| randhrs1992_2022v1.sav | 1026 | 45,234 × 19,880 | 66.40 | 5.62 | 12× |
+| clinical.sas7bdat | 452 | 600,000 × 10 | 1.29 | 0.04 | 35× |
+| clinical.xpt | 446 | 600,000 × 10 | 1.45 | 0.03 | 45× |
+| clinical-binary.sas7bdat | 61 | 600,000 × 10 | 1.26 | 0.03 | 40× |
+| clinical-char.sas7bdat | 57 | 600,000 × 10 | 1.28 | 0.03 | 40× |
+| mixed.dta | 179 | 2,000,000 × 18 | 2.76 | 0.08 | 34× |
+| mixed.sas7bdat | 260 | 2,000,000 × 18 | 2.70 | 0.09 | 31× |
+| mixed.sav | 287 | 2,000,000 × 18 | 2.86 | 0.11 | 27× |
+| mixed.xpt | 257 | 2,000,000 × 18 | 3.37 | 0.07 | 45× |
+| mixed.zsav | 169 | 2,000,000 × 18 | 3.11 | 0.17 | 18× |
+| strings.dta | 549 | 1,000,000 × 4 | 1.34 | 0.06 | 21× |
+| strings.sas7bdat | 558 | 1,000,000 × 4 | 1.39 | 0.06 | 24× |
+| strings.sav | 538 | 1,000,000 × 4 | 2.64 | 0.10 | 26× |
+| wide.dta | 297 | 20,000 × 2,000 | 2.09 | 0.09 | 22× |
+| wide.sas7bdat | 313 | 20,000 × 2,000 | 2.06 | 0.09 | 24× |
+| wide.sav | 333 | 20,000 × 2,000 | 2.14 | 0.12 | 18× |
 
 `ferry` is 12 to 45 times faster than `haven` at the first read of a
 whole file. Reading a file again in the same session, it is 11 to 68
 times faster, and 6 to 88 times faster at reading 3 of the columns.
 
-It needs more memory while it reads most of these files: the peak of the
-R session is up to 1.8 times that with `haven`. For the largest file, it
-is about the same (7.6 and 7.4 GB).
+`ferry` may need more memory to read most of these files: the peak of
+the R session is up to 1.8 times that with `haven`. For the largest
+file, it is about the same (7.6 and 7.4 GB).
 
 `randhrs1992_2022v1` is a real file, the [RAND HRS Longitudinal File
 2022
@@ -331,3 +331,7 @@ the benchmark, see
 ## License
 
 MIT, including the parts from `polars-readstat-rs`.
+
+[^1]: Mean time of 3 runs in seconds to read whole files, as the first
+    read of an R session (loading the package isn’t timed), on Apple M5,
+    with R version 4.6.2 (2026-10-29), `ferry` 0.1.0 and `haven` 2.6.1.
