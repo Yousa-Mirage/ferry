@@ -155,3 +155,17 @@ test_that("a file without rows has empty vectors of the types of its columns", {
 
   expect_equal_data(read_codes(path), df)
 })
+
+test_that("data larger than R's memory at its start is read", {
+  skip_on_cran()
+  n <- 1.5e6
+  df <- data.frame(
+    a = seq_len(n) / 8,
+    b = rep_len(c(0:9, NA), n) + 0,
+    c = rep_len(c("yes", "no", NA), n)
+  )
+  df[paste0("d", 1:4)] <- df$b
+  path <- local_written(df, "dta")
+
+  expect_equal_data(read_data(path), df)
+})

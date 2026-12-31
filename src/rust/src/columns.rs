@@ -10,6 +10,7 @@
 use std::cell::Cell;
 use std::mem::MaybeUninit;
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::channel;
 
 use ahash::RandomState;
@@ -78,8 +79,38 @@ fn is_text(field: &Field) -> bool {
     matches!(field.data_type(), DataType::Dictionary(_, _))
 }
 
+/// Have R make room for vectors of `fields`, of `rows` rows, at once. It
+/// would otherwise do so little by little as they are allocated, and run the
+/// garbage collector each time.
+fn grow_heap(fields: &Fields, rows: usize) -> savvy::Result<()> {
+    /// The most bytes this was done for: R keeps most of the room it made. It
+    /// has 64 MB when it starts.
+    static GROWN: AtomicUsize = AtomicUsize::new(64 << 20);
+
+    let row_len: usize = fields.iter().map(|field| cell_len(field)).sum();
+    let bytes = rows.saturating_mul(row_len);
+    if bytes > GROWN.fetch_max(bytes, Ordering::Relaxed) {
+        // Never written to, it takes no memory itself. If there isn't enough
+        // for it, there isn't for the vectors either.
+        //
+        // SAFETY: nothing reads it.
+        drop(unsafe { OwnedRealSexp::new_without_init(bytes.div_ceil(size_of::<f64>()))? });
+    }
+    Ok(())
+}
+
+/// The bytes that a value of `field` takes in its vector.
+fn cell_len(field: &Field) -> usize {
+    match field.data_type() {
+        DataType::Int8 | DataType::Int16 | DataType::Int32 => size_of::<i32>(),
+        // As long as a pointer to a string.
+        _ => size_of::<f64>(),
+    }
+}
+
 /// A vector per field, of `rows` rows.
 fn new_vectors(fields: &Fields, rows: usize) -> savvy::Result<Vec<Vector>> {
+    grow_heap(fields, rows)?;
     // Text last: allocating runs the garbage collector, which goes through
     // every element of the character vectors there are.
     let mut order: Vec<usize> = (0..fields.len()).collect();
