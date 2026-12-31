@@ -432,10 +432,12 @@ impl CompressedRows {
     /// Write what is kept of the next row to `out`. `false` if the data ends
     /// before the end of the row.
     fn read_parts(&mut self, out: &mut [u8]) -> Result<bool> {
-        let parts = Arc::clone(&self.parts);
         // Bytes of the row that are done, and of `out` that are written.
         let (mut row_pos, mut out_pos) = (0, 0);
-        for part in parts.iter() {
+        // By index, as to clone the `Arc`, which all threads share, for each
+        // row would have them wait for each other.
+        for i in 0..self.parts.len() {
+            let part = self.parts[i];
             let len = if part.kept {
                 let start = out_pos;
                 out_pos += part.len;
@@ -496,7 +498,7 @@ impl CompressedRows {
 }
 
 /// Some bytes of a row, a multiple of 8, and whether they are kept.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 struct RowPart {
     len: usize,
     kept: bool,
