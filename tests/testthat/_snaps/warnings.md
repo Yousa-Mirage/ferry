@@ -130,6 +130,16 @@
       i They were read from the last block of column text, so they may be wrong.
       i In columns 1 and 3.
 
+# the column text warning names only the first of many columns
+
+    Code
+      df <- read_sas("names.sas7bdat")
+    Condition <ferry_warning_column_text_out_of_range>
+      Warning in `read_sas()`:
+      7 column names, formats or labels of 'names.sas7bdat' point past the file's column text.
+      i They were read from the last block of column text, so they may be wrong.
+      i First in columns 1, 2, 3, 4, and 5.
+
 # the catalog warning names the catalog
 
     Code

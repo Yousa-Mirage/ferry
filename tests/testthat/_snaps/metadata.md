@@ -87,6 +87,20 @@
        $ na_values     : Named list()
        $ na_range      : Named list()
 
+# metadata prints the label of the file
+
+    Code
+      read_metadata("data.dta")
+    Output
+      <ferry_metadata> Stata file
+      Label: Survey of 2026
+      Rows: 2
+      Encoding: UTF-8
+      Variables: 1, 0 with value labels, 0 with user-defined missing values
+      
+       name type    format label
+       x    numeric %8.0g  <NA> 
+
 # metadata prints its file, counts and first variables
 
     Code

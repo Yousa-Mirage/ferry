@@ -13,6 +13,7 @@ test_that("arguments are checked before reading, naming the function called", {
       read_data("data.dta", skip = -1)
       read_data("data.dta", n_max = 1.5)
       read_data("data.dta", n_max = -Inf)
+      read_data("data.dta", n_max = "all")
       read_data("data.dta", value_labels = NA)
       read_data("data.dta", empty_as_na = "yes")
       read_data("data.dta", user_na = NA)

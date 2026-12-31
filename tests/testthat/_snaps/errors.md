@@ -44,6 +44,11 @@
       Error in `read_data()`:
       ! `n_max` must be a non-negative whole number, not -Inf.
     Code
+      read_data("data.dta", n_max = "all")
+    Condition
+      Error in `read_data()`:
+      ! `n_max` must be a non-negative whole number, not a string.
+    Code
       read_data("data.dta", value_labels = NA)
     Condition
       Error in `read_data()`:

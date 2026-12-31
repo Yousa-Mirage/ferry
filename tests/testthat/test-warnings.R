@@ -133,6 +133,17 @@ test_that("the column text warning names the columns", {
   expect_snapshot(df <- read_sas("names.sas7bdat"), cnd_class = TRUE)
 })
 
+test_that("the column text warning names only the first of many columns", {
+  withr::local_dir(withr::local_tempdir())
+  haven::write_sas(
+    as.data.frame(matrix(1:14, nrow = 2)),
+    "names.sas7bdat"
+  )
+  corrupt_sas_column_names("names.sas7bdat", 1:7)
+
+  expect_snapshot(df <- read_sas("names.sas7bdat"), cnd_class = TRUE)
+})
+
 test_that("a SAS catalog block that can't be read in full keeps the labels read, with a warning", {
   # haven errors.
   path <- fixture("sas", "haven", "hadley.sas7bdat")

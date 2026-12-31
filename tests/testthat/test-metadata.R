@@ -415,6 +415,13 @@ test_that("SPSS display settings are read with and without widths, like haven", 
   expect_equal(variables$display_width, rep(NA_integer_, 4))
 })
 
+test_that("metadata prints the label of the file", {
+  withr::local_dir(withr::local_tempdir())
+  haven::write_dta(data.frame(x = 1:2), "data.dta", label = "Survey of 2026")
+
+  expect_snapshot(read_metadata("data.dta"))
+})
+
 test_that("metadata prints its file, counts and first variables", {
   meta <- read_metadata(fixture("spss", "sample.sav"))
 
