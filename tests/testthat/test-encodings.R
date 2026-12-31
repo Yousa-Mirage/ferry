@@ -160,6 +160,36 @@ test_that("every byte of a SAS file's single-byte encoding is read like haven", 
   }
 })
 
+test_that("letters of the encodings of Turkish and Thai are read like haven", {
+  # Like the web, ferry takes them for Windows-1254 and Windows-874, which have
+  # characters where these have control characters, 0x80 to 0x9F.
+  encodings <- known_to_iconv(c("37" = "ISO-8859-9", "39" = "ISO-8859-11"))
+  for (code in names(encodings)) {
+    texts <- Filter(\(text) text[[2]] >= 0xa0, texts_in(encodings[[code]]))
+    path <- local_encoded(texts, "sas7bdat")
+    set_sas_encoding(path, as.integer(code))
+
+    expect_read_like_haven(path, encodings[[code]])
+  }
+})
+
+test_that("SAS files in Windows-1258 are read", {
+  # By the table of the code page, as systems' iconv differ: some join letters
+  # with the accents after them.
+  texts <- list(
+    as.raw(c(0xd0, 0xfd, 0xf5, 0x6e, 0x67)),
+    as.raw(c(0x56, 0x69, 0xea, 0xf2, 0x74)),
+    as.raw(c(0x35, 0x20, 0xfe))
+  )
+  path <- local_encoded(texts, "sas7bdat")
+  set_sas_encoding(path, 68)
+
+  expect_equal_data(
+    read_codes(path),
+    data.frame(x = c("\u0110\u01b0\u01a1ng", "Vi\u00ea\u0323t", "5 \u20ab"))
+  )
+})
+
 test_that("SAS files in the encodings of East Asia are read like haven", {
   files <- list(
     list(code = 118, encoding = "CP950", text = traditional),
