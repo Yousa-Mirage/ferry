@@ -1,3 +1,8 @@
+# ferry 0.1.2
+
+- Control characters in SAS and SPSS files in ISO-8859-1, ISO-8859-9 or
+  ISO-8859-11 are read as in haven.
+
 # ferry 0.1.1
 
 - Numeric and date columns in which only missing values have labels keep their
