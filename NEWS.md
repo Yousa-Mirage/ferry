@@ -1,3 +1,15 @@
+# ferry 0.1.1
+
+- When `read_data_arrow()` can't tell the format of a file from its extension,
+  the error now says which values `format` can have. It suggested `read_dta()`
+  and other functions that read into tibbles, not into Arrow data.
+
+- The README points to
+  [`polarsreadstat`](https://polarsreadstat.yousa-mirage.com/), which reads
+  files into Polars DataFrames.
+
+- Add a logo.
+
 # ferry 0.1.0
 
 First version, split off from

@@ -1,6 +1,6 @@
 Package: ferry
 Title: Read SAS, Stata and SPSS Files Fast
-Version: 0.1.0
+Version: 0.1.1
 Authors@R: 
     c(person(given = "Hao",
              family = "Cheng",
