@@ -31,7 +31,7 @@ are parsed in Rust, on several threads.
 For a data-reading tool, accuracy is of the utmost importance. The
 accuracy of `ferry` is ensured by extensive testing against `haven` on
 over 1,200 real data files, written by many programs and versions.
-Damaged files can be processed stabily, ensured by long-time fuzz tests.
+Damaged files can be processed stably, ensured by long-time fuzz tests.
 
 ``` r
 library(ferry)
