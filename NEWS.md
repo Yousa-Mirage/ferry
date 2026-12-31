@@ -1,5 +1,10 @@
 # ferry 0.1.1
 
+- `read_data_arrow()` needs much less memory for files with many thousands of
+  columns, and is faster: 13 GB instead of 22 GB for one of 45,234 rows and
+  19,880 columns. Their data come in a few large batches instead of hundreds of
+  small ones.
+
 - When `read_data_arrow()` can't tell the format of a file from its extension,
   the error now says which values `format` can have. It suggested `read_dta()`
   and other functions that read into tibbles, not into Arrow data.

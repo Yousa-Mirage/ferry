@@ -25,9 +25,18 @@ use savvy::{OwnedListSexp, OwnedRealSexp, Sexp};
 
 use crate::error::Failure;
 use crate::interrupts::Interrupts;
+use crate::merge::MergedColumn;
 
 /// The key of a variable's label in the metadata of its field.
 const LABEL_KEY: &str = "label";
+
+/// Batches of fewer rows than this are merged, unless there is only one. Those
+/// of files with fewer than about 8,000 columns have more, and don't have to be
+/// copied.
+const SMALL_BATCH: usize = 500;
+
+/// The most rows of a merged batch, unless `threads` small ones have more.
+const MERGED_BATCH: usize = 1 << 16;
 
 const MICROS_PER_SECOND: i64 = 1_000_000;
 const MICROS_PER_DAY: i64 = 86_400 * MICROS_PER_SECOND;
@@ -46,13 +55,12 @@ pub fn export_stream(
     interrupts: &Interrupts,
 ) -> Result<Sexp, Failure> {
     let columns = ArrowColumns::new(&batches.schema(), names)?;
-    let batches: Vec<RecordBatch> = batches
-        .map(|batch| {
-            interrupts.check()?;
-            batch
-        })
-        .collect::<Result<_, _>>()?;
-    let batches = columns.convert_all(batches, threads).map_err(as_bug)?;
+    let row_count = batches.row_count();
+    let batches = batches.map(|batch| {
+        interrupts.check()?;
+        Ok(batch?)
+    });
+    let batches = columns.convert_all(batches, row_count, threads)?;
 
     let lost: Vec<f64> = columns
         .lost
@@ -125,38 +133,138 @@ impl ArrowColumns {
         })
     }
 
+    /// All `batches`, which have `row_count` rows if that is known, as those of
+    /// the stream. Up to `threads` are held at a time besides them.
     fn convert_all(
         &self,
-        batches: Vec<RecordBatch>,
+        mut batches: impl Iterator<Item = Result<RecordBatch, Failure>>,
+        row_count: Option<usize>,
         threads: usize,
-    ) -> Result<Vec<RecordBatch>, ArrowError> {
-        let per_thread = batches.len().div_ceil(threads.max(1)).max(1);
-        batches
+    ) -> Result<Vec<RecordBatch>, Failure> {
+        let threads = threads.max(1);
+        let Some(first) = batches.next().transpose()? else {
+            return Ok(Vec::new());
+        };
+        let mut batches = batches.peekable();
+        // All but the last have as many rows as the first.
+        let merge = first.num_rows() < SMALL_BATCH && batches.peek().is_some();
+        let mut batches = std::iter::once(Ok(first)).chain(batches);
+
+        let mut converted = Vec::new();
+        let mut merged: Option<MergedBatch> = None;
+        let mut rows_left = row_count.unwrap_or(0);
+        loop {
+            let group: Vec<RecordBatch> =
+                batches.by_ref().take(threads).collect::<Result<_, _>>()?;
+            if group.is_empty() {
+                break;
+            }
+            if !merge {
+                converted.extend(self.convert_group(group).map_err(as_bug)?);
+                continue;
+            }
+            let rows: usize = group.iter().map(RecordBatch::num_rows).sum();
+            if let Some(full) = merged.take_if(|merged| merged.rows + rows > MERGED_BATCH) {
+                converted.push(self.finish(full).map_err(as_bug)?);
+            }
+            let merged = match &mut merged {
+                Some(merged) => merged,
+                None => {
+                    let rows = rows_left.min(MERGED_BATCH);
+                    merged.insert(MergedBatch::new(&self.schema, rows).map_err(as_bug)?)
+                }
+            };
+            self.merge_group(group, merged, threads);
+            rows_left = rows_left.saturating_sub(rows);
+        }
+        if let Some(merged) = merged {
+            converted.push(self.finish(merged).map_err(as_bug)?);
+        }
+        Ok(converted)
+    }
+
+    /// Each of `group` as a batch of the stream, all at the same time.
+    fn convert_group(&self, group: Vec<RecordBatch>) -> Result<Vec<RecordBatch>, ArrowError> {
+        group
             .into_par_iter()
-            .with_min_len(per_thread)
             .map(|batch| self.convert(&batch))
             .collect()
     }
 
-    fn convert(&self, batch: &RecordBatch) -> Result<RecordBatch, ArrowError> {
-        let columns = batch
-            .columns()
-            .iter()
-            .zip(self.kinds.iter().zip(&self.lost))
-            .map(|(column, (kind, lost))| {
-                if let Some(column) = column.as_dictionary_opt::<UInt32Type>() {
-                    return Arc::new(plain_text(column)) as ArrayRef;
+    /// Append the rows of `group` to `merged`, on up to `threads` threads.
+    fn merge_group(&self, group: Vec<RecordBatch>, merged: &mut MergedBatch, threads: usize) {
+        let mut columns: Vec<Vec<ArrayRef>> = vec![Vec::new(); merged.columns.len()];
+        for batch in group {
+            let (_, arrays, rows) = batch.into_parts();
+            merged.rows += rows;
+            for (column, array) in columns.iter_mut().zip(arrays) {
+                column.push(array);
+            }
+        }
+        let per_thread = columns.len().div_ceil(threads).max(1);
+        merged
+            .columns
+            .par_iter_mut()
+            .zip(columns)
+            .enumerate()
+            .with_min_len(per_thread)
+            .for_each(|(i, (merged, arrays))| {
+                for array in arrays {
+                    if array.as_dictionary_opt::<UInt32Type>().is_some() {
+                        merged.push(&array);
+                    } else {
+                        merged.push(&self.convert_numbers(i, array));
+                    }
                 }
-                let Some(kind) = kind else {
-                    return Arc::clone(column);
-                };
-                let (column, n_lost) = times(column, *kind);
-                lost.fetch_add(n_lost, Ordering::Relaxed);
-                column
-            })
-            .collect();
-        let options = RecordBatchOptions::new().with_row_count(Some(batch.num_rows()));
+            });
+    }
+
+    fn finish(&self, merged: MergedBatch) -> Result<RecordBatch, ArrowError> {
+        let columns = merged.columns.into_iter().map(MergedColumn::finish);
+        self.batch(columns.collect(), merged.rows)
+    }
+
+    fn convert(&self, batch: &RecordBatch) -> Result<RecordBatch, ArrowError> {
+        let columns = batch.columns().iter().enumerate().map(|(i, column)| {
+            match column.as_dictionary_opt::<UInt32Type>() {
+                Some(text) => Arc::new(plain_text(text)),
+                None => self.convert_numbers(i, Arc::clone(column)),
+            }
+        });
+        self.batch(columns.collect(), batch.num_rows())
+    }
+
+    /// Column `i` of a batch, which isn't text.
+    fn convert_numbers(&self, i: usize, column: ArrayRef) -> ArrayRef {
+        let Some(kind) = self.kinds[i] else {
+            return column;
+        };
+        let (column, lost) = times(&column, kind);
+        self.lost[i].fetch_add(lost, Ordering::Relaxed);
+        column
+    }
+
+    fn batch(&self, columns: Vec<ArrayRef>, rows: usize) -> Result<RecordBatch, ArrowError> {
+        let options = RecordBatchOptions::new().with_row_count(Some(rows));
         RecordBatch::try_new_with_options(Arc::clone(&self.schema), columns, &options)
+    }
+}
+
+/// Batches that are being merged into one.
+struct MergedBatch {
+    columns: Vec<MergedColumn>,
+    rows: usize,
+}
+
+impl MergedBatch {
+    /// With columns as in `schema`, that of the stream, and memory for `rows`.
+    fn new(schema: &Schema, rows: usize) -> Result<Self, ArrowError> {
+        let fields = schema.fields().iter();
+        let columns = fields.map(|field| MergedColumn::new(field.data_type(), rows));
+        Ok(Self {
+            columns: columns.collect::<Result<_, _>>()?,
+            rows: 0,
+        })
     }
 }
 
@@ -251,7 +359,8 @@ fn cast_to<T: ArrowPrimitiveType>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use arrow_array::{Float64Array, UInt32Array};
+    use arrow_array::{Float64Array, Int16Array, UInt32Array};
+    use std::ops::Range;
 
     fn seconds(values: &[f64]) -> ArrayRef {
         Arc::new(Float64Array::from(values.to_vec()))
@@ -325,6 +434,143 @@ mod tests {
         let keys = UInt32Array::from(vec![None, None]);
         let column = plain_text(&DictionaryArray::new(keys, Arc::new(texts)));
         assert_eq!(column.iter().collect::<Vec<_>>(), [None, None]);
+    }
+
+    /// The rows `rows` of numbers, text and times of day, of which some are null
+    /// and those from row 87 on too late.
+    fn batch_of(rows: Range<usize>) -> RecordBatch {
+        // The text of a row has another key in other batches.
+        let shift = rows.start % 4;
+        let texts = [
+            Some("short"),
+            Some("longer than 12 bytes"),
+            None,
+            Some("also longer than that"),
+        ];
+        let texts: StringViewArray = (0..4).map(|key| texts[(key + shift) % 4]).collect();
+        let keys: UInt32Array = rows
+            .clone()
+            .map(|row| (row % 5 != 0).then_some(((row + 4 - shift) % 4) as u32))
+            .collect();
+        let numbers: Int16Array = rows
+            .clone()
+            .map(|row| (row % 7 != 0).then_some((row % 1000) as i16))
+            .collect();
+        let times: Float64Array = rows.map(|row| Some(row as f64 * 1000.0)).collect();
+
+        let columns: [(&str, ArrayRef); 3] = [
+            ("number", Arc::new(numbers)),
+            (
+                "text",
+                Arc::new(DictionaryArray::new(keys, Arc::new(texts))),
+            ),
+            ("time", Arc::new(times)),
+        ];
+        let fields = columns.iter().map(|(name, column)| {
+            let mut field = Field::new(*name, column.data_type().clone(), true);
+            if *name == "time" {
+                let metadata = field.metadata_mut();
+                metadata.insert("ferry.time".to_string(), "time".to_string());
+            }
+            field
+        });
+        let schema = Schema::new(fields.collect::<Vec<_>>());
+        let columns = columns.into_iter().map(|(_, column)| column).collect();
+        RecordBatch::try_new(Arc::new(schema), columns).unwrap()
+    }
+
+    /// `rows` rows read in batches of `size`, as batches of the stream, and how
+    /// many times became null.
+    fn converted(
+        rows: usize,
+        size: usize,
+        row_count: Option<usize>,
+        threads: usize,
+    ) -> (Vec<RecordBatch>, usize) {
+        let columns = ArrowColumns::new(&batch_of(0..0).schema(), None).unwrap();
+        let batches = (0..rows)
+            .step_by(size)
+            .map(|start| Ok(batch_of(start..(start + size).min(rows))));
+        let batches = columns.convert_all(batches, row_count, threads);
+        let lost = columns.lost.iter().map(|n| n.load(Ordering::Relaxed)).sum();
+        (batches.ok().unwrap(), lost)
+    }
+
+    #[test]
+    fn small_batches_are_merged() {
+        // A single one isn't.
+        let whole = converted(95, 95, Some(95), 1);
+        assert_eq!((whole.0.len(), whole.1), (1, 8));
+        for threads in [1, 3, 100] {
+            // How many rows there will be isn't always known.
+            for row_count in [Some(95), Some(20), None] {
+                for size in [1, 10, 94] {
+                    let merged = converted(95, size, row_count, threads);
+                    assert!(
+                        merged == whole,
+                        "{size} rows, {row_count:?}, {threads} threads"
+                    );
+                    for column in merged.0[0].columns() {
+                        column.to_data().validate_full().unwrap();
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn merged_batches_do_not_get_too_large() {
+        let rows = 150_000;
+        let size = SMALL_BATCH - 1;
+        let (whole, _) = converted(rows, rows, Some(rows), 1);
+        for (row_count, threads) in [(Some(rows), 8), (None, 3)] {
+            let (merged, _) = converted(rows, size, row_count, threads);
+            assert_eq!(merged.len(), 3);
+            let mut start = 0;
+            for batch in merged {
+                assert!(batch.num_rows() <= MERGED_BATCH);
+                assert!(batch == whole[0].slice(start, batch.num_rows()));
+                start += batch.num_rows();
+            }
+            assert_eq!(start, rows);
+        }
+    }
+
+    #[test]
+    fn large_batches_are_not_merged() {
+        let rows = 2 * SMALL_BATCH + 1;
+        let (whole, _) = converted(rows, rows, Some(rows), 1);
+        for threads in [1, 2] {
+            let (batches, _) = converted(rows, SMALL_BATCH, Some(rows), threads);
+            let sizes: Vec<usize> = batches.iter().map(RecordBatch::num_rows).collect();
+            assert_eq!(sizes, [SMALL_BATCH, SMALL_BATCH, 1]);
+            assert!(batches[1] == whole[0].slice(SMALL_BATCH, SMALL_BATCH));
+        }
+    }
+
+    #[test]
+    fn a_read_without_batches_or_columns_has_none() {
+        assert!(converted(0, 1, Some(0), 2).0.is_empty());
+
+        let schema = Arc::new(Schema::empty());
+        let columns = ArrowColumns::new(&schema, None).unwrap();
+        let options = RecordBatchOptions::new().with_row_count(Some(3));
+        let batch = RecordBatch::try_new_with_options(schema, vec![], &options).unwrap();
+        let batches = [Ok(batch.clone()), Ok(batch)].into_iter();
+        let merged = columns.convert_all(batches, Some(6), 1).ok().unwrap();
+        assert_eq!((merged.len(), merged[0].num_rows()), (1, 6));
+    }
+
+    #[test]
+    fn a_read_that_fails_while_batches_are_merged_is_a_failure() {
+        let columns = ArrowColumns::new(&batch_of(0..0).schema(), None).unwrap();
+        for good in 0..5 {
+            let batches = (0..good)
+                .map(|i| Ok(batch_of(i..i + 1)))
+                .chain([Err(Failure::Bug("stopped".to_string()))]);
+            let failed = columns.convert_all(batches, Some(9), 2);
+            assert!(matches!(failed, Err(Failure::Bug(text)) if text == "stopped"));
+        }
     }
 
     #[test]

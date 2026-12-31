@@ -2,6 +2,7 @@ mod arrow;
 mod columns;
 mod error;
 mod interrupts;
+mod merge;
 mod metadata;
 mod options;
 mod panics;

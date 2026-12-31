@@ -250,6 +250,36 @@ test_that("the warnings of a read are raised for Arrow data too", {
   expect_equal(data$x, "\ufffdbc")
 })
 
+test_that("the small batches of very wide rows become one", {
+  # A row takes 80,000 bytes, and batches have a few hundred of them.
+  n <- 1000
+  long <- strrep("a text longer than 12 bytes ", 72)
+  text <- lapply(1:40, function(i) {
+    text <- paste(c("short", "one of the longer texts"), seq_len(n) %% (i + 1))
+    text[seq_len(n) %% 9 == 0] <- NA
+    text[i * 20] <- substr(long, i, 2000)
+    text
+  })
+  names(text) <- paste0("text", 1:40)
+  df <- tibble::tibble(
+    number = replace(seq_len(n) / 8, c(1, 500, n), NA),
+    !!!text,
+    labelled = haven::labelled(rep(c(1, 2, NA, 3), n / 4), c(no = 1, yes = 2)),
+    date = as.Date("2026-12-31") + seq_len(n),
+    datetime = as.POSIXct("2026-12-31", tz = "UTC") + seq_len(n) * 0.5,
+    time = hms::hms(replace(seq_len(n), 700, NA))
+  )
+  path <- local_written(df, "sav")
+  df$labelled <- c("no", "yes", NA, "3")[rep(1:4, n / 4)]
+
+  expect_equal_data(stream_data(read_data_arrow(path)), in_micros(df))
+  expect_equal_data(
+    stream_data(read_data_arrow(path, threads = 1)),
+    in_micros(df)
+  )
+  expect_equal(read_data_arrow(path)$get_next()$length, n)
+})
+
 test_that("a file of an unknown format is an error that suggests no reader", {
   withr::local_dir(withr::local_tempdir())
   file.create("data.bin")
