@@ -1,4 +1,5 @@
-# Measure which R and Rust code the R tests run, and upload it to Codecov.
+# Measure which R and Rust code the tests of R and of Rust run, and upload it to
+# Codecov.
 on:
   push:
     branches: [main, master]
@@ -32,6 +33,10 @@ jobs:
         with:
           components: llvm-tools
 
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-llvm-cov
+
       - uses: r-lib/actions/setup-r@v2
         with:
           use-public-rspm: true
@@ -51,12 +56,22 @@ jobs:
         if: steps.fixtures.outputs.cache-hit != 'true'
         run: Rscript tools/download-fixtures.R
 
-      - name: Run the tests
+      - name: Run the R tests
         run: |
           coverage <- covr::package_coverage(quiet = FALSE)
           print(coverage)
           covr::to_cobertura(coverage)
         shell: Rscript {0}
+
+      - name: Run the Rust tests
+        run: >
+          cargo llvm-cov --manifest-path src/rust/Cargo.toml --workspace
+          --lcov --output-path rust.lcov
+
+      # Only for the lines in the report of the R tests: that of the Rust tests
+      # has the lines of the tests themselves, too.
+      - name: Add what the Rust tests run to the report
+        run: Rscript .github/add-rust-coverage.R cobertura.xml rust.lcov
 
       # Pull requests from forks get no id-token, and need none.
       - uses: codecov/codecov-action@v7
