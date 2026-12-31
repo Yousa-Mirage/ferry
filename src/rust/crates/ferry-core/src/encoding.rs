@@ -15,6 +15,12 @@ enum Kind {
     /// ISO-8859-1 with its control characters: the web takes it for
     /// Windows-1252.
     Latin1,
+    /// Another ISO encoding that the web takes for one of Windows, which has
+    /// characters for the control characters 0x80 to 0x9F, and is the same otherwise.
+    Iso {
+        windows: &'static Encoding,
+        name: &'static str,
+    },
     CodePage(&'static CodePage),
 }
 
@@ -22,9 +28,15 @@ impl TextEncoding {
     pub const UTF_8: Self = Self::web(encoding_rs::UTF_8);
     pub const WINDOWS_1252: Self = Self::web(encoding_rs::WINDOWS_1252);
     pub(crate) const LATIN1: Self = Self(Kind::Latin1);
+    pub(crate) const ISO_8859_9: Self = Self::iso(encoding_rs::WINDOWS_1254, "ISO-8859-9");
+    pub(crate) const ISO_8859_11: Self = Self::iso(encoding_rs::WINDOWS_874, "ISO-8859-11");
 
     pub(crate) const fn web(encoding: &'static Encoding) -> Self {
         Self(Kind::Web(encoding))
+    }
+
+    const fn iso(windows: &'static Encoding, name: &'static str) -> Self {
+        Self(Kind::Iso { windows, name })
     }
 
     /// The encoding of this name: one of the web's
@@ -101,6 +113,7 @@ impl TextEncoding {
         match self.0 {
             Kind::Web(encoding) => encoding.name(),
             Kind::Latin1 => "ISO-8859-1",
+            Kind::Iso { name, .. } => name,
             Kind::CodePage(page) => page.name,
         }
     }
@@ -109,7 +122,7 @@ impl TextEncoding {
     pub fn is_ascii_compatible(self) -> bool {
         match self.0 {
             Kind::Web(encoding) => encoding.is_ascii_compatible(),
-            Kind::Latin1 | Kind::CodePage(_) => true,
+            Kind::Latin1 | Kind::Iso { .. } | Kind::CodePage(_) => true,
         }
     }
 
@@ -127,6 +140,18 @@ impl TextEncoding {
                 // Each byte is the code point U+0000..U+00FF.
                 out.extend(bytes.iter().map(|&byte| char::from(byte)));
                 false
+            }
+            Kind::Iso { windows, .. } => {
+                let is_control = |byte: &u8| (0x80..0xA0).contains(byte);
+                let mut had_errors = false;
+                for part in bytes.chunk_by(|a, b| is_control(a) == is_control(b)) {
+                    if is_control(&part[0]) {
+                        out.extend(part.iter().map(|&byte| char::from(byte)));
+                    } else {
+                        had_errors |= decode_web(part, windows, out);
+                    }
+                }
+                had_errors
             }
             Kind::CodePage(page) => {
                 let mut had_errors = false;

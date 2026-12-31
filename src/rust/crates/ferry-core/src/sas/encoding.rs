@@ -97,9 +97,12 @@ fn sas_encoding_name(encoding_byte: u8) -> Option<&'static str> {
 /// The encoding to decode the text of a SAS file as, whose header has
 /// `encoding_byte`, and whether that is the one it's in.
 fn encoding_or_substitute(encoding_byte: u8) -> (TextEncoding, bool) {
-    // SAS and the web disagree on what ISO-8859-1 is.
-    if encoding_byte == 29 {
-        return (TextEncoding::LATIN1, true);
+    // SAS and the web disagree on what these are.
+    match encoding_byte {
+        29 => return (TextEncoding::LATIN1, true),
+        37 => return (TextEncoding::ISO_8859_9, true),
+        39 => return (TextEncoding::ISO_8859_11, true),
+        _ => {}
     }
     let Some(name) = sas_encoding_name(encoding_byte) else {
         return (TextEncoding::WINDOWS_1252, false);

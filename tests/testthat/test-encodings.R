@@ -44,6 +44,7 @@ expect_read_like_haven <- function(path, encoding) {
 # each character, by their codes in SAS files. Not all systems have an iconv with
 # all of them. That of macOS gives haven wrong text in Windows-1258 (code 68).
 sas_single_byte <- c(
+  "29" = "ISO-8859-1",
   "30" = "ISO-8859-2",
   "31" = "ISO-8859-3",
   "32" = "ISO-8859-4",
@@ -51,7 +52,9 @@ sas_single_byte <- c(
   "34" = "ISO-8859-6",
   "35" = "ISO-8859-7",
   "36" = "ISO-8859-8",
+  "37" = "ISO-8859-9",
   "38" = "ISO-8859-10",
+  "39" = "ISO-8859-11",
   "40" = "ISO-8859-15",
   "41" = "CP437",
   "42" = "CP850",
@@ -154,19 +157,6 @@ test_that("every byte of a SAS file's single-byte encoding is read like haven", 
   encodings <- known_to_iconv(sas_single_byte)
   for (code in names(encodings)) {
     path <- local_encoded(texts_in(encodings[[code]]), "sas7bdat")
-    set_sas_encoding(path, as.integer(code))
-
-    expect_read_like_haven(path, encodings[[code]])
-  }
-})
-
-test_that("letters of the encodings of Turkish and Thai are read like haven", {
-  # Like the web, ferry takes them for Windows-1254 and Windows-874, which have
-  # characters where these have control characters, 0x80 to 0x9F.
-  encodings <- known_to_iconv(c("37" = "ISO-8859-9", "39" = "ISO-8859-11"))
-  for (code in names(encodings)) {
-    texts <- Filter(\(text) text[[2]] >= 0xa0, texts_in(encodings[[code]]))
-    path <- local_encoded(texts, "sas7bdat")
     set_sas_encoding(path, as.integer(code))
 
     expect_read_like_haven(path, encodings[[code]])
