@@ -262,9 +262,6 @@ read_impl <- function(
   check_missing_codes_selected(missing_codes, selected, call = call)
   read$col_select <- unname(selected)
 
-  # Loads tibble before there is much data in memory, as the garbage collector
-  # runs meanwhile.
-  new_tibble <- tibble::new_tibble
   # Made first, so that there are warnings even of a read that fails.
   read_warnings <- ReadWarnings$new()
 
@@ -282,6 +279,8 @@ read_impl <- function(
   new_tibble(columns, nrow = data$n_rows)
 }
 
-# Times of day are hms, which needs hms to be printed.
+# Imported, so that they are loaded with ferry: tibble, as the first read would
+# otherwise have to wait for it, and hms, which times of day need to be printed.
 #' @importFrom hms hms
+#' @importFrom tibble new_tibble
 NULL

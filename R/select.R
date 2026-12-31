@@ -67,7 +67,7 @@ column_types <- function(read_types, read) {
     types[unique(names[duplicated(names)])] <- list(list())
     types <- types[unique(names)]
   }
-  tibble::new_tibble(types, nrow = 0L)
+  new_tibble(types, nrow = 0L)
 }
 
 # The names that aren't columns, among others, if this is what the error `cnd`
