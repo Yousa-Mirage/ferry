@@ -113,3 +113,29 @@ test_that("data of many batches is protected while other threads convert more", 
 
   expect_equal_data(read, cbind(numbers, texts()))
 })
+
+test_that("Arrow data is protected from the garbage collector", {
+  skip_if_not_installed("nanoarrow", "0.6.0")
+  df <- data.frame(time = hms::hms(c(1, 1e6)), text = c("a", NA))
+  path <- local_written(df, "sav")
+  warnings <- ReadWarnings$new()
+  options <- list(
+    columns = NULL,
+    skip = 0,
+    n_max = NULL,
+    threads = 1,
+    value_labels = TRUE,
+    empty_as_na = TRUE,
+    user_na = FALSE,
+    catalog_file = NULL,
+    encoding = NULL,
+    missing_codes = NULL
+  )
+  read <- function() {
+    stream <- nanoarrow::nanoarrow_allocate_array_stream()
+    address <- nanoarrow::nanoarrow_pointer_addr_chr(stream)
+    readstat_stream(path, "spss", options, address, warnings, c("a", "b"))
+  }
+
+  expect_equal(unique(with_gc_torture(read)), list(list(lost = c(1, 0))))
+})

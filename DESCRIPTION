@@ -33,6 +33,7 @@ Imports:
     tidyselect (>= 1.2.0)
 Suggests:
     haven (>= 2.6.1),
+    nanoarrow (>= 0.6.0),
     spelling,
     testthat (>= 3.1.5),
     withr (>= 2.4.2)

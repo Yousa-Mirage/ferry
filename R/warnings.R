@@ -198,6 +198,28 @@ warn_missing_long_text <- function(reports, read) {
   )
 }
 
+# Times that Arrow has no value for, as `reports` of the number in each column
+# they are in. Not raised by `warn_read()`, as the parser can read them.
+warn_times_out_of_range <- function(reports, read) {
+  columns <- report_columns(reports)
+  count <- columns$count
+
+  cli::cli_warn(
+    c(
+      "{count_text(count)}{cli::qty(count)} date{?s} or time{?s} of
+       {.file {read$path}} {cli::qty(count)}{?is/are} outside the range of
+       {?its/their} Arrow type.",
+      "i" = "{cli::qty(count)}{?It is/They are} null. A time of day can only be
+             from 0 to 24 hours.",
+      "i" = "{columns$where}",
+      "i" = "{.fn ferry::read_data} reads {cli::qty(count)}{?it/them} as
+             {?it is/they are}."
+    ),
+    class = read_warning_class("times_out_of_range"),
+    call = read$call
+  )
+}
+
 # The `count` of values in all of `reports`, one per column, and `where` they
 # are: a sentence with the first columns.
 report_columns <- function(reports) {

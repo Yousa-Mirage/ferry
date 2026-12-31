@@ -54,6 +54,11 @@ SEXP savvy_readstat_metadata__impl(SEXP c_arg__path, SEXP c_arg__format, SEXP c_
     return handle_result(res);
 }
 
+SEXP savvy_readstat_stream__impl(SEXP c_arg__path, SEXP c_arg__format, SEXP c_arg__options, SEXP c_arg__stream, SEXP c_arg__warnings, SEXP c_arg__names) {
+    SEXP res = savvy_readstat_stream__ffi(c_arg__path, c_arg__format, c_arg__options, c_arg__stream, c_arg__warnings, c_arg__names);
+    return handle_result(res);
+}
+
 SEXP savvy_ReadWarnings_new__impl(void) {
     SEXP res = savvy_ReadWarnings_new__ffi();
     return handle_result(res);
@@ -69,6 +74,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"savvy_readstat_columns__impl", (DL_FUNC) &savvy_readstat_columns__impl, 4},
     {"savvy_readstat_encoding_name__impl", (DL_FUNC) &savvy_readstat_encoding_name__impl, 1},
     {"savvy_readstat_metadata__impl", (DL_FUNC) &savvy_readstat_metadata__impl, 5},
+    {"savvy_readstat_stream__impl", (DL_FUNC) &savvy_readstat_stream__impl, 6},
     {"savvy_ReadWarnings_new__impl", (DL_FUNC) &savvy_ReadWarnings_new__impl, 0},
     {"savvy_ReadWarnings_take__impl", (DL_FUNC) &savvy_ReadWarnings_take__impl, 1},
     {NULL, NULL, 0}

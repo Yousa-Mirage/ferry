@@ -14,14 +14,17 @@ Stata’s
 bdat
 dta
 labelled
+nanoarrow
 pak
 parsers
+polars
 por
 randhrs
 reimplementation
 sas
 sav
 strLs
+struct
 tibble
 tibbles
 toolchain

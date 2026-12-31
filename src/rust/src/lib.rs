@@ -1,3 +1,4 @@
+mod arrow;
 mod columns;
 mod error;
 mod interrupts;
@@ -10,7 +11,7 @@ mod warnings;
 use std::sync::Arc;
 
 use ferry_core::Diagnostics;
-use savvy::{ListSexp, NotAvailableValue, OwnedStringSexp, savvy};
+use savvy::{ListSexp, NotAvailableValue, OwnedStringSexp, StringSexp, savvy};
 
 use crate::interrupts::Interrupts;
 
@@ -36,6 +37,39 @@ fn readstat_columns(
         let columns = read::read_batches(path, format, &options, diagnostics, &interrupts)
             .and_then(|(batches, threads)| columns::read_columns(batches, threads, &interrupts));
         interrupts.or(columns)
+    }))
+}
+
+/// Read the data of a SAS/Stata/SPSS file into an Arrow stream.
+///
+/// `stream` is the address of an empty `ArrowArrayStream`, which nanoarrow
+/// allocated, and `names` what to call the columns, or `NULL`; the others are
+/// those of `readstat_columns()`. Returns a list of `lost`, how many times of
+/// each column became null as Arrow doesn't have them; or only `failure`, as
+/// `readstat_columns()`.
+/// @noRd
+#[savvy]
+fn readstat_stream(
+    path: &str,
+    format: &str,
+    options: ListSexp,
+    stream: &str,
+    warnings: &ReadWarnings,
+    names: Option<StringSexp>,
+) -> savvy::Result<savvy::Sexp> {
+    error::or_failure(panics::as_failures(|| {
+        let format = options::parse_format(format)?;
+        let options = options::ReadOptions::try_from(options)?;
+        let names: Option<Vec<String>> =
+            names.map(|names| names.iter().map(String::from).collect());
+        let diagnostics = warnings.diagnostics.clone();
+        let interrupts = Arc::new(Interrupts::new());
+        let lost = read::read_batches(path, format, &options, diagnostics, &interrupts).and_then(
+            |(batches, threads)| {
+                arrow::export_stream(batches, threads, names.as_deref(), stream, &interrupts)
+            },
+        );
+        interrupts.or(lost)
     }))
 }
 

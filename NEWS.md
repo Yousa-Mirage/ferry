@@ -19,3 +19,6 @@ First version, split off from
   value each `NA` was.
 
 - `read_metadata()` reads the metadata of a file without its data.
+
+- `read_data_arrow()` reads a file into an Arrow stream instead of a tibble, for
+  packages that use Arrow data, such as polars.

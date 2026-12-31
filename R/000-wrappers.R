@@ -70,6 +70,19 @@ NULL
   .Call(savvy_readstat_metadata__impl, `path`, `format`, `warnings`, `catalog_file`, `encoding`)
 }
 
+#' Read the data of a SAS/Stata/SPSS file into an Arrow stream.
+#'
+#' `stream` is the address of an empty `ArrowArrayStream`, which nanoarrow
+#' allocated, and `names` what to call the columns, or `NULL`; the others are
+#' those of `readstat_columns()`. Returns a list of `lost`, how many times of
+#' each column became null as Arrow doesn't have them; or only `failure`, as
+#' `readstat_columns()`.
+#' @noRd
+`readstat_stream` <- function(`path`, `format`, `options`, `stream`, `warnings`, `names` = NULL) {
+  `warnings` <- .savvy_extract_ptr(`warnings`, "ferry::ReadWarnings")
+  .Call(savvy_readstat_stream__impl, `path`, `format`, `options`, `stream`, `warnings`, `names`)
+}
+
 ### wrapper functions for ReadWarnings
 
 `ReadWarnings_take` <- function(self) {

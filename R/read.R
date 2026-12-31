@@ -174,7 +174,75 @@ read_spss <- function(path, ...) {
   read_impl(path, ..., format = spss_format(path))
 }
 
-# Shared body of the exported readers.
+#' Read SAS, Stata and SPSS files into Arrow data
+#'
+#' @description
+#' Read a file as [read_data()] does, but into an Arrow stream instead of a
+#' tibble. Packages that use Arrow data, such as
+#' [polars](https://pola-rs.github.io/r-polars/), can take the data from it
+#' without converting it from R vectors, which is faster.
+#'
+#' This needs the [nanoarrow](https://arrow.apache.org/nanoarrow/) package.
+#'
+#' @details
+#' ## Column types
+#'
+#' | In the file | In Arrow |
+#' |---|---|
+#' | Stata `byte`, `int`, `long` | `int8`, `int16`, `int32` |
+#' | Stata `float` | `float` |
+#' | Other numbers | `double` |
+#' | Strings and value labels | `string_view` |
+#' | Dates | `date32` |
+#' | Datetimes | `timestamp` in UTC |
+#' | Times of day | `time64` |
+#' | SPSS durations (`DTIME`) | `duration` |
+#'
+#' Times are in microseconds. Those that Arrow has no value for, such as a time
+#' of day of more than 24 hours, are null, with a warning of class
+#' `ferry_warning_times_out_of_range`.
+#'
+#' The label of a variable is in the metadata of its field, as `label`.
+#'
+#' Not every package can use `string_view` yet: arrow can make a table of the
+#' stream, but not convert its text to R.
+#'
+#' ## Use in other packages
+#'
+#' The file has been read when `read_data_arrow()` returns, so its errors and
+#' warnings are the same as those of [read_data()], and the stream can be used
+#' once. Pass `call` to have them name your function instead.
+#'
+#' @inheritParams read_data
+#' @param ... Other arguments of [read_data()], such as `col_select`,
+#'   `value_labels` or `format`. They must be named.
+#' @param call The environment of the function that errors and warnings are said
+#'   to come from, for use in other functions: see the `call` argument of
+#'   [rlang::abort()].
+#' @returns A `nanoarrow_array_stream`, with a struct of the columns for each
+#'   batch of rows.
+#' @examplesIf requireNamespace("nanoarrow", quietly = TRUE)
+#' path <- system.file("examples", "iris.sav", package = "haven")
+#' if (nzchar(path)) {
+#'   stream <- read_data_arrow(path, n_max = 3)
+#'   stream$get_schema()
+#'   as.data.frame(stream)
+#' }
+#'
+#' # Into a polars data frame:
+#' # polars::as_polars_df(read_data_arrow(path))
+#' @export
+read_data_arrow <- function(path, ..., call = rlang::current_env()) {
+  rlang::check_installed(
+    "nanoarrow (>= 0.6.0)",
+    "to read data into Arrow.",
+    call = call
+  )
+  read_impl(path, ..., as_arrow = TRUE, call = call)
+}
+
+# Shared body of the exported readers. Returns a tibble, or an Arrow stream if
+# `as_arrow`.
 read_impl <- function(
   path,
   ...,
@@ -189,6 +257,7 @@ read_impl <- function(
   encoding = NULL,
   threads = NULL,
   format = NULL,
+  as_arrow = FALSE,
   call = rlang::caller_env()
 ) {
   rlang::check_dots_empty(call = call)
@@ -232,51 +301,96 @@ read_impl <- function(
     call = call
   )
 
-  read_columns <- function(columns, skip, n_max, missing_codes, read_warnings) {
-    readstat_columns(
-      file,
-      format,
-      list(
-        columns = columns,
-        skip = skip,
-        n_max = n_max,
-        threads = threads,
-        value_labels = value_labels,
-        empty_as_na = empty_as_na,
-        user_na = user_na,
-        catalog_file = catalog_file,
-        encoding = encoding,
-        missing_codes = missing_codes
-      ),
-      read_warnings
+  read_options <- function(columns, skip, n_max, missing_codes) {
+    list(
+      columns = columns,
+      skip = skip,
+      n_max = n_max,
+      threads = threads,
+      value_labels = value_labels,
+      empty_as_na = empty_as_na,
+      user_na = user_na,
+      catalog_file = catalog_file,
+      encoding = encoding,
+      missing_codes = missing_codes
     )
+  }
+  # The columns without rows, for what they are.
+  read_types <- function(columns, missing_codes, read_warnings) {
+    no_rows <- read_options(columns, 0, 0, missing_codes)
+    readstat_columns(file, format, no_rows, read_warnings)
   }
 
   selected <- eval_col_select(
     col_select,
     function(columns, read_warnings) {
-      read_columns(columns, 0, 0, NULL, read_warnings)
+      read_types(columns, NULL, read_warnings)
     },
     read
   )
   check_missing_codes_selected(missing_codes, selected, call = call)
   read$col_select <- unname(selected)
 
+  renames <- !identical(names(selected), read$col_select)
+  options <- read_options(read$col_select, skip, n_max, missing_codes)
+
+  if (as_arrow) {
+    names <- if (renames) {
+      # If this fails, so does the read, which raises the error.
+      types <- read_types(read$col_select, missing_codes, ReadWarnings$new())
+      names(types$columns)
+    }
+    if (!is.null(names)) {
+      names <- rename_columns(names, selected, call = call)
+    }
+    return(read_stream(options, names, read))
+  }
+
   # Made first, so that there are warnings even of a read that fails.
   read_warnings <- ReadWarnings$new()
 
   data <- run_read(
-    read_columns(read$col_select, skip, n_max, missing_codes, read_warnings),
+    readstat_columns(file, format, options, read_warnings),
     read_warnings,
     read
   )
 
   columns <- data$columns
-  if (!identical(names(selected), read$col_select)) {
+  if (renames) {
     names(columns) <- rename_columns(names(columns), selected, call = call)
   }
 
   new_tibble(columns, nrow = data$n_rows)
+}
+
+# The stream of a read with these `options` of the Rust side. Its columns are
+# called `names`, unless that is NULL; `read` is as in `run_read()`.
+read_stream <- function(options, names, read) {
+  stream <- nanoarrow::nanoarrow_allocate_array_stream()
+  read_warnings <- ReadWarnings$new()
+
+  result <- run_read(
+    readstat_stream(
+      read$file,
+      read$format,
+      options,
+      nanoarrow::nanoarrow_pointer_addr_chr(stream),
+      read_warnings,
+      names
+    ),
+    read_warnings,
+    read
+  )
+
+  lost <- result$lost
+  if (any(lost > 0)) {
+    names <- names(stream$get_schema()$children)
+    reports <- lapply(which(lost > 0), function(i) {
+      list(count = lost[[i]], details = c(name = names[[i]]))
+    })
+    warn_times_out_of_range(reports, read)
+  }
+  stream
 }
 
 # Imported, so that they are loaded with ferry: tibble, as the first read would

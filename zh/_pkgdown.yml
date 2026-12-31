@@ -27,6 +27,8 @@ navbar:
           href: index.html#用法
         - text: 读取元数据
           href: index.html#读取元数据
+        - text: 读取为 polars 数据框
+          href: index.html#读取为-polars-数据框
         - text: 各格式的专用选项
           href: index.html#各格式的专用选项
         - text: 与 haven 的区别

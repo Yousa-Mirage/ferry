@@ -39,6 +39,8 @@ navbar:
           href: index.html#usage
         - text: Read metadata
           href: index.html#read-metadata
+        - text: Read into polars
+          href: index.html#read-into-polars
         - text: Format-specific options
           href: index.html#format-specific-options
         - text: Differences from haven
@@ -56,9 +58,11 @@ navbar:
 reference:
   - title: Read data
     desc: >
-      Read a SAS, Stata or SPSS file, or part of it, into a tibble.
+      Read a SAS, Stata or SPSS file, or part of it, into a tibble or Arrow
+      data.
     contents:
       - read_data
+      - read_data_arrow
   - title: Read metadata
     desc: >
       Read variable labels, display formats, value labels and user-defined

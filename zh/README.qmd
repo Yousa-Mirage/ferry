@@ -117,6 +117,14 @@ meta$variables["Species", c("format", "measure")]
 meta$value_labels$Species
 ```
 
+### 读取为 polars 数据框
+
+`read_data_arrow()` 把文件读取为 Arrow 数据流，而不是 tibble。[polars](https://pola-rs.github.io/r-polars/) 等使用 Arrow 数据的包可以直接接收，不用再转换一次：
+
+```r
+polars::as_polars_df(read_data_arrow("survey.sav"))
+```
+
 ### 各格式的专用选项
 
 SAS 的值标签保存在单独的格式目录文件中，可以用 `catalog_file` 指定：

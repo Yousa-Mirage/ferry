@@ -195,6 +195,17 @@ meta$value_labels$Species
 #>          1          2          3
 ```
 
+### Read into polars
+
+`read_data_arrow()` reads a file into an Arrow stream instead of a
+tibble. Packages that use Arrow data, such as
+[polars](https://pola-rs.github.io/r-polars/), can take it over without
+another conversion:
+
+``` r
+polars::as_polars_df(read_data_arrow("survey.sav"))
+```
+
 ### Format-specific options
 
 For SAS, value labels live in a separate format catalog and you can

@@ -10,7 +10,7 @@ crate-type = ["lib", "staticlib"]
 
 [dependencies]
 ahash = { version = "0.8", default-features = false }
-arrow-array = { version = "60.3", default-features = false }
+arrow-array = { version = "60.3", default-features = false, features = ["ffi"] }
 arrow-schema = { version = "60.3", default-features = false }
 ferry-core = { path = "crates/ferry-core" }
 hashbrown = { version = "0.17", default-features = false }

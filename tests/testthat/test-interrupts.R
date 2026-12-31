@@ -92,6 +92,15 @@ test_that("a read that takes long to get to its first batch can be interrupted",
   expect_interruptible(function() read_sav(path))
 })
 
+test_that("a read of Arrow data can be interrupted", {
+  skip_on_cran()
+  skip_if_not_interruptible()
+  skip_if_not_installed("nanoarrow", "0.6.0")
+  path <- local_late_rows()
+
+  expect_interruptible(function() read_data_arrow(path))
+})
+
 test_that("a read of metadata can be interrupted", {
   skip_on_cran()
   skip_if_not_interruptible()
