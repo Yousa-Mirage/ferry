@@ -81,10 +81,10 @@ ggplot(bars, aes(speedup, reorder(file, speedup))) +
 show_table(
   `haven，首次` = milliseconds(result("haven", "first read")),
   `ferry，首次` = milliseconds(result("ferry", "first read")),
-  倍数 = times(speedup("first read")),
+  `倍数，首次` = times(speedup("first read")),
   `haven，再次` = milliseconds(result("haven", "full")),
   `ferry，再次` = milliseconds(result("ferry", "full")),
-  倍数 = times(speedup("full"))
+  `倍数，再次` = times(speedup("full"))
 )
 ```
 
@@ -112,9 +112,9 @@ show_table(
 show_table(
   haven = milliseconds(result("haven", "full")),
   `ferry，单线程` = milliseconds(result("ferry", "1 thread")),
-  倍数 = times(speedup("1 thread", "full")),
+  `倍数，单线程` = times(speedup("1 thread", "full")),
   `ferry，所有线程` = milliseconds(result("ferry", "full")),
-  倍数 = times(speedup("full"))
+  `倍数，所有线程` = times(speedup("full"))
 )
 ```
 
