@@ -282,22 +282,22 @@ version 4.6.2 (2026-10-29), `ferry` 0.1.0 and `haven` 2.6.1:
 | clinical-char.sas7bdat   |        57 |    600,000 × 10 |  1.28 |  0.03 |     40× |
 | mixed.dta                |       179 |  2,000,000 × 18 |  2.76 |  0.08 |     34× |
 | mixed.sas7bdat           |       260 |  2,000,000 × 18 |  2.70 |  0.09 |     31× |
-| mixed.sav                |       287 |  2,000,000 × 18 |  2.86 |  0.10 |     28× |
+| mixed.sav                |       287 |  2,000,000 × 18 |  2.86 |  0.11 |     27× |
 | mixed.xpt                |       257 |  2,000,000 × 18 |  3.37 |  0.07 |     45× |
 | mixed.zsav               |       169 |  2,000,000 × 18 |  3.11 |  0.17 |     18× |
 | strings.dta              |       549 |   1,000,000 × 4 |  1.34 |  0.06 |     21× |
 | strings.sas7bdat         |       558 |   1,000,000 × 4 |  1.39 |  0.06 |     24× |
-| strings.sav              |       538 |   1,000,000 × 4 |  2.64 |  0.10 |     27× |
+| strings.sav              |       538 |   1,000,000 × 4 |  2.64 |  0.10 |     26× |
 | wide.dta                 |       297 |  20,000 × 2,000 |  2.09 |  0.09 |     22× |
 | wide.sas7bdat            |       313 |  20,000 × 2,000 |  2.06 |  0.09 |     24× |
-| wide.sav                 |       333 |  20,000 × 2,000 |  2.14 |  0.11 |     19× |
+| wide.sav                 |       333 |  20,000 × 2,000 |  2.14 |  0.12 |     18× |
 
 `ferry` is 12 to 45 times faster than `haven` at the first read of a
 whole file. Reading a file again in the same session, it is 11 to 68
-times faster, and 5 to 88 times faster at reading 3 of the columns.
+times faster, and 6 to 88 times faster at reading 3 of the columns.
 
 It needs more memory while it reads most of these files: the peak of the
-R session is up to 1.6 times that with `haven`. For the largest file, it
+R session is up to 1.8 times that with `haven`. For the largest file, it
 is about the same (7.6 and 7.4 GB).
 
 `randhrs1992_2022v1` is a real file, the [RAND HRS Longitudinal File
