@@ -78,6 +78,23 @@ set_sav_encoding <- function(path, encoding) {
   writeBin(c(before, if (!is.null(encoding)) record(encoding), after), path)
 }
 
+# Have the SPSS file at `path`, written by haven, record these display settings
+# (type 7, subtype 11): the integers `values`, some for each variable, with one
+# more variable for every further 252 bytes of a text column.
+set_sav_display <- function(path, values) {
+  bytes <- readBin(path, "raw", file.size(path))
+  int32 <- function(i) writeBin(as.integer(i), raw(), size = 4L)
+  head <- int32(c(7L, 11L, 4L))
+  start <- grepRaw(head, bytes, fixed = TRUE)
+  stopifnot(length(start) == 1L)
+  count_at <- start + length(head)
+  count <- readBin(bytes[count_at + 0:3], "integer", size = 4L)
+  before <- bytes[seq_len(start - 1L)]
+  after <- bytes[-seq_len(count_at + 3L + 4L * count)]
+  record <- c(head, int32(c(length(values), values)))
+  writeBin(c(before, record, after), path)
+}
+
 # Make the SPSS file at `path`, written by haven, one that only says which
 # `code_page` its text is in (in its record of type 7, subtype 3), as older
 # files do.

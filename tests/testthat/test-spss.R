@@ -441,6 +441,20 @@ test_that("empty SPSS strings defined as missing are NA even if they have a labe
   )
 })
 
+test_that("the ends of a range of missing SPSS portable strings are NA, like in haven", {
+  path <- withr::local_tempfile(fileext = ".por")
+  file.copy(test_file("haven", "spss", "sample.por"), path)
+  # In MYCHAR, from "a" to "b", and "d".
+  patch_por(path, "C9/character", "B1/a1/b81/dC9/character")
+
+  expect_equal(
+    read_data(path)$MYCHAR,
+    c(NA, NA, "c", NA, "e"),
+    ignore_attr = "label"
+  )
+  expect_equal_data(read_codes(path), read_haven(path))
+})
+
 test_that("empty SPSS portable strings that have a label are read as the label, like in haven", {
   path <- withr::local_tempfile(fileext = ".por")
   file.copy(test_file("haven", "spss", "sample.por"), path)

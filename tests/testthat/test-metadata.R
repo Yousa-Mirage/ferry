@@ -384,6 +384,37 @@ test_that("metadata has the same shape for every format", {
   )
 })
 
+test_that("SPSS display settings are read with and without widths, like haven", {
+  settings <- function(variables) variables[c("measure", "alignment")]
+  # The third is recorded as two variables.
+  df <- data.frame(a = 1, b = "x", c = strrep("y", 300), d = "0123456789")
+  path <- local_written(df, "sav")
+
+  # Of each, how it is measured, its width and how it is aligned.
+  set_sav_display(path, c(1, 5, 0, 2, 6, 1, 3, 7, 2, 3, 7, 2, 0, 9, 0))
+  variables <- read_metadata(path)$variables
+  expect_equal(
+    settings(variables),
+    settings(haven_variables(path)),
+    ignore_attr = "row.names"
+  )
+  expect_equal(variables$measure, c("nominal", "ordinal", "scale", NA))
+  expect_equal(variables$alignment, c("left", "right", "center", "left"))
+  expect_equal(variables$display_width, c(5L, 6L, 7L, 9L))
+
+  # Files of older versions don't have the widths.
+  set_sav_display(path, c(3, 1, 2, 0, 1, 2, 1, 2, 2, 1))
+  variables <- read_metadata(path)$variables
+  expect_equal(
+    settings(variables),
+    settings(haven_variables(path)),
+    ignore_attr = "row.names"
+  )
+  expect_equal(variables$measure, c("scale", "ordinal", "nominal", "ordinal"))
+  expect_equal(variables$alignment, c("right", "left", "center", "right"))
+  expect_equal(variables$display_width, rep(NA_integer_, 4))
+})
+
 test_that("metadata prints its file, counts and first variables", {
   meta <- read_metadata(fixture("spss", "sample.sav"))
 
