@@ -60,6 +60,12 @@ read_data(path)
 
 ## Installation
 
+### Install from CRAN
+
+``` r
+install.packages("ferry")
+```
+
 ### Install from R-universe or R-multiverse
 
 Install `ferry` from [R-universe](https://yousa-mirage.r-universe.dev) or [R-multiverse](https://community.r-multiverse.org), which have binaries for Windows, macOS, and Ubuntu 24.04:

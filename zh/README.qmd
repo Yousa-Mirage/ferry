@@ -55,6 +55,12 @@ read_data(path)
 
 ## 安装
 
+### 从 CRAN 安装
+
+``` r
+install.packages("ferry")
+```
+
 ### 从 R-universe 或 R-multiverse 安装
 
 [R-universe](https://yousa-mirage.r-universe.dev) 和 [R-multiverse](https://community.r-multiverse.org) 提供 Windows、macOS 和 Ubuntu 24.04 的二进制包：

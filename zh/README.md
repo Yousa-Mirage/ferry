@@ -73,6 +73,12 @@ read_data(path)
 
 ## 安装
 
+### 从 CRAN 安装
+
+``` r
+install.packages("ferry")
+```
+
 ### 从 R-universe 或 R-multiverse 安装
 
 [R-universe](https://yousa-mirage.r-universe.dev) 和

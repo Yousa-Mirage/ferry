@@ -79,6 +79,12 @@ read_data(path)
 
 ## Installation
 
+### Install from CRAN
+
+``` r
+install.packages("ferry")
+```
+
 ### Install from R-universe or R-multiverse
 
 Install `ferry` from [R-universe](https://yousa-mirage.r-universe.dev)
