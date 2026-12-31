@@ -280,6 +280,32 @@ test_that("the small batches of very wide rows become one", {
   expect_equal(read_data_arrow(path)$get_next()$length, n)
 })
 
+test_that("the small batches of a wide Stata file keep its types of integers", {
+  n <- 1000
+  i <- seq_len(n)
+  text <- lapply(1:40, function(column) {
+    paste0(strrep("a wide column ", 145), (i + column) %% 7)
+  })
+  names(text) <- paste0("text", 1:40)
+  df <- tibble::tibble(
+    small = replace(i %% 100L, c(1, 600), NA),
+    middle = replace(i, 700, NA),
+    large = replace(i * 1000L, n, NA),
+    !!!text
+  )
+  stream <- read_data_arrow(local_written(df, "dta"))
+  types <- vapply(
+    stream$get_schema()$children[1:3],
+    \(field) nanoarrow::nanoarrow_schema_parse(field)$type,
+    character(1)
+  )
+  batch <- stream$get_next()
+
+  expect_equal(types, c(small = "int8", middle = "int16", large = "int32"))
+  expect_equal(batch$length, n)
+  expect_equal_data(as.data.frame(batch), df)
+})
+
 test_that("a file of an unknown format is an error that suggests no reader", {
   withr::local_dir(withr::local_tempdir())
   file.create("data.bin")

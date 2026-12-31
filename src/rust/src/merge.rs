@@ -227,6 +227,37 @@ mod tests {
         column.data_buffers().iter().map(|b| b.len()).collect()
     }
 
+    /// Expect that batches of these four cells merged have them all.
+    fn expect_merged<T: ArrowPrimitiveType>(data_type: DataType, cells: [Option<T::Native>; 4]) {
+        let array = |cells: &[Option<T::Native>]| {
+            PrimitiveArray::<T>::from_iter(cells.iter().copied()).with_data_type(data_type.clone())
+        };
+        let mut column = MergedColumn::new(&data_type, 4).unwrap();
+        for batch in [&cells[..1], &[], &cells[1..]] {
+            column.push(&array(batch));
+        }
+        let column = column.finish();
+        assert_eq!(column.data_type(), &data_type);
+        assert_eq!(column.as_primitive::<T>(), &array(&cells));
+    }
+
+    #[test]
+    fn numbers_of_every_type_are_merged() {
+        let micros = TimeUnit::Microsecond;
+        let integers = [Some(1), None, Some(i64::MIN), Some(i64::MAX)];
+        expect_merged::<Int8Type>(DataType::Int8, [Some(-128), None, Some(1), Some(127)]);
+        expect_merged::<Int16Type>(DataType::Int16, [None, Some(-300), Some(0), None]);
+        expect_merged::<Int32Type>(DataType::Int32, [Some(70_000), None, None, Some(-1)]);
+        expect_merged::<Int64Type>(DataType::Int64, integers);
+        expect_merged::<Float32Type>(DataType::Float32, [Some(0.1), None, Some(-2.5), None]);
+        expect_merged::<Float64Type>(DataType::Float64, [None, None, Some(0.1), Some(1e300)]);
+        expect_merged::<Date32Type>(DataType::Date32, [Some(-1), Some(20_000), None, Some(0)]);
+        let datetime = DataType::Timestamp(micros, Some("UTC".into()));
+        expect_merged::<TimestampMicrosecondType>(datetime, integers);
+        expect_merged::<Time64MicrosecondType>(DataType::Time64(micros), integers);
+        expect_merged::<DurationMicrosecondType>(DataType::Duration(micros), integers);
+    }
+
     #[test]
     fn long_texts_of_several_batches_are_kept_once() {
         let batches: [&[&str]; 3] = [
