@@ -34,9 +34,10 @@ sessions <- lapply(libraries, function(library) {
   options <- callr::r_session_options(libpath = c(library, .libPaths()))
   callr::r_session$new(options)
 })
-time_read <- function(session, file, threads) {
+# `n_columns` of the columns, evenly spread, or all if it is NULL.
+time_read <- function(session, file, threads, n_columns) {
   session$run(
-    function(file, threads) {
+    function(file, threads, n_columns) {
       # The function for the format, as `read_data()` had another name in
       # earlier revisions.
       format <- switch(
@@ -46,27 +47,39 @@ time_read <- function(session, file, threads) {
         tools::file_ext(file)
       )
       read <- getExportedValue("ferry", paste0("read_", format))
+      if (is.null(n_columns)) {
+        gc()
+        return(system.time(read(file, threads = threads))[["elapsed"]])
+      }
+      columns <- names(read(file, n_max = 0))
+      i <- unique(round(seq(1, length(columns), length.out = n_columns)))
+      columns <- columns[i]
       gc()
-      system.time(read(file, threads = threads))[["elapsed"]]
+      seconds <- system.time(
+        read(file, col_select = tidyselect::all_of(columns), threads = threads)
+      )
+      seconds[["elapsed"]]
     },
-    list(file, threads)
+    list(file, threads, n_columns)
   )
 }
 
-cat(sprintf("%-26s%10s%10s%10s%9s\n", "", "threads", "before", "after", ""))
+cat(sprintf("%-26s%10s%10s%10s%9s\n", "", "", "before", "after", ""))
 for (file in files) {
-  for (threads in list(1L, NULL)) {
+  for (kind in c("1 thread", "all", "3 columns")) {
+    threads <- if (kind == "1 thread") 1L
+    n_columns <- if (kind == "3 columns") 3L
     # A round that doesn't count, as it may read from the disk.
     seconds <- vapply(
       seq_len(rounds + 1L),
-      \(i) vapply(sessions, time_read, numeric(1), file, threads),
+      \(i) vapply(sessions, time_read, numeric(1), file, threads, n_columns),
       numeric(2)
     )
     fastest <- apply(seconds[, -1L], 1L, min)
     cat(sprintf(
       "%-26s%10s%10.3f%10.3f%+8.0f%%\n",
       basename(file),
-      threads %||% "default",
+      kind,
       fastest[[1L]],
       fastest[[2L]],
       100 * (fastest[[2L]] / fastest[[1L]] - 1)
