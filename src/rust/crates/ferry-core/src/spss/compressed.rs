@@ -595,6 +595,17 @@ impl SavRowStream {
         done: &mut usize,
     ) -> StreamStatus {
         loop {
+            // Many values in a row that are all stored: as this is a branch,
+            // the CPU goes on with the next codes without waiting for these,
+            // which would tell it where the next ones are.
+            while self.control_i == 8
+                && len.saturating_sub(*done) >= 64
+                && let Some(next) = input.get(*input_offset..*input_offset + 72)
+                && next[..8] == [253; 8]
+            {
+                *input_offset += 72;
+                *done += 64;
+            }
             if *done >= len {
                 return StreamStatus::Finished;
             }
