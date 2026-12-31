@@ -345,10 +345,10 @@ test_that("value labels are read up to a NUL, like haven", {
 test_that("the warning about NULs names the columns", {
   withr::local_dir(withr::local_tempdir())
   df <- data.frame(a = c("abQcd", "abQce"), b = "ok", c = c("Qx", "y"))
-  haven::write_xpt(df, "nul.xpt")
-  patch_file("nul.xpt", "Q", as.raw(0))
+  haven::write_xpt(df, "nuls.xpt")
+  patch_file("nuls.xpt", "Q", as.raw(0))
 
-  expect_snapshot(df <- read_xpt("nul.xpt"), cnd_class = TRUE)
+  expect_snapshot(df <- read_xpt("nuls.xpt"), cnd_class = TRUE)
 })
 
 # A Stata file at `path` whose third value of `x`, a strL, isn't in it.

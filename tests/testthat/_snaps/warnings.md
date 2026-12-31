@@ -235,10 +235,10 @@
 # the warning about NULs names the columns
 
     Code
-      df <- read_xpt("nul.xpt")
+      df <- read_xpt("nuls.xpt")
     Condition <ferry_warning_text_after_nul>
       Warning in `read_xpt()`:
-      3 text values of 'nul.xpt' have a NUL byte, which text in R can't hold.
+      3 text values of 'nuls.xpt' have a NUL byte, which text in R can't hold.
       i They were read up to that byte, as haven does.
       i In columns `a` (2 values) and `c` (1 value).
 
