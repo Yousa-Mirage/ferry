@@ -69,6 +69,9 @@ pub(crate) fn batches(
     // take long to get to the first rows.
     let first = groups.input.next_group();
     groups.set_next(first);
+    if threads > 1 && groups.input.remaining > 0 {
+        groups.input.rows.read_ahead(source, threads)?;
+    }
     let groups = Mutex::new(groups);
     // One job at a time, as each goes on where the one before ended. It uses
     // all threads itself, while the caller has the batches of that one.
@@ -241,6 +244,12 @@ enum BytecodeBlocks {
         ahead: usize,
         pending: VecDeque<Vec<u8>>,
     },
+    /// Either, after [`Self::read_ahead`]: the blocks that were `pending`, then
+    /// those that jobs of the thread pool read.
+    Ahead {
+        pending: VecDeque<Vec<u8>>,
+        blocks: ParallelBatches<Result<Vec<u8>>>,
+    },
     /// Blocks that have been read.
     Loaded(VecDeque<Block>),
 }
@@ -283,9 +292,74 @@ impl BytecodeBlocks {
                 }
                 Ok(pending.pop_front().map(Arc::new))
             }
+            BytecodeBlocks::Ahead { pending, blocks } => {
+                if let Some(block) = pending.pop_front() {
+                    return Ok(Some(Arc::new(block)));
+                }
+                match blocks.next() {
+                    None => Ok(None),
+                    Some(Ok(block)) => Ok(Some(Arc::new(block?))),
+                    Some(Err(e)) => Err(Error::Bug(e.to_string())),
+                }
+            }
             BytecodeBlocks::Loaded(blocks) => Ok(blocks.pop_front()),
         }
     }
+
+    /// The blocks that come next, read from `source`, which this reads from too,
+    /// by up to `threads` other threads while the ones before are gone over.
+    fn read_ahead(self, source: Arc<dyn ReadSource>, threads: usize) -> Result<Self> {
+        /// The system copies a file faster than one thread goes over it.
+        const SAV_THREADS: usize = 2;
+        match self {
+            BytecodeBlocks::Sav { mut reader } => {
+                let start = reader.stream_position()?;
+                let len = source.byte_len()?.saturating_sub(start);
+                let n_blocks = len.div_ceil(SAV_READ_BLOCK as u64) as usize;
+                let read = move |i: usize| {
+                    let mut reader = source.open_reader()?;
+                    reader.seek(SeekFrom::Start(start + (i * SAV_READ_BLOCK) as u64))?;
+                    let mut block = Vec::with_capacity(SAV_READ_BLOCK);
+                    reader.take(SAV_READ_BLOCK as u64).read_to_end(&mut block)?;
+                    Ok(block)
+                };
+                Ok(Self::Ahead {
+                    pending: VecDeque::new(),
+                    blocks: blocks_ahead(n_blocks, threads.min(SAV_THREADS), read),
+                })
+            }
+            BytecodeBlocks::Zsav {
+                entries,
+                next,
+                pending,
+                ..
+            } => {
+                let n_blocks = entries.len().saturating_sub(next);
+                let read = move |i: usize| {
+                    let entry = &entries[next + i];
+                    let mut reader = source.open_reader()?;
+                    reader.seek(SeekFrom::Start(entry.start))?;
+                    let compressed = read_bytes(&mut reader, entry.compressed_len)?;
+                    inflate_zsav_block(&compressed, entry.len)
+                };
+                Ok(Self::Ahead {
+                    pending,
+                    blocks: blocks_ahead(n_blocks, threads, read),
+                })
+            }
+            other => Ok(other),
+        }
+    }
+}
+
+/// The blocks that `read` returns for each number below `n_blocks`, read by
+/// `threads` jobs at a time.
+fn blocks_ahead(
+    n_blocks: usize,
+    threads: usize,
+    read: impl Fn(usize) -> Result<Vec<u8>> + Send + Sync + 'static,
+) -> ParallelBatches<Result<Vec<u8>>> {
+    ParallelBatches::new(n_blocks, threads, Arc::new(move |i| Ok(vec![read(i)])))
 }
 
 /// How many times shorter zlib can make data at most.
@@ -317,7 +391,9 @@ pub(crate) struct CompressedRows {
     parts: Arc<[RowPart]>,
     kept_len: usize,
     done: bool,
-    /// The file ended without the code that ends the data of a .sav.
+    /// Whether a code ends the data, as in a .sav.
+    has_end_code: bool,
+    /// The file ended without that code.
     cut_off: bool,
     /// The data ended inside of a row.
     pub(crate) ended_in_row: bool,
@@ -363,9 +439,20 @@ impl CompressedRows {
             parts: row_parts(record_len, kept).into(),
             kept_len: kept.iter().map(Range::len).sum(),
             done: false,
+            has_end_code: header.compression == 1,
             cut_off: false,
             ended_in_row: false,
         })
+    }
+
+    /// From now on, have up to `threads` other threads read what comes next
+    /// from `source`, the file these rows are of, while this goes over what
+    /// they have read.
+    fn read_ahead(&mut self, source: Arc<dyn ReadSource>, threads: usize) -> Result<()> {
+        let blocks = BytecodeBlocks::Loaded(VecDeque::new());
+        let blocks = std::mem::replace(&mut self.blocks, blocks);
+        self.blocks = blocks.read_ahead(source, threads)?;
+        Ok(())
     }
 
     /// Append what is kept of up to `max_rows` rows to `out`; returns how many
@@ -423,6 +510,7 @@ impl CompressedRows {
             parts: Arc::clone(&self.parts),
             kept_len: self.kept_len,
             done: false,
+            has_end_code: self.has_end_code,
             cut_off: false,
             ended_in_row: false,
         };
@@ -484,7 +572,7 @@ impl CompressedRows {
                     }
                     None => {
                         self.done = true;
-                        self.cut_off = matches!(self.blocks, BytecodeBlocks::Sav { .. });
+                        self.cut_off = self.has_end_code;
                         // With a code whose value is missing, a row has begun too.
                         self.ended_in_row =
                             self.block_pos < self.block.len() || self.stream.control_i < 8;
@@ -945,10 +1033,10 @@ mod tests {
         // Blocks that end anywhere between two units.
         let blocks: Vec<&[u8]> = bytes.chunks(8 * 37).collect();
         for (compression, data) in [(1, bytes.clone()), (2, zsav(&blocks))] {
-            let source = InMemorySource::new(data);
+            let source: Arc<dyn ReadSource> = Arc::new(InMemorySource::new(data));
             let header = header(compression);
             for (limit, rows) in [(usize::MAX, 20), (20, 20), (7, 7), (0, 0)] {
-                let count = count_rows(&source, &metadata, &header, limit, 2);
+                let count = count_rows(source.as_ref(), &metadata, &header, limit, 2);
                 assert_eq!(count.unwrap(), rows);
             }
             for kept in [
@@ -960,10 +1048,13 @@ mod tests {
                 &[(1, 30), (30, 31), (58, 60)],
             ] {
                 let ranges: Vec<_> = kept.iter().map(|&(a, b)| a * 8..b * 8).collect();
-                let open = || CompressedRows::open(&source, &metadata, &header, &ranges, 2);
-                for skip in [0, 1, 13, 20] {
+                let open = || CompressedRows::open(source.as_ref(), &metadata, &header, &ranges, 2);
+                for (skip, ahead) in [(0, true), (1, false), (1, true), (13, true), (20, false)] {
                     let mut reader = open().unwrap();
                     assert_eq!(reader.skip_rows(skip).unwrap(), skip);
+                    if ahead {
+                        reader.read_ahead(Arc::clone(&source), 2).unwrap();
+                    }
                     let mut out = Vec::new();
                     // More than there are.
                     assert_eq!(reader.read_rows(&mut out, 25).unwrap(), 20 - skip);

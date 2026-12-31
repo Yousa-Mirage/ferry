@@ -11,6 +11,9 @@ pub enum Error {
     MissingRows(u64),
     #[error("Parse error: {0}")]
     Parse(String),
+    /// Something that no file should cause.
+    #[error("{0}")]
+    Bug(String),
 }
 
 impl Error {
@@ -27,6 +30,7 @@ impl Error {
                 recorded_rows: Some(*recorded),
             },
             Self::Parse(_) => ErrorKind::Damaged,
+            Self::Bug(_) => ErrorKind::Bug,
         }
     }
 }

@@ -91,6 +91,7 @@ impl<T: Send + 'static> ParallelBatches<T> {
             let cancelled = Arc::clone(&self.cancelled);
             rayon::spawn(move || {
                 if cancelled.load(Ordering::Relaxed) {
+                    drop(job);
                     let _ = tx.send((idx, Ok(Vec::new())));
                     return;
                 }
@@ -106,6 +107,9 @@ impl<T: Send + 'static> ParallelBatches<T> {
                         "parallel read worker panicked: {msg}"
                     )))
                 });
+                // Before the caller, who might be waiting to return: what the
+                // job holds could still have jobs of its own.
+                drop(job);
                 let _ = tx.send((idx, result));
             });
         }

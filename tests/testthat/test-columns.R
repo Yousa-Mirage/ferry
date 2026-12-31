@@ -129,6 +129,48 @@ test_that("a file compressed beyond what its size suggests is read", {
   )
 })
 
+test_that("compressed SPSS files that are read ahead are read as in the data", {
+  # Of these, 32 MB of rows are read before threads start to read ahead, and a
+  # .sav is read in blocks of 8 MB. Most of a text is blanks, which are short.
+  n <- 40000L
+  df <- data.frame(
+    number = seq_len(n) / 8,
+    text = rep_len(c("a", NA, "a text of more than twelve bytes"), n),
+    small = rep_len(c(0:20, NA), n) + 0
+  )
+  df$text[[n]] <- strrep("long", 1000)
+
+  for (compress in c("byte", "zsav")) {
+    path <- withr::local_tempfile(fileext = ".sav")
+    haven::write_sav(df, path, compress = compress)
+    if (compress == "byte") {
+      expect_gt(file.size(path), 2 * 2^23)
+    }
+    for (threads in c(1, 4)) {
+      expect_equal_data(read_codes(path, threads = threads), df)
+      expect_equal_data(
+        read_codes(path, col_select = "small", threads = threads),
+        df["small"]
+      )
+    }
+  }
+})
+
+test_that("a compressed SPSS file that is cut off where it is read ahead is an error", {
+  n <- 40000L
+  df <- data.frame(x = seq_len(n) / 8, text = "a")
+  df$text[[1L]] <- strrep("long", 1000)
+  path <- local_written(df, "sav")
+  bytes <- readBin(path, "raw", file.size(path))
+  # In the second and in the last block of 8 MB, and where one ends.
+  for (size in c(9e6, 2 * 2^23, length(bytes) - 10)) {
+    writeBin(head(bytes, size), path)
+    for (threads in c(1, 4)) {
+      expect_truncated(read_sav(path, threads = threads))
+    }
+  }
+})
+
 test_that("a read that fails while batches are converted is an R error", {
   withr::local_dir(withr::local_tempdir())
   n <- 250000L
