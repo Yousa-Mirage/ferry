@@ -38,10 +38,12 @@ copied <- file.copy(
 copied <- c(
   copied,
   file.copy("pkgdown", source_dir, recursive = TRUE),
-  file.copy("zh/README.md", source_dir),
   file.copy("zh/articles", file.path(source_dir, "vignettes"), recursive = TRUE)
 )
 stopifnot(copied)
+readme <- readLines("zh/README.md", encoding = "UTF-8")
+readme <- sub('src="../man/', 'src="man/', readme, fixed = TRUE)
+writeLines(readme, file.path(source_dir, "README.md"), useBytes = TRUE)
 
 config <- yaml::read_yaml("_pkgdown.yml")
 chinese <- yaml::read_yaml("zh/_pkgdown.yml")

@@ -2,7 +2,7 @@
 
 <!-- README.md 由 README.qmd 生成，请修改后者。它是上一级目录中 README.qmd 的翻译。 -->
 
-# ferry
+# ferry <img src="../man/figures/logo.png" align="right" height="150" alt="ferry 的 logo" />
 
 <div align="center">
 

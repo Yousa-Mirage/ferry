@@ -2,7 +2,7 @@
 
 <!-- README.md is generated from README.qmd. Please edit that file -->
 
-# ferry
+# ferry <img src="man/figures/logo.png" align="right" height="150" alt="ferry logo" />
 
 <div align="center">
 

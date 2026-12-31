@@ -22,6 +22,8 @@
 ^air\.toml$
 ^jarl\.toml$
 ^justfile$
+^tools/build-logo\.R$
+^tools/logo\.svg$
 ^tools/build-site\.R$
 ^tools/build-site-zh\.R$
 ^tools/checks$

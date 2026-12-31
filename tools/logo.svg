@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-12 -12 890 1024">
+  <defs>
+    <clipPath id="hexagon">
+      <polygon points="433,0 866,250 866,750 433,1000 0,750 0,250"/>
+    </clipPath>
+  </defs>
+  <g clip-path="url(#hexagon)">
+    <!-- Sky and sun -->
+    <rect width="866" height="1000" fill="#40a2b4"/>
+    <circle cx="433" cy="312" r="194" fill="#f7c95c"/>
+
+    <!-- The ferry, its bow a little up -->
+    <g transform="translate(433 640) rotate(-2.5) scale(.94) translate(-462 -690)">
+      <!-- Funnel -->
+      <path fill="#f2715a" d="M246 330H330L350 402H268Z"/>
+      <path fill="#fff" d="M250.6 345H334L340 366H257Z"/>
+      <!-- Bridge -->
+      <path fill="#fff" d="M508 402V350Q508 340 518 340H640Q652 340 658 350L690 402Z"/>
+      <path fill="#12304a" d="M548 356H634Q640 356 643 361L655 382H548Z"/>
+      <!-- Decks: a table, its header and two rows -->
+      <path fill="#fff" d="M184 412Q184 400 196 400H684Q696 400 702 410L742 480V590H184Z"/>
+      <g fill="#1f6f86">
+        <rect x="204" y="418" width="84" height="38" rx="6"/>
+        <rect x="298" y="418" width="84" height="38" rx="6"/>
+        <rect x="392" y="418" width="84" height="38" rx="6"/>
+        <rect x="486" y="418" width="84" height="38" rx="6"/>
+        <rect x="580" y="418" width="84" height="38" rx="6"/>
+      </g>
+      <g fill="#d5e9ed">
+        <rect x="204" y="466" width="84" height="38" rx="6"/>
+        <rect x="298" y="466" width="84" height="38" rx="6" fill="#f7c95c"/>
+        <rect x="392" y="466" width="84" height="38" rx="6"/>
+        <rect x="486" y="466" width="84" height="38" rx="6"/>
+        <rect x="580" y="466" width="84" height="38" rx="6"/>
+        <rect x="204" y="514" width="84" height="38" rx="6"/>
+        <rect x="298" y="514" width="84" height="38" rx="6"/>
+        <rect x="392" y="514" width="84" height="38" rx="6"/>
+        <rect x="486" y="514" width="84" height="38" rx="6" fill="#f2715a"/>
+        <rect x="580" y="514" width="84" height="38" rx="6"/>
+      </g>
+      <!-- Hull -->
+      <path fill="#12304a" d="M108 566H690Q774 562 832 532Q806 660 712 780H170Q124 690 108 566Z"/>
+      <path fill="#f2715a" d="M112 592H694Q768 589 824 563Q820 578 814 592Q762 616 696 618H117Z"/>
+    </g>
+
+    <!-- Sea, bow wave and wake -->
+    <path fill="#2b8398" d="M-150 640q37.5 -14 75 0t75 0t75 0t75 0t75 0t75 0t75 0t75 0t75 0t75 0t75 0t75 0t75 0t75 0V1000H-150Z"/>
+    <path fill="#fff" d="M470 668Q640 668 716 640Q752 624 768 588Q800 640 762 662Q726 682 640 682Q540 682 470 668Z"/>
+    <g fill="#fff">
+      <rect x="40" y="664" width="150" height="11" rx="5.5" opacity=".95"/>
+      <rect x="214" y="664" width="56" height="11" rx="5.5" opacity=".7"/>
+      <rect x="96" y="688" width="96" height="9" rx="4.5" opacity=".6"/>
+    </g>
+    <path fill="#1f6f86" d="M-150 712q47.5 -11 95 0t95 0t95 0t95 0t95 0t95 0t95 0t95 0t95 0t95 0t95 0V1000H-150Z"/>
+
+    <!-- "ferry", in letters drawn for it: no font is needed -->
+    <g transform="translate(262.6 836) scale(.78)" fill="none" stroke="#fff" stroke-width="27" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M20 0V-104Q20 -136 52 -136H58M-6 -84H50"/>
+      <path transform="translate(86)" d="M0 -42H84A42 42 0 1 0 71.7 -12.3"/>
+      <path transform="translate(208)" d="M0 0V-84M0 -40Q2 -84 44 -84"/>
+      <path transform="translate(289)" d="M0 0V-84M0 -40Q2 -84 44 -84"/>
+      <path transform="translate(367)" d="M0 -84L38 -2M76 -84L32 18Q22 42 -4 40"/>
+    </g>
+  </g>
+  <polygon points="433,14 854,257 854,743 433,986 12,743 12,257" fill="none" stroke="#12304a" stroke-width="28" stroke-linejoin="round"/>
+</svg>

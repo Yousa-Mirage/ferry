@@ -12,7 +12,7 @@ format:
 knitr::opts_chunk$set(collapse = TRUE, comment = "#>")
 ```
 
-# ferry
+# ferry <img src="../man/figures/logo.png" align="right" height="150" alt="ferry 的 logo" />
 
 <div align="center">
 
