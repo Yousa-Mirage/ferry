@@ -33,6 +33,15 @@ build:
     @Rscript -e "devtools::document()"
     @echo "✅ Package built successfully!"
 
+# It removes what was built in src/ before and after, as R would install the
+# debug build that load_all() leaves there, and load_all() use the release one.
+# Install a release build into R's library
+install:
+    @rm -f src/*.o src/ferry.so src/ferry.dll
+    SAVVY_PROFILE=release R CMD INSTALL .
+    @rm -f src/*.o src/ferry.so src/ferry.dll
+    @echo "✅ Package installed successfully!"
+
 # Run all tests for R and Rust
 test:
     Rscript -e "pkgbuild::compile_dll()"
