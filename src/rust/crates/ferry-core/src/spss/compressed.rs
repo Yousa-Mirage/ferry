@@ -225,9 +225,15 @@ fn decode_batch(rows: BatchRows, decoder: &RowDecoder) -> ReadResult<RecordBatch
     }
 }
 
-/// Size of the blocks read from a bytecode-compressed .sav. A multiple of 8,
-/// so blocks never split one of the format's 8-byte units.
-const SAV_READ_BLOCK: usize = 8 << 20;
+/// Size of the blocks read from a bytecode-compressed .sav one after another:
+/// small enough for the next one to get the memory of the one before. Like
+/// [`SAV_AHEAD_BLOCK`] a multiple of 8, so blocks never split one of the
+/// format's 8-byte units.
+const SAV_READ_BLOCK: usize = 1 << 20;
+
+/// Size of the blocks that other threads read ahead, each of which opens the
+/// file.
+const SAV_AHEAD_BLOCK: usize = 8 << 20;
 
 /// Where [`CompressedRows`] gets its next block of bytecode from.
 enum BytecodeBlocks {
@@ -315,12 +321,14 @@ impl BytecodeBlocks {
             BytecodeBlocks::Sav { mut reader } => {
                 let start = reader.stream_position()?;
                 let len = source.byte_len()?.saturating_sub(start);
-                let n_blocks = len.div_ceil(SAV_READ_BLOCK as u64) as usize;
+                let n_blocks = len.div_ceil(SAV_AHEAD_BLOCK as u64) as usize;
                 let read = move |i: usize| {
                     let mut reader = source.open_reader()?;
-                    reader.seek(SeekFrom::Start(start + (i * SAV_READ_BLOCK) as u64))?;
-                    let mut block = Vec::with_capacity(SAV_READ_BLOCK);
-                    reader.take(SAV_READ_BLOCK as u64).read_to_end(&mut block)?;
+                    reader.seek(SeekFrom::Start(start + (i * SAV_AHEAD_BLOCK) as u64))?;
+                    let mut block = Vec::with_capacity(SAV_AHEAD_BLOCK);
+                    reader
+                        .take(SAV_AHEAD_BLOCK as u64)
+                        .read_to_end(&mut block)?;
                     Ok(block)
                 };
                 Ok(Self::Ahead {
