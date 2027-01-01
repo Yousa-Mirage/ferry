@@ -1,3 +1,4 @@
+use crate::encoding::TextEncoding;
 use crate::source::ReadSource;
 use crate::spss::data::count_rows;
 use crate::spss::error::Result;
@@ -14,12 +15,13 @@ pub struct SpssReader {
 }
 
 impl SpssReader {
-    pub fn open(source: Arc<dyn ReadSource>) -> Result<Self> {
+    /// `encoding` is that of the file's text, if not the one it says.
+    pub fn open(source: Arc<dyn ReadSource>, encoding: Option<TextEncoding>) -> Result<Self> {
         let file = source.open_reader()?;
         // The dictionary is small: well under 1MB for 1000+ variables.
         let mut reader = BufReader::with_capacity(1 << 20, file);
         let header = read_header(&mut reader)?;
-        let metadata = read_metadata(&mut reader, &header)?;
+        let metadata = read_metadata(&mut reader, &header, encoding)?;
         Ok(Self {
             source,
             header,

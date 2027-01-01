@@ -102,10 +102,11 @@
 #' @param catalog_file ***Only for SAS files.*** Path to the SAS format catalog
 #'   (`.sas7bcat`) that has the value labels of the file. The default, `NULL`,
 #'   is to read no value labels.
-#' @param encoding ***Only for SAS and Stata files.*** The encoding of the file's
+#' @param encoding ***Not for SPSS portable files.*** The encoding of the file's
 #'   text, such as `"GBK"`, `"latin1"` or `"UTF-8"`. Set this if text comes out
-#'   wrong. `NULL` (default) means the one that the file records, or else UTF-8 for
-#'   SAS transport files and Windows-1252 for files from before Stata 14.
+#'   wrong. `NULL` (default) means the one that the file records. For files that
+#'   don't, it is UTF-8 for SAS transport files, and Windows-1252 for others, such
+#'   as those from before Stata 14.
 #' @param threads Number of threads to use. `NULL` (default) uses one for each
 #'   physical core.
 #' @param format The format of the file: `"sas"`, `"xpt"`, `"stata"`, `"spss"`

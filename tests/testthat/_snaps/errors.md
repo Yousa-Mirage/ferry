@@ -461,15 +461,15 @@
       ! `encoding` must name a text encoding, not "UTF-16LE".
       i Use a label such as "latin1", "GBK", "Shift_JIS" or "UTF-8".
     Code
-      read_data("spss/sample.sav", encoding = "latin1")
+      read_data("spss/sample.por", encoding = "latin1")
     Condition
       Error in `read_data()`:
-      ! `encoding` only applies to SAS and Stata files, not format "spss".
+      ! `encoding` doesn't apply to SPSS portable files ('.por').
     Code
-      read_metadata("spss/sample.sav", encoding = "latin1")
+      read_metadata("spss/sample.por", encoding = "latin1")
     Condition
       Error in `read_metadata()`:
-      ! `encoding` only applies to SAS and Stata files, not format "spss".
+      ! `encoding` doesn't apply to SPSS portable files ('.por').
 
 # missing_codes must be TRUE, FALSE or selected column names
 

@@ -75,7 +75,7 @@ pub struct ScanOptions {
     /// columns, applied when `value_labels_as_strings`.
     pub sas_catalog: Option<Arc<dyn ReadSource>>,
     /// The encoding of the file's text, instead of the one it says it is in,
-    /// or its format is in if it doesn't say. Not for SPSS files.
+    /// or its format is in if it doesn't say. Not for `.por` files.
     pub text_encoding: Option<TextEncoding>,
     /// Where the read records the problems it works around (see
     /// [`Diagnostics`]); none are recorded without one.
@@ -167,7 +167,7 @@ pub fn readstat_batches(
             stata::data::batches(&reader, opts)
         }
         ReadStatFormat::Spss => {
-            let mut reader = spss::SpssReader::open(source)?;
+            let mut reader = spss::SpssReader::open(source, opts.text_encoding)?;
             if let Some(diagnostics) = &opts.diagnostics {
                 reader.set_diagnostics(Arc::clone(diagnostics));
             }
@@ -256,7 +256,7 @@ pub fn readstat_metadata(
             }
         }
         ReadStatFormat::Spss => {
-            let mut reader = spss::SpssReader::open(source)?;
+            let mut reader = spss::SpssReader::open(source, opts.text_encoding)?;
             if let Some(diagnostics) = &opts.diagnostics {
                 reader.set_diagnostics(Arc::clone(diagnostics));
             }

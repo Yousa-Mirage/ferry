@@ -243,6 +243,7 @@
       14 text values of 'latin1.sav' have bytes that aren't valid UTF-8.
       i Each invalid sequence was read as the replacement character U+FFFD.
       i In columns `v1` (2 values), `v2` (2 values), `v3` (2 values), `v4` (2 values), `v5` (2 values), and 2 more.
+      i If the file isn't in UTF-8, set `encoding` to the encoding it's in.
 
 # the warning about NULs names the columns
 
