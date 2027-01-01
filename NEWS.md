@@ -6,7 +6,7 @@
 - `convert_dates = FALSE` reads dates, datetimes and times as the numbers the
   file stores (#2, @kaipingyang).
 
-- The percent sign of code page 864 (Arabic) is read as in haven.
+- The percent sign of code page 864 (Arabic) is read as the Arabic one.
 
 - `encoding` also works for SAS (`.sas7bdat`, `.xpt`) and SPSS (`.sav`, `.zsav`)
   files, to read text in another encoding than the one they record.
