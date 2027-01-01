@@ -49,7 +49,7 @@ NULL
   .Call(savvy_readstat_columns__impl, `path`, `format`, `options`, `warnings`)
 }
 
-#' The canonical name of the encoding `label` names (e.g. `"windows-1252"`
+#' The canonical name of the encoding `label` names (e.g. `"ISO-8859-1"`
 #' for `"latin1"`), or `NA` if it names none text can be read in.
 #' @noRd
 `readstat_encoding_name` <- function(`label`) {
