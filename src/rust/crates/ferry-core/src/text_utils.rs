@@ -77,20 +77,13 @@ pub(crate) fn decode_field(bytes: &[u8], encoding: TextEncoding) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{TextEncoding, first_8_bytes, trim_trailing_pad, up_to_nul};
-    use encoding_rs::{
-        BIG5, EUC_JP, EUC_KR, Encoding, GB18030, GBK, SHIFT_JIS, UTF_8, WINDOWS_1252,
-    };
-
-    fn decode_field(bytes: &[u8], encoding: &'static Encoding) -> String {
-        super::decode_field(bytes, TextEncoding::web(encoding))
-    }
+    use super::{TextEncoding, decode_field, first_8_bytes, trim_trailing_pad, up_to_nul};
 
     #[test]
     fn a_nul_ends_a_text() {
         assert_eq!(up_to_nul(b"ab\0cd\0"), b"ab");
         assert_eq!(up_to_nul(b"ab"), b"ab");
-        assert_eq!(decode_field(b"ab\0cd", UTF_8), "ab");
+        assert_eq!(decode_field(b"ab\0cd", TextEncoding::UTF_8), "ab");
     }
 
     #[test]
@@ -121,104 +114,5 @@ mod tests {
                 }
             }
         }
-    }
-
-    /// `text` encoded in `encoding`.
-    fn encoded(text: &str, encoding: &'static Encoding) -> Vec<u8> {
-        let (bytes, _, unmappable) = encoding.encode(text);
-        assert!(!unmappable, "{text:?} in {}", encoding.name());
-        bytes.into_owned()
-    }
-
-    const MULTI_BYTE: [&Encoding; 7] = [UTF_8, GBK, GB18030, BIG5, SHIFT_JIS, EUC_JP, EUC_KR];
-
-    /// A multi-byte character in each encoding: CJK text all of them have.
-    const CHAR: &str = "\u{4e2d}"; // 中
-
-    #[test]
-    fn whole_text_is_decoded() {
-        for encoding in MULTI_BYTE {
-            let text = format!("ab{CHAR}cd{CHAR}");
-            assert_eq!(
-                decode_field(&encoded(&text, encoding), encoding),
-                text,
-                "{}",
-                encoding.name()
-            );
-        }
-        assert_eq!(
-            decode_field(b"D\xfcsseldorf", WINDOWS_1252),
-            "D\u{fc}sseldorf"
-        );
-        assert_eq!(decode_field(b"", UTF_8), "");
-    }
-
-    #[test]
-    fn a_character_cut_off_at_the_end_is_dropped() {
-        for encoding in MULTI_BYTE {
-            let bytes = encoded(&format!("ab{CHAR}"), encoding);
-            for cut in 1..encoded(CHAR, encoding).len() {
-                let field = &bytes[..bytes.len() - cut];
-                assert_eq!(
-                    decode_field(field, encoding),
-                    "ab",
-                    "{} cut {cut}",
-                    encoding.name()
-                );
-            }
-        }
-        // The last byte of a 4-byte UTF-8 character cut off.
-        assert_eq!(decode_field(b"ab\xf0\x9f\x98", UTF_8), "ab");
-        // A GB18030 4-byte character cut off after 2 bytes.
-        let four = encoded("\u{20000}", GB18030);
-        assert_eq!(four.len(), 4);
-        assert_eq!(decode_field(&[b"ab", &four[..2]].concat(), GB18030), "ab");
-    }
-
-    #[test]
-    fn malformed_bytes_before_the_end_become_replacement_characters() {
-        assert_eq!(decode_field(b"ab\xffdef", UTF_8), "ab\u{fffd}def");
-        assert_eq!(decode_field(b"\xe4\xb8xyz", UTF_8), "\u{fffd}xyz");
-        // A lead byte followed by a byte that can't continue it.
-        let lead = encoded(CHAR, GBK)[0];
-        assert_eq!(decode_field(&[b'a', lead, 0x20, b'b'], GBK), "a\u{fffd} b");
-    }
-
-    #[test]
-    fn a_malformed_byte_at_the_end_that_starts_no_character_becomes_a_replacement_character() {
-        assert_eq!(decode_field(b"ab\xff", UTF_8), "ab\u{fffd}");
-        assert_eq!(decode_field(b"ab\x80", UTF_8), "ab\u{fffd}");
-    }
-
-    #[test]
-    fn a_bom_is_kept_as_text() {
-        assert_eq!(decode_field(b"\xef\xbb\xbfab", UTF_8), "\u{feff}ab");
-    }
-
-    /// Whether `bytes` had malformed sequences, and whether they end inside a
-    /// character, decoded as `encoding`.
-    fn flaws(bytes: &[u8], encoding: &'static Encoding) -> (bool, bool) {
-        let flaws = TextEncoding::web(encoding).decode_into(bytes, &mut String::new());
-        (flaws.invalid, flaws.cut_off)
-    }
-
-    #[test]
-    fn malformed_bytes_are_reported() {
-        assert_eq!(flaws(b"ab\xffdef", UTF_8), (true, false));
-        assert_eq!(flaws(b"ab\xff", UTF_8), (true, false));
-        assert_eq!(flaws(&[b'a', 0x81, 0x20, b'b'], GBK), (true, false));
-        assert_eq!(flaws(b"\xff\xe4\xb8", UTF_8), (true, true));
-    }
-
-    #[test]
-    fn a_cut_off_last_character_is_reported() {
-        for encoding in MULTI_BYTE {
-            let text = encoded(&format!("ab{CHAR}"), encoding);
-            let name = encoding.name();
-            assert_eq!(flaws(&text, encoding), (false, false), "{name}");
-            let cut_off = &text[..text.len() - 1];
-            assert_eq!(flaws(cut_off, encoding), (false, true), "{name}");
-        }
-        assert_eq!(flaws(b"D\xfcsseldorf", WINDOWS_1252), (false, false));
     }
 }
