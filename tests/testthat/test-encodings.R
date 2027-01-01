@@ -411,17 +411,23 @@ test_that("the label of a SAS transport file is read in `encoding`", {
 })
 
 test_that("the long labels of a SAS transport file are read in `encoding`", {
-  # Labels of more than 40 characters are in a record of their own.
-  path <- withr::local_tempfile(fileext = ".xpt")
+  # Labels of more than 40 characters are in a record of their own, of another
+  # kind (LABELV9, not LABELV8) if there are formats of more than 8 characters.
   label <- strrep("l", 60)
-  df <- data.frame(x = with_label(1, paste0(label, "QQQQ")))
-  haven::write_xpt(df, path, version = 8, name = "data")
-  patch_file(path, "QQQQ", charToRaw("caf\xe9"))
+  for (format in c("BEST", "LONGFORMATNAME")) {
+    path <- withr::local_tempfile(fileext = ".xpt")
+    x <- with_label(1, paste0(label, "QQQQ"))
+    attr(x, "format.sas") <- format
+    haven::write_xpt(data.frame(x = x), path, version = 8, name = "data")
+    record <- if (format == "BEST") "LABELV8" else "LABELV9"
+    expect_length(grepRaw(record, readBin(path, "raw", 1e5), fixed = TRUE), 1)
+    patch_file(path, "QQQQ", charToRaw("caf\xe9"))
 
-  expect_identical(
-    read_metadata(path, encoding = "latin1")$variables$label,
-    paste0(label, "caf\u00e9")
-  )
+    variables <- read_metadata(path, encoding = "latin1")$variables
+
+    expect_identical(variables$label, paste0(label, "caf\u00e9"))
+    expect_identical(variables$format, format)
+  }
 })
 
 test_that("a column of a SAS file can be selected by its name in `encoding`", {
