@@ -34,7 +34,7 @@ pub fn read_metadata(
 ) -> Result<ReadStatMetadata, Failure> {
     let opts = ScanOptions {
         sas_catalog: options::catalog(catalog_file, interrupts),
-        stata_encoding: options::encoding(encoding)?,
+        text_encoding: options::encoding(encoding)?,
         diagnostics: Some(diagnostics),
         ..ScanOptions::default()
     };

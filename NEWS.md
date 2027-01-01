@@ -6,6 +6,9 @@
 - `convert_dates = FALSE` reads dates, datetimes and times as the numbers the
   file stores (#2, @kaipingyang).
 
+- `encoding` also works for SAS files (`.sas7bdat` and `.xpt`), to read text in
+  another encoding than the one they record.
+
 - `encoding = "latin1"` and the names of other ISO encodings mean these
   encodings, as in haven, and no longer those of Windows that are like them.
 

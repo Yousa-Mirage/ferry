@@ -84,10 +84,10 @@ combined with \code{user_na = TRUE}.}
 (\code{.sas7bcat}) that has the value labels of the file. The default, \code{NULL},
 is to read no value labels.}
 
-\item{encoding}{\emph{\strong{Only for Stata files.}} The encoding of the file's text,
-such as \code{"GBK"}, \code{"Shift_JIS"} or \code{"UTF-8"}. Files from before Stata 14
-don't record it, so set this if their text comes out wrong. \code{NULL}
-(default) means Windows-1252 for these files, and UTF-8 for newer ones.}
+\item{encoding}{\emph{\strong{Only for SAS and Stata files.}} The encoding of the file's
+text, such as \code{"GBK"}, \code{"latin1"} or \code{"UTF-8"}. Set this if text comes out
+wrong. \code{NULL} (default) means the one that the file records, or else UTF-8 for
+SAS transport files and Windows-1252 for files from before Stata 14.}
 
 \item{threads}{Number of threads to use. \code{NULL} (default) uses one for each
 physical core.}

@@ -441,7 +441,7 @@
       Error in `read_xpt()`:
       ! `user_na` only applies to SPSS files, not format "xpt".
 
-# encoding must be a known encoding and go with a Stata file
+# encoding must be a known encoding and go with a file that takes one
 
     Code
       read_data("stata/sample.dta", encoding = 1)
@@ -464,14 +464,12 @@
       read_data("spss/sample.sav", encoding = "latin1")
     Condition
       Error in `read_data()`:
-      ! `encoding` only applies to Stata files, not format "spss".
-      i SAS and SPSS files record their encoding.
+      ! `encoding` only applies to SAS and Stata files, not format "spss".
     Code
       read_metadata("spss/sample.sav", encoding = "latin1")
     Condition
       Error in `read_metadata()`:
-      ! `encoding` only applies to Stata files, not format "spss".
-      i SAS and SPSS files record their encoding.
+      ! `encoding` only applies to SAS and Stata files, not format "spss".
 
 # missing_codes must be TRUE, FALSE or selected column names
 

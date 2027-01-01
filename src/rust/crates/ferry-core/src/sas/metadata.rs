@@ -13,12 +13,14 @@ use crate::variables::VariableMetadata;
 use std::io::{BufReader, Read, Seek, SeekFrom};
 
 /// Try a fast metadata read that stops at the first DATA page, then falls back
-/// to a full file scan (which handles rare AMD pages after data pages).
+/// to a full file scan (which handles rare AMD pages after data pages). The text
+/// is in `encoding`, or else the one that the header says.
 pub fn read_metadata(
     source: &dyn ReadSource,
     header: &Header,
     endian: Endian,
     format: Format,
+    encoding: Option<TextEncoding>,
 ) -> Result<Metadata> {
     // Pages are read whole, so a damaged length must not decide how much memory
     // that takes.
@@ -28,14 +30,14 @@ pub fn read_metadata(
     }
     let mut file = BufReader::new(source.open_reader()?);
     file.seek(SeekFrom::Start(header.header_length as u64))?;
-    if let Ok(result) = read_metadata_inner(file, header, endian, format, true) {
+    if let Ok(result) = read_metadata_inner(file, header, endian, format, encoding, true) {
         return Ok(result);
     }
 
     // Fast path failed (incomplete metadata or AMD pages needed) — full scan.
     let mut file = BufReader::new(source.open_reader()?);
     file.seek(SeekFrom::Start(header.header_length as u64))?;
-    read_metadata_inner(file, header, endian, format, false)
+    read_metadata_inner(file, header, endian, format, encoding, false)
 }
 
 fn read_metadata_inner<R: Read + Seek>(
@@ -43,6 +45,7 @@ fn read_metadata_inner<R: Read + Seek>(
     header: &Header,
     endian: Endian,
     format: Format,
+    encoding: Option<TextEncoding>,
     stop_at_first_data_page: bool,
 ) -> Result<Metadata> {
     use crate::sas::types::PageType;
@@ -53,7 +56,7 @@ fn read_metadata_inner<R: Read + Seek>(
     };
 
     let mut page_reader = PageReader::new(reader, header.clone(), endian, format);
-    let mut metadata_builder = MetadataBuilder::new(header.encoding_byte);
+    let mut metadata_builder = MetadataBuilder::new(header.encoding_byte, encoding);
     let mut pages_read = 0usize;
     let mut first_data_page: Option<usize> = None;
 
@@ -238,7 +241,7 @@ fn sas_format(name: &str, width: u16, decimals: u16) -> Option<String> {
 /// Helper struct for building metadata incrementally
 struct MetadataBuilder {
     encoding: TextEncoding,
-    encoding_byte: u8,
+    encoding_name: &'static str,
     row_count: Option<usize>,
     deleted_row_count: Option<usize>,
     row_length: Option<usize>,
@@ -323,10 +326,21 @@ struct ColumnFormatLabelEntry {
 }
 
 impl MetadataBuilder {
-    fn new(encoding_byte: u8) -> Self {
+    /// For a file whose header has `encoding_byte`, but whose text is in
+    /// `given` if there is one.
+    fn new(encoding_byte: u8, given: Option<TextEncoding>) -> Self {
+        let opened = crate::Diagnostics::new();
+        if given.is_none()
+            && let Some(kind) = encoding::unsupported_encoding(encoding_byte)
+        {
+            opened.add(kind, 1);
+        }
         Self {
-            encoding: encoding::encoding(encoding_byte),
-            encoding_byte,
+            encoding: given.unwrap_or_else(|| encoding::encoding(encoding_byte)),
+            encoding_name: given.map_or_else(
+                || encoding::encoding_name(encoding_byte),
+                TextEncoding::name,
+            ),
             row_count: None,
             deleted_row_count: None,
             row_length: None,
@@ -340,7 +354,7 @@ impl MetadataBuilder {
             column_name_entries: Vec::new(),
             column_attr_entries: Vec::new(),
             format_label_entries: Vec::new(),
-            opened: crate::Diagnostics::new(),
+            opened,
         }
     }
 
@@ -860,10 +874,6 @@ impl MetadataBuilder {
             None => String::new(),
         };
 
-        if let Some(kind) = encoding::unsupported_encoding(self.encoding_byte) {
-            self.opened.add(kind, 1);
-        }
-
         Ok(Metadata {
             compression: self.compression,
             row_count,
@@ -874,7 +884,8 @@ impl MetadataBuilder {
             columns,
             table,
             file_label,
-            encoding_byte: self.encoding_byte,
+            encoding: self.encoding,
+            encoding_name: self.encoding_name,
             opened: self.opened.take(),
         })
     }

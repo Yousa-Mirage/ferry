@@ -38,7 +38,7 @@ pub struct ReadOptions {
     pub convert_dates: bool,
     /// A SAS format catalog (`.sas7bcat`) with the value labels.
     pub catalog_file: Option<String>,
-    /// The text encoding of a Stata file, as an encoding label.
+    /// The encoding of the file's text, as an encoding label.
     pub encoding: Option<String>,
     /// The columns to report the missing codes of, in a column after each.
     pub missing_codes: Option<MissingCodes>,
@@ -111,7 +111,7 @@ impl ReadOptions {
             keep_user_missing: self.user_na,
             convert_dates: self.convert_dates,
             sas_catalog: catalog(self.catalog_file.as_deref(), interrupts),
-            stata_encoding: encoding(self.encoding.as_deref())?,
+            text_encoding: encoding(self.encoding.as_deref())?,
             missing_codes: self.missing_codes.as_ref().map(|codes| MissingCodeOptions {
                 columns: match codes {
                     MissingCodes::All => None,

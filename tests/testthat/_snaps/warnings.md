@@ -109,6 +109,7 @@
       2 text values of 'text.sas7bdat' have bytes that aren't valid UTF-8.
       i Each invalid sequence was read as the replacement character U+FFFD.
       i In column `text` (2 values).
+      i If the file isn't in UTF-8, set `encoding` to the encoding it's in.
 
 ---
 
@@ -119,6 +120,7 @@
       2 text values of 'text.sas7bdat' have bytes that aren't valid UTF-8.
       i Each invalid sequence was read as the replacement character U+FFFD.
       i In column `text` (2 values).
+      i If the file isn't in UTF-8, set `encoding` to the encoding it's in.
 
 # the column text warning names the columns
 
@@ -221,7 +223,7 @@
       'johab.sav' is in the code page 1361, which ferry can't decode.
       i Its text was decoded as windows-1252 instead, so text other than ASCII may be wrong.
 
-# the invalid text warning counts the values and suggests encoding for Stata
+# the invalid text warning counts the values and suggests encoding
 
     Code
       df <- read_dta("stata/stata1_encoding_118.dta")
