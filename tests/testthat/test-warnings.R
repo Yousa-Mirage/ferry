@@ -340,6 +340,38 @@ test_that("a strL that ends inside a character is warned about", {
   expect_equal_data(df, data.frame(x = c(long, "ok")))
 })
 
+test_that("a strL is warned about once per row that has it", {
+  path <- withr::local_tempfile(fileext = ".dta")
+  long <- strrep("a", 3000)
+  # haven stores the two texts once.
+  haven::write_dta(data.frame(x = rep(c(paste0(long, "Q"), "ok"), 50)), path)
+  patch_file(path, paste0(long, "Q"), c(charToRaw(long), as.raw(0xc3)))
+
+  for (threads in c(1, 4)) {
+    expect_warning(
+      read_dta(path, skip = 10, n_max = 20, threads = threads),
+      "^10 text values",
+      class = "ferry_warning_cut_off_text"
+    )
+  }
+})
+
+test_that("text that is invalid and cut off is warned about as both", {
+  path <- local_written(data.frame(x = c("QRST", "ok")), "xpt", name = "data")
+  patch_file(path, "QRST", as.raw(c(0x61, 0xff, 0x62, 0xc3)))
+
+  expect_warning(
+    expect_warning(
+      df <- read_xpt(path),
+      "^1 text value ",
+      class = "ferry_warning_invalid_text"
+    ),
+    "^1 text value ",
+    class = "ferry_warning_cut_off_text"
+  )
+  expect_equal_data(df, data.frame(x = c("a\ufffdb", "ok")))
+})
+
 test_that("invalid text in a SAS file is read as U+FFFD, with a warning", {
   path <- withr::local_tempfile(fileext = ".sas7bdat")
   haven::write_sas(data.frame(x = c("Dxsseldorf", "ok")), path)
