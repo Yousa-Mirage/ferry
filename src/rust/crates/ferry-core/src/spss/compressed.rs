@@ -751,6 +751,16 @@ impl SavRowStream {
         out_offset: &mut usize,
     ) -> StreamStatus {
         loop {
+            // Many values in a row that are all stored can be copied as they are.
+            while self.control_i == 8
+                && let Some(next) = input.get(*input_offset..*input_offset + 72)
+                && next[..8] == [253; 8]
+                && let Some(cells) = out.get_mut(*out_offset..*out_offset + 64)
+            {
+                cells.copy_from_slice(&next[8..]);
+                *input_offset += 72;
+                *out_offset += 64;
+            }
             if *out_offset >= out.len() {
                 return StreamStatus::Finished;
             }
