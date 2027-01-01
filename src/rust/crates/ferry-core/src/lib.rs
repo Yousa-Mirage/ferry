@@ -36,11 +36,16 @@ use std::sync::Arc;
 /// Default rows per batch for rows of `row_bytes` raw bytes: about 4MB of row data, the
 /// range where batches were both fastest and lightest. Very wide rows still get batches
 /// of up to ~32MB rather than one or two rows, whose per-column overhead dominates.
-fn default_batch_rows(row_bytes: usize) -> usize {
+/// On one thread, which has only one batch in memory at a time, they are larger.
+fn default_batch_rows(row_bytes: usize, threads: usize) -> usize {
     const TARGET_BYTES: usize = 4 << 20;
-    const MAX_BYTES: usize = 32 << 20;
+    let (wide_rows, wide_bytes) = if threads == 1 {
+        (4_000, 64 << 20)
+    } else {
+        (1_000, 32 << 20)
+    };
     let row_bytes = row_bytes.max(1);
-    let min_rows = (MAX_BYTES / row_bytes).clamp(1, 1_000);
+    let min_rows = (wide_bytes / row_bytes).clamp(1, wide_rows);
     (TARGET_BYTES / row_bytes).clamp(min_rows, 100_000)
 }
 
@@ -123,7 +128,7 @@ impl ScanOptions {
     /// Rows per batch, for rows of `row_len` bytes.
     pub(crate) fn batch_rows(&self, row_len: usize) -> usize {
         self.chunk_size
-            .unwrap_or_else(|| default_batch_rows(row_len))
+            .unwrap_or_else(|| default_batch_rows(row_len, self.thread_count()))
             .max(1)
     }
 
