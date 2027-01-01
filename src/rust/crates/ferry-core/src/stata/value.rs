@@ -4,6 +4,7 @@ use byteorder::{BigEndian, LittleEndian, ReadBytesExt};
 const MISSING_FLOAT_STEP: u32 = 0x800;
 const MISSING_DOUBLE_STEP: u64 = 1_u64 << 40;
 
+/// Which numbers are missing: those above the `max_*` of their type.
 #[derive(Debug, Clone, Copy)]
 pub struct MissingRules {
     pub max_int8: i8,
@@ -39,9 +40,9 @@ pub fn missing_rules(ds_format: u16) -> MissingRules {
         // treat system missing (.) and extended missing values (.a-.z) as missing
         // for integer storage types.
         MissingRules {
-            max_int8: 0x7f,
-            max_int16: 0x7fff,
-            max_int32: 0x7fffffff,
+            max_int8: 0x64,
+            max_int16: 0x7fe4,
+            max_int32: 0x7fffffe4,
             system_missing_enabled: true,
             system_missing_int8: 0x65,
             system_missing_int16: 0x7fe5,
@@ -54,66 +55,45 @@ pub fn missing_rules(ds_format: u16) -> MissingRules {
     }
 }
 
+// Each of these reads millions of cells, so what is missing is told with one
+// comparison.
+
 pub fn read_i8(buf: &[u8], rules: MissingRules) -> Option<i8> {
-    let v = buf[0] as i8;
-    if rules.system_missing_enabled && v >= rules.system_missing_int8 {
-        return None;
-    }
-    if v > rules.max_int8 { None } else { Some(v) }
+    let v = i8::from_le_bytes(*buf.first_chunk()?);
+    (v <= rules.max_int8).then_some(v)
 }
 
 pub fn read_i16(buf: &[u8], endian: Endian, rules: MissingRules) -> Option<i16> {
-    let mut cursor = std::io::Cursor::new(buf);
     let v = match endian {
-        Endian::Little => cursor.read_i16::<LittleEndian>().ok()?,
-        Endian::Big => cursor.read_i16::<BigEndian>().ok()?,
+        Endian::Little => i16::from_le_bytes(*buf.first_chunk()?),
+        Endian::Big => i16::from_be_bytes(*buf.first_chunk()?),
     };
-    if rules.system_missing_enabled && v >= rules.system_missing_int16 {
-        return None;
-    }
-    if v > rules.max_int16 { None } else { Some(v) }
+    (v <= rules.max_int16).then_some(v)
 }
 
 pub fn read_i32(buf: &[u8], endian: Endian, rules: MissingRules) -> Option<i32> {
-    let mut cursor = std::io::Cursor::new(buf);
     let v = match endian {
-        Endian::Little => cursor.read_i32::<LittleEndian>().ok()?,
-        Endian::Big => cursor.read_i32::<BigEndian>().ok()?,
+        Endian::Little => i32::from_le_bytes(*buf.first_chunk()?),
+        Endian::Big => i32::from_be_bytes(*buf.first_chunk()?),
     };
-    if rules.system_missing_enabled && v >= rules.system_missing_int32 {
-        return None;
-    }
-    if v > rules.max_int32 { None } else { Some(v) }
+    (v <= rules.max_int32).then_some(v)
 }
 
 pub fn read_f32(buf: &[u8], endian: Endian, rules: MissingRules) -> Option<f32> {
-    let mut cursor = std::io::Cursor::new(buf);
     let bits = match endian {
-        Endian::Little => cursor.read_u32::<LittleEndian>().ok()?,
-        Endian::Big => cursor.read_u32::<BigEndian>().ok()?,
+        Endian::Little => u32::from_le_bytes(*buf.first_chunk()?),
+        Endian::Big => u32::from_be_bytes(*buf.first_chunk()?),
     };
-    let v = f32::from_bits(bits);
-    let sign = (bits & 0x8000_0000) != 0;
-    if !sign && bits > rules.max_float {
-        None
-    } else {
-        Some(v)
-    }
+    // As signed integers, the bits of negative numbers are below all others.
+    (bits as i32 <= rules.max_float as i32).then_some(f32::from_bits(bits))
 }
 
 pub fn read_f64(buf: &[u8], endian: Endian, rules: MissingRules) -> Option<f64> {
-    let mut cursor = std::io::Cursor::new(buf);
     let bits = match endian {
-        Endian::Little => cursor.read_u64::<LittleEndian>().ok()?,
-        Endian::Big => cursor.read_u64::<BigEndian>().ok()?,
+        Endian::Little => u64::from_le_bytes(*buf.first_chunk()?),
+        Endian::Big => u64::from_be_bytes(*buf.first_chunk()?),
     };
-    let v = f64::from_bits(bits);
-    let sign = (bits & 0x8000_0000_0000_0000) != 0;
-    if !sign && bits > rules.max_double {
-        None
-    } else {
-        Some(v)
-    }
+    (bits as i64 <= rules.max_double as i64).then_some(f64::from_bits(bits))
 }
 
 // --- Tagged variants for informative null tracking ---
@@ -320,6 +300,65 @@ pub fn offset_to_stata_label(offset: u8) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The largest numbers that aren't missing are those of Stata's `help
+    /// dta`, of formats 110 and 118.
+    #[test]
+    fn numbers_above_the_largest_of_their_type_are_missing() {
+        let limits = [
+            (110, 126, 32_766, 2_147_483_646),
+            (118, 100, 32_740, 2_147_483_620),
+        ];
+        for (version, max_i8, max_i16, max_i32) in limits {
+            let rules = missing_rules(version);
+            for v in i8::MIN..=i8::MAX {
+                let expected = (v <= max_i8).then_some(v);
+                assert_eq!(read_i8(&v.to_le_bytes(), rules), expected);
+            }
+            for v in i16::MIN..=i16::MAX {
+                let expected = (v <= max_i16).then_some(v);
+                assert_eq!(read_i16(&v.to_le_bytes(), Endian::Little, rules), expected);
+                assert_eq!(read_i16(&v.to_be_bytes(), Endian::Big, rules), expected);
+            }
+            for v in [i32::MIN, -1, 0, max_i32, max_i32 + 1, i32::MAX] {
+                let expected = (v <= max_i32).then_some(v);
+                assert_eq!(read_i32(&v.to_le_bytes(), Endian::Little, rules), expected);
+                assert_eq!(read_i32(&v.to_be_bytes(), Endian::Big, rules), expected);
+            }
+            // 2^127 and 2^1023 are the system missing values.
+            let (float, double) = (2_f32.powi(127), 2_f64.powi(1023));
+            for v in [
+                -f32::MAX,
+                -float,
+                -0.0,
+                0.0,
+                1.5,
+                float.next_down(),
+                float,
+                f32::MAX,
+            ] {
+                let expected = (v < float).then_some(v.to_bits());
+                let read = |cell: &[u8], endian| read_f32(cell, endian, rules).map(f32::to_bits);
+                assert_eq!(read(&v.to_le_bytes(), Endian::Little), expected);
+                assert_eq!(read(&v.to_be_bytes(), Endian::Big), expected);
+            }
+            for v in [
+                -f64::MAX,
+                -double,
+                -0.0,
+                0.0,
+                1.5,
+                double.next_down(),
+                double,
+                f64::MAX,
+            ] {
+                let expected = (v < double).then_some(v.to_bits());
+                let read = |cell: &[u8], endian| read_f64(cell, endian, rules).map(f64::to_bits);
+                assert_eq!(read(&v.to_le_bytes(), Endian::Little), expected);
+                assert_eq!(read(&v.to_be_bytes(), Endian::Big), expected);
+            }
+        }
+    }
 
     #[test]
     fn untagged_float_readers_convert_extended_missing_values_to_null() {
