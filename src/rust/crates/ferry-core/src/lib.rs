@@ -202,9 +202,8 @@ pub struct ReadStatMetadata {
     pub row_count: Option<u64>,
     /// The dataset's label.
     pub file_label: Option<String>,
-    /// The character encoding of the file's text: the one that was given, or
-    /// else the one the file is in, if that is known. For a SAS file it is the
-    /// one it records, even if the text had to be read in another.
+    /// The name of the encoding the file's text was read in; `None` if that is a
+    /// guess: for a `.por`, and a `.xpt` if none was given.
     pub encoding: Option<String>,
     pub variables: Vec<VariableMetadata>,
 }
@@ -233,7 +232,7 @@ pub fn readstat_metadata(
             ReadStatMetadata {
                 row_count: Some(meta.row_count as u64),
                 file_label: non_empty(&meta.file_label),
-                encoding: Some(meta.encoding_name.to_string()),
+                encoding: Some(meta.encoding.name().to_string()),
                 variables,
             }
         }

@@ -241,7 +241,6 @@ fn sas_format(name: &str, width: u16, decimals: u16) -> Option<String> {
 /// Helper struct for building metadata incrementally
 struct MetadataBuilder {
     encoding: TextEncoding,
-    encoding_name: &'static str,
     row_count: Option<usize>,
     deleted_row_count: Option<usize>,
     row_length: Option<usize>,
@@ -339,10 +338,6 @@ impl MetadataBuilder {
         }
         Self {
             encoding,
-            encoding_name: given.map_or_else(
-                || encoding::encoding_name(encoding_byte),
-                TextEncoding::name,
-            ),
             row_count: None,
             deleted_row_count: None,
             row_length: None,
@@ -887,7 +882,6 @@ impl MetadataBuilder {
             table,
             file_label,
             encoding: self.encoding,
-            encoding_name: self.encoding_name,
             opened: self.opened.take(),
         })
     }

@@ -173,9 +173,9 @@ test_that("SAS files report the encoding their text is read in", {
   file.copy(latin1, undeclared)
   set_sas_encoding(undeclared, 0)
 
-  expect_equal(read_sas_metadata(latin1)$encoding, "WINDOWS-1252")
+  expect_equal(read_sas_metadata(latin1)$encoding, "windows-1252")
   expect_equal(read_sas_metadata(utf8)$encoding, "UTF-8")
-  expect_equal(read_sas_metadata(undeclared)$encoding, "WINDOWS-1252")
+  expect_equal(read_sas_metadata(undeclared)$encoding, "windows-1252")
 })
 
 # SPSS ---------------------------------------------------------------------
