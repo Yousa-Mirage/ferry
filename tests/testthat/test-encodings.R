@@ -597,13 +597,26 @@ test_that("the other names of ISO encodings don't mean those of Windows", {
   }
 })
 
-test_that("the percent sign of CP864 is the Arabic one", {
-  # By Unicode's table, and so in haven, but for Windows, which has "%".
+# The byte that is "%" in ASCII is U+066A in Unicode's table of CP864. ferry has
+# this table, so it reads the same on all systems. haven has the system's iconv
+# decode text, and that of R on Windows takes the byte for "%", by Windows' table.
+test_that("the percent sign of CP864 is the Arabic one on all systems", {
   path <- local_encoded(list(charToRaw("50%"), charToRaw("50")), "dta")
 
   expect_equal_data(
     read_codes(path, encoding = "CP864"),
     data.frame(x = c("50\u066a", "50"))
+  )
+})
+
+test_that("haven reads the percent sign of CP864 as ferry does, except on Windows", {
+  skip_if_not("CP864" %in% toupper(iconvlist()))
+  path <- local_encoded(list(charToRaw("50%"), charToRaw("50")), "dta")
+  on_windows <- .Platform$OS.type == "windows"
+
+  expect_equal_data(
+    read_haven(path, encoding = "CP864"),
+    data.frame(x = c(if (on_windows) "50%" else "50\u066a", "50"))
   )
 })
 
