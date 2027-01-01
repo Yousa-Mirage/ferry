@@ -1,7 +1,7 @@
 //! The columns of a SAS7BDAT file's data, and how their cells are decoded.
 
 use crate::ScanOptions;
-use crate::diagnostics::TextTally;
+use crate::diagnostics::{DateTally, TextTally};
 use crate::error::ReadResult;
 use crate::output::{
     BatchDiagnostics, NumberLabels, OutputColumn, TextDecoder, append_text, missing_code_columns,
@@ -102,7 +102,7 @@ pub(crate) fn columns(
                     Arc::clone(number_sets.entry(name).or_insert_with(new))
                 });
                 let kind = kind.filter(|_| !opts.times_as_numbers);
-                number_column(column, endian, kind, labels)
+                number_column(i, column, endian, kind, labels)
             }
             ColumnType::Character => {
                 let labels = set.map(|(name, labels)| {
@@ -162,9 +162,10 @@ fn text_labels(labels: &[(CatalogKey, String)]) -> HashMap<String, String> {
     labels.collect()
 }
 
-/// A numeric column of dates or times of this `kind`, or of plain numbers. Of
+/// Column `i`, a numeric one, of dates or times of this `kind`, or of plain numbers. Of
 /// these, those without a label are written out as text if there are `labels`.
 fn number_column(
+    i: usize,
     column: &Column,
     endian: Endian,
     kind: Option<TimeKind>,
@@ -174,12 +175,34 @@ fn number_column(
     let field = field(column);
     let read = move |cell: &[u8]| decode_number(endian, cell);
     match (kind, labels) {
-        (Some(kind), _) => OutputColumn::times(name, field, kind, move |b| {
-            read(b).map(|value| sas_time(kind, value))
-        }),
+        (Some(kind), _) => {
+            let tally_name = column.name.clone();
+            let new_tally =
+                move |diagnostics: BatchDiagnostics| DateTally::new(diagnostics, i, &tally_name);
+            time_column(name, field, kind, new_tally, read)
+        }
         (None, None) => OutputColumn::values::<Float64Type>(name, field, read),
         (None, Some(labels)) => OutputColumn::labelled(name, field, labels, read),
     }
+}
+
+/// A column of dates or times of this `kind`, whose cells `read` reads;
+/// `new_tally` is as for [`OutputColumn::dates`].
+pub(crate) fn time_column(
+    name: &str,
+    field: Range<usize>,
+    kind: TimeKind,
+    new_tally: impl Fn(BatchDiagnostics) -> DateTally + Send + Sync + 'static,
+    read: impl Fn(&[u8]) -> Option<f64> + Clone + Send + Sync + 'static,
+) -> OutputColumn {
+    if kind == TimeKind::Date {
+        return OutputColumn::dates(name, field, new_tally, read, |days| {
+            Some(sas_time(TimeKind::Date, days))
+        });
+    }
+    OutputColumn::times(name, field, kind, move |cell| {
+        read(cell).map(|value| sas_time(kind, value))
+    })
 }
 
 fn text_column(

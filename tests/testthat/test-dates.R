@@ -5,8 +5,12 @@ test_that("a date with a fraction of a day is the day it's in, as R prints haven
   for (ext in c("sas7bdat", "xpt", "sav", "dta")) {
     path <- local_written(data.frame(d = dates), ext)
 
-    expect_equal_data(read_codes(path), expected)
-    expect_equal(format(read_codes(path)$d), format(read_haven(path)$d))
+    expect_warning(
+      df <- read_codes(path),
+      class = "ferry_warning_date_fraction"
+    )
+    expect_equal_data(df, expected)
+    expect_equal(format(df$d), format(read_haven(path)$d))
   }
 })
 
@@ -183,7 +187,8 @@ test_that("dates = FALSE reads the numbers that are stored, in every format", {
 
     expect_equal_data(read_codes(path, dates = FALSE), stored)
     # By default, all but the last column are times.
-    is_number <- vapply(read_codes(path), is.numeric, logical(1))
+    types <- read_data(path, n_max = 0)
+    is_number <- vapply(types, is.numeric, logical(1))
     expect_named(which(is_number), "number")
   }
 })
@@ -245,4 +250,87 @@ test_that("col_select sees dates as numbers with dates = FALSE", {
   stored <- read_data(path, col_select = where(is.numeric), dates = FALSE)
   expect_named(stored, c("d", "x"))
   expect_named(read_data(path, col_select = where(is.numeric)), "x")
+})
+
+test_that("dates with a fraction are counted by column, in every format", {
+  sas <- data.frame(
+    half = structure(c(21000.5, 1, NA, -0.5), format.sas = "DATE9"),
+    whole = structure(c(21000, 1, NA, -1), format.sas = "DATE9"),
+    datetime = structure(c(1.5, 2, NA, -0.5), format.sas = "DATETIME20"),
+    time = structure(c(1.5, 2, NA, -0.5), format.sas = "TIME8"),
+    number = c(1.5, 2, NA, -0.5)
+  )
+  day <- 86400
+  spss <- data.frame(
+    half = structure(c(150000.5, 1, NA, -0.5) * day, format.spss = "DATE11"),
+    whole = structure(c(150000, 1, NA, -1) * day, format.spss = "DATE11"),
+    datetime = structure(c(1.5, 2, NA, -0.5), format.spss = "DATETIME20"),
+    time = structure(c(1.5, 2, NA, -0.5), format.spss = "TIME8"),
+    duration = structure(c(1.5, 2, NA, -0.5), format.spss = "DTIME20"),
+    number = c(1.5, 2, NA, -0.5)
+  )
+  stata <- data.frame(
+    half = structure(c(21000.5, 1, NA, -0.5), format.stata = "%td"),
+    whole = structure(c(21000, 1, NA, -1), format.stata = "%td"),
+    datetime = structure(c(1500, 2000, NA, -500), format.stata = "%tc"),
+    number = c(1.5, 2, NA, -0.5)
+  )
+  written <- list(sas7bdat = sas, xpt = sas, sav = spss, dta = stata)
+
+  for (ext in names(written)) {
+    path <- local_written(written[[ext]], ext)
+
+    warning <- expect_warning(
+      df <- read_codes(path),
+      class = "ferry_warning_date_fraction"
+    )
+    expect_match(conditionMessage(warning), "2 dates of")
+    expect_match(conditionMessage(warning), "In column `half` \\(2 values\\)")
+    # haven keeps the fractions.
+    expected <- read_haven(path)
+    expected$half <- as.Date(floor(as.numeric(expected$half)))
+    expect_equal_data(df[c("half", "whole")], expected[c("half", "whole")])
+  }
+})
+
+test_that("dates with a fraction in .por files are warned about", {
+  path <- withr::local_tempfile(fileext = ".por")
+  file.copy(test_file("haven", "spss", "sample.por"), path)
+  # The first date, in base 30, becomes one with a time of day.
+  patch_file(path, "IPJ2+3", charToRaw("IPJ3AK"))
+  dates <- as.numeric(read_haven(path)$MYDATE)
+  expect_equal(sum(dates != floor(dates), na.rm = TRUE), 1)
+
+  expect_warning(
+    df <- read_codes(path),
+    class = "ferry_warning_date_fraction"
+  )
+  expect_equal(df$MYDATE, with_label(as.Date(floor(dates)), "date"))
+})
+
+test_that("dates with a fraction are all counted in files of many batches", {
+  n <- 300000
+  dates <- rep_len(c(21000, 21000.25, 21001), n)
+  df <- data.frame(d = structure(dates, format.sas = "DATE9"))
+  path <- local_written(df, "sas7bdat")
+
+  for (threads in c(1, 4)) {
+    expect_warning(
+      read_data(path, threads = threads),
+      "100,000 dates",
+      class = "ferry_warning_date_fraction"
+    )
+  }
+})
+
+test_that("only dates that are read as dates are warned about", {
+  df <- data.frame(
+    d = structure(c(21000.5, 21001), format.sas = "DATE9"),
+    x = 1:2
+  )
+  path <- local_written(df, "sas7bdat")
+
+  expect_no_warning(read_data(path, dates = FALSE))
+  expect_no_warning(read_data(path, col_select = "x"))
+  expect_no_warning(read_data(path, skip = 1))
 })

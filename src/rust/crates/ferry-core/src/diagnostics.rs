@@ -54,6 +54,10 @@ pub enum WarningKind {
     /// are long strings (strLs) stored elsewhere in the Stata file, where they
     /// aren't. They are null. Counted by value.
     MissingLongText { column: usize, name: String },
+    /// Dates of the column at `column` (0-based, in the file) named `name`
+    /// had a fraction of a day, or of another period they count, which was
+    /// left out. Counted by value.
+    DateFraction { column: usize, name: String },
 }
 
 impl WarningKind {
@@ -64,6 +68,7 @@ impl WarningKind {
             Self::InvalidText { .. } => "invalid_text",
             Self::TextAfterNul { .. } => "text_after_nul",
             Self::MissingLongText { .. } => "missing_long_text",
+            Self::DateFraction { .. } => "date_fraction",
             Self::UnsupportedEncoding { .. } => "unsupported_encoding",
             Self::ColumnTextOutOfRange => "column_text_out_of_range",
             Self::UnreadableCatalogBlocks => "unreadable_catalog_blocks",
@@ -83,7 +88,9 @@ impl WarningKind {
                 ("name", name.clone()),
                 ("encoding", (*encoding).to_string()),
             ],
-            Self::TextAfterNul { column, name } | Self::MissingLongText { column, name } => {
+            Self::TextAfterNul { column, name }
+            | Self::MissingLongText { column, name }
+            | Self::DateFraction { column, name } => {
                 vec![("column", (column + 1).to_string()), ("name", name.clone())]
             }
             Self::UnsupportedEncoding {
@@ -265,9 +272,49 @@ impl Drop for TextTally {
     }
 }
 
+/// Counts the dates of one column of a batch that have a fraction, which is left
+/// out ([`WarningKind::DateFraction`]), and reports them when dropped.
+#[derive(Debug)]
+pub(crate) struct DateTally {
+    /// `None` when the read collects no warnings: nothing to report.
+    target: Option<(Arc<Diagnostics>, WarningKind)>,
+    fractions: usize,
+}
+
+impl DateTally {
+    /// A tally for the column at `column` (0-based, in the file) named `name`,
+    /// reporting into `diagnostics`.
+    pub(crate) fn new(diagnostics: Option<&Arc<Diagnostics>>, column: usize, name: &str) -> Self {
+        let name = name.to_string();
+        Self {
+            target: diagnostics
+                .map(|d| (Arc::clone(d), WarningKind::DateFraction { column, name })),
+            fractions: 0,
+        }
+    }
+
+    /// Count a date that the file stores as this number of days, or of other
+    /// periods.
+    #[inline]
+    pub(crate) fn record(&mut self, stored: f64) {
+        // Not for infinity or NaN.
+        self.fractions += usize::from(stored.floor() < stored);
+    }
+}
+
+impl Drop for DateTally {
+    fn drop(&mut self) {
+        if let Some((diagnostics, kind)) = self.target.take() {
+            diagnostics.add(kind, self.fractions);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{Diagnostics, TextEncoding, TextFlaws, TextTally, WarningKind, WarningReport};
+    use super::{
+        DateTally, Diagnostics, TextEncoding, TextFlaws, TextTally, WarningKind, WarningReport,
+    };
     use std::sync::Arc;
 
     const GBK: TextEncoding = TextEncoding::web(encoding_rs::GBK);
@@ -392,6 +439,27 @@ mod tests {
         assert_eq!(
             diagnostics.take(),
             vec![report(1, "a", 1), report(3, "b", 2)]
+        );
+    }
+    #[test]
+    fn dates_with_a_fraction_are_counted_when_the_tally_is_dropped() {
+        let diagnostics = Arc::new(Diagnostics::new());
+        let mut tally = DateTally::new(Some(&diagnostics), 2, "d");
+        for stored in [0.0, 0.5, -0.5, -3.0, 1e300, f64::INFINITY, f64::NAN] {
+            tally.record(stored);
+        }
+        drop(tally);
+        drop(DateTally::new(Some(&diagnostics), 1, "whole"));
+        assert_eq!(
+            diagnostics.take(),
+            vec![WarningReport {
+                kind: WarningKind::DateFraction {
+                    column: 2,
+                    name: "d".to_string(),
+                },
+                count: 2,
+                locations: Vec::new(),
+            }]
         );
     }
 }

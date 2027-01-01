@@ -8,7 +8,7 @@ test_that("missing_codes = TRUE adds the codes of the missing values haven keeps
     path <- fixture(file)
 
     expect_equal_data(
-      read_codes(path, missing_codes = TRUE),
+      without_data_warnings(read_codes(path, missing_codes = TRUE)),
       add_missing_codes(read_haven(path), haven_missing_codes(path))
     )
   }
@@ -24,7 +24,7 @@ test_that("missing_codes = TRUE adds the codes next to value labels, too", {
     path <- fixture(file)
 
     expect_equal_data(
-      read_data(path, missing_codes = TRUE),
+      without_data_warnings(read_data(path, missing_codes = TRUE)),
       add_missing_codes(
         read_haven(path, value_labels = TRUE),
         haven_missing_codes(path)
@@ -37,10 +37,10 @@ test_that("missing_codes = TRUE leaves the columns it adds codes for as they are
   for (file in intersect(differs_from_haven, haven_fixtures())) {
     path <- fixture(file)
     # stata1_encoding_118.dta holds invalid text: see test-warnings.R.
-    without_codes <- without_invalid_text_warnings(read_codes(path))
+    without_codes <- without_data_warnings(read_codes(path))
 
     expect_equal_data(
-      without_invalid_text_warnings(
+      without_data_warnings(
         read_codes(path, missing_codes = TRUE)
       )[names(without_codes)],
       without_codes

@@ -419,3 +419,18 @@ test_that("the warning about missing strLs names the columns", {
 
   expect_snapshot(df <- read_dta("long.dta"), cnd_class = TRUE)
 })
+
+test_that("the warning about dates with a fraction says how to keep it", {
+  withr::local_dir(withr::local_tempdir())
+  df <- data.frame(
+    start = structure(c(21000.5, 21001), format.sas = "DATE9"),
+    end = structure(c(21002.25, 21003.75), format.sas = "DATE9")
+  )
+  suppressWarnings(haven::write_sas(df, "visits.sas7bdat"))
+
+  expect_snapshot(df <- read_sas("visits.sas7bdat"), cnd_class = TRUE)
+  expect_snapshot(
+    df <- read_sas("visits.sas7bdat", col_select = "start"),
+    cnd_class = TRUE
+  )
+})

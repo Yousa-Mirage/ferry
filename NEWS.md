@@ -6,6 +6,8 @@
 - `dates = FALSE` reads dates, datetimes and times as the numbers the file
   stores.
 
+- There is a warning if a date has a part of a day, which is dropped.
+
 # ferry 0.1.1
 
 - Numeric and date columns in which only missing values have labels keep their

@@ -67,12 +67,16 @@ named_list <- function() {
   stats::setNames(list(), character())
 }
 
-# `expr`, muffling its warnings about invalid text (tested in
-# test-warnings.R), for tests of other things that read such files.
-without_invalid_text_warnings <- function(expr) {
+# `expr`, muffling its warnings about invalid text and dates with a fraction
+# (tested in test-warnings.R and test-dates.R), for tests of other things that
+# read such files.
+without_data_warnings <- function(expr) {
   withCallingHandlers(
     expr,
     ferry_warning_invalid_text = function(w) {
+      invokeRestart("muffleWarning")
+    },
+    ferry_warning_date_fraction = function(w) {
       invokeRestart("muffleWarning")
     }
   )

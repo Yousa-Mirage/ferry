@@ -1,7 +1,7 @@
 //! The columns of a Stata file's data, and how their cells are decoded.
 
 use crate::ScanOptions;
-use crate::diagnostics::{TextFlaws, TextTally};
+use crate::diagnostics::{DateTally, TextFlaws, TextTally};
 use crate::error::ReadResult;
 use crate::output::{
     BatchDiagnostics, Batches, NumberLabels, OutputColumn, RowDecoder, TextDecoder,
@@ -244,7 +244,14 @@ fn columns(
                     .filter(|_| !opts.times_as_numbers);
                 let values = match (labels, time) {
                     (Some(labels), _) => labelled_column(name, field.clone(), cell, labels),
-                    (None, Some(time)) => time_column(name, field.clone(), cell, time),
+                    (None, Some(time)) => {
+                        let diagnostics = metadata.diagnostics.clone();
+                        let tally_name = name.to_string();
+                        let new_tally = move |_: BatchDiagnostics| {
+                            DateTally::new(diagnostics.as_ref(), i, &tally_name)
+                        };
+                        time_column(name, field.clone(), cell, time, new_tally)
+                    }
                     (None, None) => number_column(name, field.clone(), cell, version),
                 };
                 columns.push(values.with_label(label));
@@ -271,16 +278,20 @@ fn labelled_column(
     OutputColumn::labelled(name, field, Arc::clone(labels), move |b| cell.read(b))
 }
 
+/// A column of dates or datetimes; `new_tally` is as for
+/// [`OutputColumn::dates`].
 fn time_column(
     name: &str,
     field: Range<usize>,
     cell: NumberCell,
     time: StataTimeFormatKind,
+    new_tally: impl Fn(BatchDiagnostics) -> DateTally + Send + Sync + 'static,
 ) -> OutputColumn {
     match time {
         StataTimeFormatKind::Date(unit) => {
-            OutputColumn::times(name, field, TimeKind::Date, move |bytes| {
-                stata_date(cell.read(bytes)?, unit)
+            let read = move |bytes: &[u8]| cell.read(bytes);
+            OutputColumn::dates(name, field, new_tally, read, move |value| {
+                stata_date(value, unit)
             })
         }
         StataTimeFormatKind::DateTime => {

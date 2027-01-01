@@ -21,8 +21,9 @@ mean.
   `ferry` leaves them out, as Stata's `cofC()` does, so you get the clock time.
 - **Stata `%tw`, `%tm`, `%tq`, `%th` and `%ty`:** weeks, months, quarters,
   half-years and years become the `Date` of their first day.
-- **Parts of a day:** a date is a whole day in `ferry`, even if the file stores
-  a part of a day with it.
+- **Parts of a day:** a date is a whole day in `ferry`. If the file stores a part
+  of a day with it, it is dropped, with a warning. Datetimes and times keep their
+  fractions of a second.
 
 If you need the exact values, `dates = FALSE` reads all of these as the numbers
 in the file. They are in its own unit and from its own epoch:
@@ -94,6 +95,7 @@ class `ferry_warning`, and a second class for the kind of problem:
 |---|---|
 | `ferry_warning_invalid_text` | Text isn't valid in the file's encoding. |
 | `ferry_warning_text_after_nul` | Text has a NUL byte, and what follows it was left out. |
+| `ferry_warning_date_fraction` | Dates have a part of a day, which was dropped. |
 | `ferry_warning_missing_long_text` | Long strings (strLs) aren't in the Stata file. They are `NA`. |
 | `ferry_warning_unsupported_encoding` | The SAS or SPSS file is in an unknown or unsupported encoding, so another one was used. |
 | `ferry_warning_column_text_out_of_range` | Names, formats or labels of SAS columns are damaged and may be wrong. So may be whether a column is a date or time. |
