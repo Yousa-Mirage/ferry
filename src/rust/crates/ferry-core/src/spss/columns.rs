@@ -103,6 +103,29 @@ fn field(variable: &ColumnPlan) -> Range<usize> {
     start..start + variable.width * 8
 }
 
+/// Whether `value` stands for no value in any variable.
+#[inline]
+fn is_system_missing(value: f64) -> bool {
+    matches!(
+        value.to_bits(),
+        SAV_MISSING_DOUBLE | SAV_LOWEST_DOUBLE | SAV_HIGHEST_DOUBLE
+    ) || value.is_nan()
+}
+
+/// [`NumberCell::value`] for little-endian files and variables without
+/// user-defined missing values, which most are.
+#[inline]
+fn plain_number(cell: &[u8]) -> Option<f64> {
+    const LOWEST: f64 = f64::from_bits(SAV_LOWEST_DOUBLE);
+    let value = f64::from_le_bytes(*cell.first_chunk()?);
+    // All that are system-missing are as far from zero as this, or NaN: one
+    // comparison is enough for the others.
+    if value.abs() < LOWEST.abs() {
+        return Some(value);
+    }
+    (!is_system_missing(value)).then_some(value)
+}
+
 /// Reads the numbers of a variable, telling its missing values apart.
 #[derive(Clone)]
 struct NumberCell {
@@ -142,11 +165,7 @@ impl NumberCell {
     /// system-missing.
     #[inline]
     fn classify(&self, value: f64) -> Option<(f64, bool)> {
-        if matches!(
-            value.to_bits(),
-            SAV_MISSING_DOUBLE | SAV_LOWEST_DOUBLE | SAV_HIGHEST_DOUBLE
-        ) || value.is_nan()
-        {
+        if is_system_missing(value) {
             return None;
         }
         let in_range = self
@@ -158,6 +177,13 @@ impl NumberCell {
     /// Whether cells of `value` are null.
     fn is_null(&self, value: f64) -> bool {
         self.classify(value).is_none_or(|(_, missing)| missing)
+    }
+
+    /// Whether [`plain_number`] reads the same.
+    fn is_plain(&self) -> bool {
+        self.endian == Endian::Little
+            && self.missing_range.is_none()
+            && self.missing_values.is_empty()
     }
 
     /// The number of a cell, unless it is missing.
@@ -196,6 +222,7 @@ fn number_column(
         Some(kind) => OutputColumn::times(name, field, kind, move |b| {
             cell.value(b).map(|value| spss_time(kind, value))
         }),
+        None if cell.is_plain() => OutputColumn::values::<Float64Type>(name, field, plain_number),
         None => OutputColumn::values::<Float64Type>(name, field, move |b| cell.value(b)),
     }
 }
@@ -443,6 +470,30 @@ pub(crate) mod tests {
         let range = Some((f64::MIN.next_up(), 5.0));
         assert_eq!(read(&[], range, f64::MIN), None);
         assert_eq!(read(&[], range, -1e300), Some((-1e300, true)));
+    }
+
+    #[test]
+    fn plain_numbers_are_read_as_any_others() {
+        let cell = NumberCell::new(&number(0), Endian::Little, false);
+        assert!(cell.is_plain());
+        // The largest doubles, of which some are system-missing, and NaNs.
+        let largest = (0..5).map(|i| f64::MAX.to_bits() - i);
+        let others = [0.0, 1.5, 1e300, 5e-324, f64::INFINITY, f64::NAN].map(f64::to_bits);
+        for bits in largest.chain(others) {
+            for bits in [bits, bits | 1 << 63] {
+                let bytes = bits.to_le_bytes();
+                let (read, expected) = (plain_number(&bytes), cell.value(&bytes));
+                assert_eq!(
+                    read.map(f64::to_bits),
+                    expected.map(f64::to_bits),
+                    "{bits:#x}"
+                );
+            }
+        }
+        for missing in [SAV_MISSING_DOUBLE, SAV_LOWEST_DOUBLE, SAV_HIGHEST_DOUBLE] {
+            assert_eq!(plain_number(&missing.to_le_bytes()), None);
+        }
+        assert_eq!(plain_number(&[0; 7]), None);
     }
 
     #[test]
