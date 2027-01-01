@@ -29,7 +29,7 @@ Stata 的 `byte`、`int` 和 `long` 在 R 中是整数。例外是 Stata 8 之�
 ## 文本
 
 - **末尾的空格**：SAS 和 SPSS 会用空格把字符串补齐，因此 `ferry` 会去掉末尾的空格，只含空格的字符串就是空字符串。Stata 不会补空格，因此它的字符串末尾的空格会保留。
-- **无效的文本**：在文件编码中无效的字节会替换为替换字符（U+FFFD），并给出警告。如果只是字符串的最后一个字符不完整，例如在列宽处被截断，那么会去掉它，同样给出警告。`haven` 也会去掉它，但没有警告；而对于 UTF-8 编码的 SAS 和 Stata 文件，它会保留这个字符残缺的字节。
+- **无效的文本**：在文件编码中无效的字节会替换为替换字符（U+FFFD），并给出警告。如果只是字符串的最后一个字符不完整，例如在列宽处被截断，那么会去掉它，同样给出警告。`haven` 也会去掉它，但没有警告；而对于 UTF-8 编码的 SAS 和 Stata 文件，它会保留这个字符残缺的字节。这些警告只针对数据中的值，不包括列名和标签。
 - **NUL 字节**：R 的文本中不能有 NUL，因此文本会在第一个 NUL 处结束。对于 UTF-8 编码的 SPSS 文件，则只去掉 NUL 本身。
 
 ## 文本编码 {#encodings}
@@ -66,14 +66,19 @@ Stata 的 `byte`、`int` 和 `long` 在 R 中是整数。例外是 Stata 8 之�
 
 ### 获取文本的原始字节
 
-在 `"latin1"` 中，每个字节就是一个字符，因此不存在无效的文本。如果需要文件中的原始字节，例如用来逐字节比较，可以按 `"latin1"` 读取，再转换回去：
+在 `"latin1"` 中，每个字节就是一个字符，因此不存在无效的文本。如果需要文件中的原始字节，例如用来逐字节比较，可以按 `"latin1"` 读取，同时不让标签或 `NA` 替换文本，再转换回去：
 
 ```r
-df <- read_sas("data.sas7bdat", encoding = "latin1", empty_as_na = FALSE)
+df <- read_data(
+  "data.sas7bdat",
+  encoding = "latin1",
+  value_labels = FALSE,
+  empty_as_na = FALSE
+)
 iconv(df$name, "UTF-8", "latin1", toRaw = TRUE)
 ```
 
-只有 SAS 和 SPSS 文件中用来补齐字符串的空格，以及 NUL 字节之后的内容不会保留。
+对于 SPSS 文件，还要设置 `user_na = TRUE`，否则文件中定义为缺失的值会变成 `NA`。只有 SAS 和 SPSS 文件中用来补齐字符串的空格，以及 NUL 字节之后的内容不会保留。
 
 ## SAS 文件
 
@@ -104,7 +109,7 @@ iconv(df$name, "UTF-8", "latin1", toRaw = TRUE)
 | `ferry_warning_text_after_nul` | 文本中有 NUL 字节，其后的内容被舍去。 |
 | `ferry_warning_date_fraction` | 日期带有不足一天的部分，已被舍去。 |
 | `ferry_warning_missing_long_text` | Stata 文件中缺少一些长字符串（strL），它们会成为 `NA`。 |
-| `ferry_warning_unsupported_encoding` | SAS 或 SPSS 文件的编码未知或不受支持，因此改用了另一种编码。 |
+| `ferry_warning_unsupported_encoding` | SAS 或 SPSS 文件，或者 SAS 格式目录的编码未知或不受支持，因此改用了另一种编码。 |
 | `ferry_warning_column_text_out_of_range` | SAS 列的名称、格式或标签已损坏，可能有误；列是否为日期或时间也可能判断错误。 |
 | `ferry_warning_unreadable_catalog_blocks` | SAS 格式目录的一部分已损坏，可能缺少一些值标签。 |
 | `ferry_warning_corrupt_row_length` | 压缩的 SAS 行已损坏，其中的值可能有误。 |

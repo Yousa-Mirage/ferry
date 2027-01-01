@@ -49,6 +49,7 @@ value, but R's integers can't hold it.
   a string is incomplete, e.g. because it was cut off at the width of the column,
   it is dropped, also with a warning. `haven` does the same without one, except
   in SAS and Stata files in UTF-8, where it keeps the bytes of this character.
+  The warnings are about the values of the data, not about names and labels.
 - **NUL bytes:** text in R can't have them, so text ends at the first one. In
   SPSS files in UTF-8, only the NULs themselves are left out.
 
@@ -98,16 +99,22 @@ other names of them also work, such as `"cp936"`, `"SJIS"` or `"latin2"`.
 ### Getting the bytes of a text
 
 In `"latin1"`, each byte is a character, so no text is invalid. If you need the
-bytes that a file has, such as to compare them, read it in `"latin1"` and convert
-the text back:
+bytes that a file has, such as to compare them, read it in `"latin1"`, without
+what replaces text by labels or `NA`, and convert the text back:
 
 ```r
-df <- read_sas("data.sas7bdat", encoding = "latin1", empty_as_na = FALSE)
+df <- read_data(
+  "data.sas7bdat",
+  encoding = "latin1",
+  value_labels = FALSE,
+  empty_as_na = FALSE
+)
 iconv(df$name, "UTF-8", "latin1", toRaw = TRUE)
 ```
 
-Only the spaces that fill up strings in SAS and SPSS files, and what follows a NUL
-byte, are left out.
+For an SPSS file, also set `user_na = TRUE`, or the values that it defines as
+missing are `NA`. Only the spaces that fill up strings in SAS and SPSS files, and
+what follows a NUL byte, are left out.
 
 ## SAS files
 
@@ -139,11 +146,11 @@ class `ferry_warning`, and a second class for the kind of problem:
 | Class | Problem |
 |---|---|
 | `ferry_warning_invalid_text` | Text isn't valid in the file's encoding. |
-| `ferry_warning_cut_off_text` | Text ends in an incomplete character, which was dropped. |
+| `ferry_warning_cut_off_text` | Text values end in an incomplete character, which was dropped. |
 | `ferry_warning_text_after_nul` | Text has a NUL byte, and what follows it was left out. |
 | `ferry_warning_date_fraction` | Dates have a part of a day, which was dropped. |
 | `ferry_warning_missing_long_text` | Long strings (strLs) aren't in the Stata file. They are `NA`. |
-| `ferry_warning_unsupported_encoding` | The SAS or SPSS file is in an unknown or unsupported encoding, so another one was used. |
+| `ferry_warning_unsupported_encoding` | The SAS or SPSS file, or the SAS catalog, is in an unknown or unsupported encoding, so another one was used. |
 | `ferry_warning_column_text_out_of_range` | Names, formats or labels of SAS columns are damaged and may be wrong. So may be whether a column is a date or time. |
 | `ferry_warning_unreadable_catalog_blocks` | Parts of the SAS catalog are damaged, so value labels may be missing. |
 | `ferry_warning_corrupt_row_length` | Compressed SAS rows are damaged, so their values may be wrong. |
