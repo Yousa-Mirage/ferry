@@ -1,28 +1,15 @@
 # ferry 0.1.2
 
-- Control characters in SAS and SPSS files in ISO-8859-1, ISO-8859-9 or
-  ISO-8859-11 are read as in haven.
-
 - `convert_dates = FALSE` reads dates, datetimes and times as the numbers the
   file stores (#2, @kaipingyang).
 
-- The percent sign of code page 864 (Arabic) is read as the Arabic one.
+- `encoding` also works for SAS and SPSS files, and many problems with text
+  encodings are fixed (#3).
 
-- `encoding` also works for SAS (`.sas7bdat`, `.xpt`) and SPSS (`.sav`, `.zsav`)
-  files, to read text in another encoding than the one they record.
-
-- `encoding = "latin1"` and the names of other ISO encodings mean these
-  encodings, as in haven, and no longer those of Windows that are like them.
-
-- `read_metadata()` gives encodings of SAS files the same names as those of other
-  files, such as `"windows-1252"` and `"GBK"`.
-
-- There is a warning if a SAS catalog is in an encoding that can't be decoded.
-
-- There is a warning if a text value ends in an incomplete character, which is
-  dropped.
-
-- There is a warning if a date has a part of a day, which is dropped.
+- There is a warning when:
+  - a SAS catalog is in an encoding that can't be decoded;
+  - a text value ends in an incomplete character, which is dropped;
+  - a date has a part of a day, which is dropped.
 
 # ferry 0.1.1
 
