@@ -518,6 +518,18 @@ test_that("a SAS catalog is read in `encoding` if it doesn't record its own", {
   expect_equal(labels(says_utf8), c("\u00c1ple", "Zebra"))
 })
 
+test_that("the encoding in the metadata of a SAS file is a name for `encoding`", {
+  path <- local_written(data.frame(x = "a"), "sas7bdat")
+  # US-ASCII, EUC-JP, CP936 and Mac Roman.
+  codes <- c("windows-1252" = 28, "EUC-JP" = 134, GBK = 126, macintosh = 69)
+  for (name in names(codes)) {
+    set_sas_encoding(path, codes[[name]])
+
+    expect_identical(read_metadata(path)$encoding, name)
+    expect_identical(read_metadata(path, encoding = name)$encoding, name)
+  }
+})
+
 test_that("there is no warning about the encoding that a file records if `encoding` is given", {
   sas <- local_encoded(texts_in("CP1252", "caf\u00e9"), "sas7bdat")
   set_sas_encoding(sas, 99)

@@ -1,12 +1,6 @@
 use crate::WarningKind;
 use crate::encoding::TextEncoding;
 
-/// Map SAS encoding byte to encoding name (matches C++ implementation);
-/// Windows-1252 for a byte that isn't a SAS encoding.
-pub fn encoding_name(encoding_byte: u8) -> &'static str {
-    sas_encoding_name(encoding_byte).unwrap_or("WINDOWS-1252")
-}
-
 /// The SAS encoding `encoding_byte` names, or `None` if it isn't one.
 fn sas_encoding_name(encoding_byte: u8) -> Option<&'static str> {
     let name = match encoding_byte {

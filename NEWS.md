@@ -14,6 +14,9 @@
 - `encoding = "latin1"` and the names of other ISO encodings mean these
   encodings, as in haven, and no longer those of Windows that are like them.
 
+- `read_metadata()` gives encodings of SAS files the same names as those of other
+  files, such as `"windows-1252"` and `"GBK"`.
+
 - There is a warning if a SAS catalog is in an encoding that can't be decoded.
 
 - There is a warning if a text value ends in an incomplete character, which is
