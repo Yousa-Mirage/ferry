@@ -10,7 +10,7 @@ use crate::diagnostics::{DateTally, Diagnostics, TextFlaws, TextTally};
 use crate::distinct::DistinctTexts;
 use crate::encoding::TextEncoding;
 use crate::error::{ReadError, ReadResult};
-use crate::text_utils::up_to_nul;
+use crate::text_utils::{up_to_nul, valid_utf8};
 use crate::times::TimeKind;
 use crate::variables::label_field;
 use ahash::RandomState;
@@ -683,7 +683,7 @@ impl TextDecoder {
     /// The text of `bytes` (see [`TextEncoding::decode_into`]).
     pub(crate) fn decode<'a>(&'a mut self, bytes: &'a [u8]) -> &'a str {
         if (self.encoding == TextEncoding::UTF_8 || self.encoding.is_ascii(bytes))
-            && let Ok(text) = std::str::from_utf8(bytes)
+            && let Some(text) = valid_utf8(bytes)
         {
             return text;
         }

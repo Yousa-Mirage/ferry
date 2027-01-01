@@ -1,6 +1,7 @@
 //! Small text-decoding helpers shared across the sas/stata/spss readers.
 
 use crate::encoding::TextEncoding;
+use std::borrow::Cow;
 
 /// Trim trailing space and NUL padding from a fixed-width string field.
 ///
@@ -67,6 +68,16 @@ pub(crate) fn up_to_nul(bytes: &[u8]) -> &[u8] {
     &bytes[..end.unwrap_or(bytes.len())]
 }
 
+/// `bytes`, if they are UTF-8. Uses SIMD, which for long text is much faster
+/// than [`std::str::from_utf8`].
+#[inline]
+pub(crate) fn valid_utf8(bytes: &[u8]) -> Option<&str> {
+    match encoding_rs::UTF_8.decode_without_bom_handling_and_without_replacement(bytes) {
+        Some(Cow::Borrowed(text)) => Some(text),
+        _ => None,
+    }
+}
+
 /// The text of a file's metadata, e.g. a label: [`TextEncoding::decode_into`]
 /// of `bytes` before their first NUL, which ends a text as in C.
 pub(crate) fn decode_field(bytes: &[u8], encoding: TextEncoding) -> String {
@@ -96,6 +107,25 @@ mod tests {
             }
             assert_eq!(first_8_bytes(&bytes[..len]), expected);
         }
+    }
+
+    #[test]
+    fn utf8_is_what_the_standard_library_takes_for_it() {
+        // Long enough for every width of SIMD, with a byte changed at each place.
+        let text = "ab\u{e9}\u{4e2d}\u{1f600}".repeat(12);
+        let same = |bytes: &[u8]| {
+            let expected = std::str::from_utf8(bytes).ok();
+            assert_eq!(super::valid_utf8(bytes), expected, "{bytes:x?}");
+        };
+        for at in 0..text.len() {
+            same(&text.as_bytes()[..at]);
+            for byte in [0, b'a', 0x80, 0xc0, 0xe0, 0xed, 0xf4, 0xff] {
+                let mut bytes = text.clone().into_bytes();
+                bytes[at] = byte;
+                same(&bytes);
+            }
+        }
+        same(text.as_bytes());
     }
 
     #[test]
