@@ -12,6 +12,8 @@
 - `encoding = "latin1"` and the names of other ISO encodings mean these
   encodings, as in haven, and no longer those of Windows that are like them.
 
+- There is a warning if text ends in an incomplete character, which is dropped.
+
 - There is a warning if a date has a part of a day, which is dropped.
 
 # ferry 0.1.1

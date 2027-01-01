@@ -1,7 +1,7 @@
 //! The columns of a Stata file's data, and how their cells are decoded.
 
 use crate::ScanOptions;
-use crate::diagnostics::{DateTally, TextFlaws, TextTally};
+use crate::diagnostics::{DateTally, TextTally};
 use crate::error::ReadResult;
 use crate::output::{
     BatchDiagnostics, Batches, NumberLabels, OutputColumn, RowDecoder, TextDecoder,
@@ -202,12 +202,8 @@ fn columns(
                             tally.record_not_found();
                             return None;
                         };
-                        let (text, malformed) = strls.get(position);
-                        let flaws = TextFlaws {
-                            invalid: *malformed,
-                            after_nul: false,
-                        };
-                        tally.record(flaws, 1);
+                        let (text, flaws) = strls.get(position);
+                        tally.record(*flaws, 1);
                         (!(null_if_empty && text.is_empty())).then_some(position as u64)
                     }
                 };

@@ -189,14 +189,12 @@ test_that("a GB18030 character cut off at the end of a SAS string is dropped lik
   write_cut_off_gbk(path, \(df) haven::write_sas(df, path))
   set_sas_encoding(path, 125)
 
-  expect_equal_data(
-    read_haven(path),
-    data.frame(text = c("abc\u4e2d", "abcd"))
+  expect_warning(
+    df <- read_codes(path),
+    class = "ferry_warning_cut_off_text"
   )
-  expect_equal_data(
-    read_codes(path),
-    read_haven(path)
-  )
+  expect_equal_data(df, data.frame(text = c("abc\u4e2d", "abcd")))
+  expect_equal_data(df, read_haven(path))
 })
 
 test_that("numbers in compressed SAS files that look like SAS's own signatures are read, like haven", {

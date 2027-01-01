@@ -245,6 +245,16 @@
       i In columns `v1` (2 values), `v2` (2 values), `v3` (2 values), `v4` (2 values), `v5` (2 values), and 2 more.
       i If the file isn't in UTF-8, set `encoding` to the encoding it's in.
 
+# the cut-off text warning counts the values of each column
+
+    Code
+      df <- read_xpt("cafe.xpt")
+    Condition <ferry_warning_cut_off_text>
+      Warning in `read_xpt()`:
+      3 text values of 'cafe.xpt' end in an incomplete character, which was dropped.
+      i In columns `a` (1 value) and `b` (2 values).
+      i If the file isn't in UTF-8, set `encoding` to the encoding it's in.
+
 # the warning about NULs names the columns
 
     Code

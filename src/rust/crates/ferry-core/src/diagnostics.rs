@@ -46,6 +46,13 @@ pub enum WarningKind {
         encoding: &'static str,
     },
     /// Values of the column at `column` (0-based, in the file) named `name`
+    /// end inside a character of `encoding`, which was left out. Counted by value.
+    CutOffText {
+        column: usize,
+        name: String,
+        encoding: &'static str,
+    },
+    /// Values of the column at `column` (0-based, in the file) named `name`
     /// had a NUL and more text after it, which was left out, as in ReadStat.
     /// Counted by value. Not for Stata and SAS7BDAT files, whose text ends at
     /// a NUL.
@@ -66,6 +73,7 @@ impl WarningKind {
         match self {
             Self::CorruptRowLength => "corrupt_row_length",
             Self::InvalidText { .. } => "invalid_text",
+            Self::CutOffText { .. } => "cut_off_text",
             Self::TextAfterNul { .. } => "text_after_nul",
             Self::MissingLongText { .. } => "missing_long_text",
             Self::DateFraction { .. } => "date_fraction",
@@ -80,6 +88,11 @@ impl WarningKind {
     pub fn details(&self) -> Vec<(&'static str, String)> {
         match self {
             Self::InvalidText {
+                column,
+                name,
+                encoding,
+            }
+            | Self::CutOffText {
                 column,
                 name,
                 encoding,
@@ -201,8 +214,19 @@ impl Diagnostics {
 pub(crate) struct TextFlaws {
     /// It has malformed bytes ([`WarningKind::InvalidText`]).
     pub(crate) invalid: bool,
+    /// It ends inside a character ([`WarningKind::CutOffText`]).
+    pub(crate) cut_off: bool,
     /// It has a NUL with more text after it ([`WarningKind::TextAfterNul`]).
     pub(crate) after_nul: bool,
+}
+
+impl TextFlaws {
+    /// Add those of another part of the cell.
+    pub(crate) fn add(&mut self, other: Self) {
+        self.invalid |= other.invalid;
+        self.cut_off |= other.cut_off;
+        self.after_nul |= other.after_nul;
+    }
 }
 
 /// Counts the values of one string column of a batch whose text has flaws or
@@ -212,6 +236,7 @@ pub(crate) struct TextTally {
     /// `None` when the read collects no warnings: nothing to report.
     target: Option<(Arc<Diagnostics>, usize, String, &'static str)>,
     invalid: usize,
+    cut_off: usize,
     after_nul: usize,
     not_found: usize,
 }
@@ -228,6 +253,7 @@ impl TextTally {
         Self {
             target: diagnostics.map(|d| (Arc::clone(d), column, name.to_string(), encoding.name())),
             invalid: 0,
+            cut_off: 0,
             after_nul: 0,
             not_found: 0,
         }
@@ -237,6 +263,7 @@ impl TextTally {
     #[inline]
     pub(crate) fn record(&mut self, flaws: TextFlaws, values: usize) {
         self.invalid += usize::from(flaws.invalid) * values;
+        self.cut_off += usize::from(flaws.cut_off) * values;
         self.after_nul += usize::from(flaws.after_nul) * values;
     }
 
@@ -248,7 +275,7 @@ impl TextTally {
 
 impl Drop for TextTally {
     fn drop(&mut self) {
-        if self.invalid == 0 && self.after_nul == 0 && self.not_found == 0 {
+        if self.invalid + self.cut_off + self.after_nul + self.not_found == 0 {
             return;
         }
         if let Some((diagnostics, column, name, encoding)) = self.target.take() {
@@ -262,6 +289,12 @@ impl Drop for TextTally {
                 name: name.clone(),
             };
             diagnostics.add(kind, self.not_found);
+            let kind = WarningKind::CutOffText {
+                column,
+                name: name.clone(),
+                encoding,
+            };
+            diagnostics.add(kind, self.cut_off);
             let kind = WarningKind::InvalidText {
                 column,
                 name,
@@ -419,7 +452,7 @@ mod tests {
             for invalid in errors {
                 let flaws = TextFlaws {
                     invalid,
-                    after_nul: false,
+                    ..TextFlaws::default()
                 };
                 tally.record(flaws, 1);
             }

@@ -1,6 +1,7 @@
 //! The long strings (strLs) of a Stata file, which are stored after its rows:
 //! these only refer to them.
 
+use crate::diagnostics::TextFlaws;
 use crate::source::{ReadSource, read_bytes};
 use crate::stata::error::{Error, Result};
 use crate::stata::io::{read_i32_endian, read_tag, read_u32_endian, read_u64_endian};
@@ -16,8 +17,8 @@ use std::ops::Range;
 /// (0, 0) stands for an empty string, which isn't stored.
 pub type StrlRef = (u32, u64);
 
-/// A strL's text, and whether it had malformed bytes.
-pub type Strl = (String, bool);
+/// A strL's text, and what was wrong with it.
+pub type Strl = (String, TextFlaws);
 
 /// The strLs of a file, or those of them that a read needs.
 pub struct Strls {
@@ -33,7 +34,7 @@ impl Strls {
             positions: HashMap::default(),
             strls: Vec::new(),
         };
-        strls.insert((0, 0), (String::new(), false));
+        strls.insert((0, 0), (String::new(), TextFlaws::default()));
         strls
     }
 
@@ -147,8 +148,8 @@ fn load_strls(
                 // Unlike `up_to_nul()`, which is for short text, this looks at
                 // many bytes at a time.
                 let text = CStr::from_bytes_until_nul(&buf).map_or(&buf[..], CStr::to_bytes);
-                let had_errors = metadata.encoding.decode_into(text, &mut s);
-                strls.insert(key, (s, had_errors));
+                let flaws = metadata.encoding.decode_into(text, &mut s);
+                strls.insert(key, (s, flaws));
             } else {
                 reader.seek_relative(i64::from(len))?;
             }

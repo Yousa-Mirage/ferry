@@ -3,6 +3,7 @@
 use encoding_rs::Encoding;
 
 use crate::code_pages::{CODE_PAGES, CodePage};
+use crate::diagnostics::TextFlaws;
 
 /// An encoding that text can be decoded from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -148,51 +149,53 @@ impl TextEncoding {
     /// at the end (what a writer leaves when it cuts a multi-byte character at
     /// the field's width) is dropped, and each other malformed sequence
     /// becomes U+FFFD. A BOM is text like any other: a field isn't a document.
-    /// Returns whether there was such a malformed sequence (a cut-off last
-    /// character isn't one).
-    pub(crate) fn decode_into(self, bytes: &[u8], out: &mut String) -> bool {
+    /// Returns whether there was either.
+    pub(crate) fn decode_into(self, bytes: &[u8], out: &mut String) -> TextFlaws {
         match self.0 {
             Kind::Web(encoding) => decode_web(bytes, encoding, out),
             Kind::Latin1 => {
                 // Each byte is the code point U+0000..U+00FF.
                 out.extend(bytes.iter().map(|&byte| char::from(byte)));
-                false
+                TextFlaws::default()
             }
             Kind::Iso { windows, .. } => {
                 let is_control = |byte: &u8| (0x80..0xA0).contains(byte);
-                let mut had_errors = false;
+                let mut flaws = TextFlaws::default();
                 for part in bytes.chunk_by(|a, b| is_control(a) == is_control(b)) {
                     if is_control(&part[0]) {
                         out.extend(part.iter().map(|&byte| char::from(byte)));
                     } else {
-                        had_errors |= decode_web(part, windows, out);
+                        flaws.add(decode_web(part, windows, out));
                     }
                 }
-                had_errors
+                flaws
             }
             Kind::CodePage(page) => {
-                let mut had_errors = false;
+                let mut invalid = false;
                 out.extend(bytes.iter().map(|&byte| {
                     let char = match byte.checked_sub(0x80) {
                         None => char::from(byte),
                         Some(i) => page.upper[usize::from(i)],
                     };
-                    had_errors |= char == char::REPLACEMENT_CHARACTER;
+                    invalid |= char == char::REPLACEMENT_CHARACTER;
                     char
                 }));
-                had_errors
+                TextFlaws {
+                    invalid,
+                    ..TextFlaws::default()
+                }
             }
         }
     }
 }
 
 /// [`TextEncoding::decode_into`] for one of the web's encodings.
-fn decode_web(bytes: &[u8], encoding: &'static Encoding, out: &mut String) -> bool {
+fn decode_web(bytes: &[u8], encoding: &'static Encoding, out: &mut String) -> TextFlaws {
     if encoding == encoding_rs::UTF_8
         && let Ok(s) = std::str::from_utf8(bytes)
     {
         out.push_str(s);
-        return false;
+        return TextFlaws::default();
     }
     let mut decoder = encoding.new_decoder_without_bom_handling();
     // `decode_to_string` never grows `out`: reserve the worst case so the
@@ -202,8 +205,19 @@ fn decode_web(bytes: &[u8], encoding: &'static Encoding, out: &mut String) -> bo
         .unwrap_or_else(|| bytes.len().saturating_mul(4));
     out.reserve(max_len);
     // `last = false`: a sequence the input ends inside stays pending in the
-    // decoder instead of becoming U+FFFD, and is dropped with it, as iconv's
-    // EINVAL ("incomplete multibyte sequence"), which ReadStat accepts.
-    let (_, _, had_errors) = decoder.decode_to_string(bytes, out, false);
-    had_errors
+    // decoder instead of becoming U+FFFD, and is dropped, as iconv's EINVAL
+    // ("incomplete multibyte sequence"), which ReadStat accepts.
+    let (_, _, invalid) = decoder.decode_to_string(bytes, out, false);
+    // It becomes U+FFFD if the decoder is told that this was all.
+    let len = out.len();
+    let cut_off = !encoding.is_single_byte() && {
+        out.reserve(char::REPLACEMENT_CHARACTER.len_utf8());
+        decoder.decode_to_string(&[], out, true).2
+    };
+    out.truncate(len);
+    TextFlaws {
+        invalid,
+        cut_off,
+        ..TextFlaws::default()
+    }
 }

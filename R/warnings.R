@@ -30,6 +30,7 @@ warn_read <- function(
       unreadable_catalog_blocks = warn_unreadable_catalog_blocks,
       corrupt_row_length = warn_corrupt_row_length,
       invalid_text = warn_invalid_text,
+      cut_off_text = warn_cut_off_text,
       text_after_nul = warn_text_after_nul,
       missing_long_text = warn_missing_long_text,
       date_fraction = warn_date_fraction,
@@ -151,13 +152,38 @@ warn_invalid_text <- function(reports, read) {
       "i" = "Each invalid sequence was read as the replacement character
              U+FFFD.",
       "i" = "{columns$where}",
-      "i" = if (read$format != "por") {
-        "If the file isn't in {encoding}, set {.arg encoding} to the encoding
-         it's in."
-      }
+      "i" = "{other_encoding_hint(encoding)}"
     ),
     class = read_warning_class("invalid_text"),
     call = read$call
+  )
+}
+
+# Text values that end inside a character of more than one byte: a report per
+# column, in file order.
+warn_cut_off_text <- function(reports, read) {
+  columns <- report_columns(reports)
+  encoding <- reports[[1]]$details[["encoding"]]
+  count <- columns$count
+
+  cli::cli_warn(
+    c(
+      "{count_text(count)}{cli::qty(count)} text value{?s} of
+       {.file {read$path}} {cli::qty(count)}end{?s/} in an incomplete character,
+       which was dropped.",
+      "i" = "{columns$where}",
+      "i" = "{other_encoding_hint(encoding)}"
+    ),
+    class = read_warning_class("cut_off_text"),
+    call = read$call
+  )
+}
+
+# What to do if text is flawed as it isn't in `encoding`.
+other_encoding_hint <- function(encoding) {
+  cli::format_inline(
+    "If the file isn't in {encoding}, set {.arg encoding} to the encoding it's
+     in."
   )
 }
 
