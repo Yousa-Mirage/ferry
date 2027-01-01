@@ -54,6 +54,11 @@
       Error in `read_data()`:
       ! `value_labels` must be `TRUE` or `FALSE`, not `NA`.
     Code
+      read_data("data.dta", dates = NA)
+    Condition
+      Error in `read_data()`:
+      ! `dates` must be `TRUE` or `FALSE`, not `NA`.
+    Code
       read_data("data.dta", empty_as_na = "yes")
     Condition
       Error in `read_data()`:

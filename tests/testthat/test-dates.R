@@ -149,46 +149,96 @@ test_that("user-defined SAS formats named like SAS's leave numbers as they are",
   )
 })
 
-test_that("dates = FALSE reads the numbers SAS files store", {
-  df <- data.frame(
-    d = structure(c(21000.5, -1), format.sas = "DATE9"),
-    dt = structure(c(1.5e9 + 0.25, 0), format.sas = "DATETIME20"),
-    t = structure(c(3600.5, 90000), format.sas = "TIME8"),
-    x = c(1.5, 2)
+test_that("dates = FALSE reads the numbers that are stored, in every format", {
+  sas <- data.frame(
+    date = structure(c(21000.5, -1), format.sas = "DATE9"),
+    datetime = structure(c(1.5e9 + 0.25, 0), format.sas = "DATETIME20"),
+    time = structure(c(3600.5, 90000), format.sas = "TIME8"),
+    number = c(1.5, 2)
   )
+  spss <- data.frame(
+    date = structure(c(13e9 + 0.5, -1), format.spss = "DATE11"),
+    datetime = structure(c(13e9 + 0.25, 0), format.spss = "DATETIME20"),
+    time = structure(c(3600.5, 90000), format.spss = "TIME8"),
+    duration = structure(c(1e6 + 0.5, -1), format.spss = "DTIME20"),
+    number = c(1.5, 2)
+  )
+  stata <- data.frame(
+    day = structure(c(21000.5, -1), format.stata = "%td"),
+    week = structure(c(2601, -601), format.stata = "%tw"),
+    month = structure(c(600, -60), format.stata = "%tm"),
+    quarter = structure(c(58, -18), format.stata = "%tq"),
+    half = structure(c(100, -10), format.stata = "%th"),
+    year = structure(c(2010, 1959), format.stata = "%ty"),
+    datetime = structure(c(1.5e12 + 0.25, 0), format.stata = "%tc"),
+    leap_seconds = structure(c(1.5e12 + 0.25, 0), format.stata = "%tC"),
+    number = c(1.5, 2)
+  )
+  written <- list(sas7bdat = sas, xpt = sas, sav = spss, dta = stata)
 
-  for (ext in c("sas7bdat", "xpt")) {
+  for (ext in names(written)) {
+    df <- written[[ext]]
     path <- local_written(df, ext)
+    stored <- as.data.frame(lapply(df, as.vector))
 
-    stored <- read_codes(path, dates = FALSE)
-    expect_equal_data(stored, as.data.frame(lapply(df, as.vector)))
-    expect_s3_class(read_codes(path)$d, "Date")
+    expect_equal_data(read_codes(path, dates = FALSE), stored)
+    # By default, all but the last column are times.
+    is_number <- vapply(read_codes(path), is.numeric, logical(1))
+    expect_named(which(is_number), "number")
   }
 })
 
-test_that("dates = FALSE reads the numbers Stata and SPSS files store", {
-  # 1.5 days after 1970-01-01, which Stata counts from 1960 and SPSS from
-  # 1582-10-14.
-  dt <- as.POSIXct(1.5 * 86400, tz = "UTC")
-  df <- data.frame(d = as.Date("1970-01-02"), dt = dt)
-
-  path <- local_written(df, "dta")
-  expect_equal(
-    unclass(read_codes(path, dates = FALSE)),
-    list(d = 3654, dt = (3653 + 1.5) * 86400 * 1000),
-    ignore_attr = TRUE
+test_that("dates = FALSE reads the numbers that .por files store", {
+  # haven can't write these files. Its dates are turned back into what SPSS
+  # stores: seconds since 1582-10-14.
+  path <- test_file("haven", "spss", "sample.por")
+  expected <- read_haven(path)
+  days <- 141428
+  expected$MYDATE <- with_label(
+    (as.numeric(expected$MYDATE) + days) * 86400,
+    "date"
   )
+  expected$DTIME <- with_label(
+    as.numeric(expected$DTIME) + days * 86400,
+    "datetime"
+  )
+  expected$MYTIME <- with_label(as.numeric(expected$MYTIME), "time")
 
-  path <- local_written(df, "sav")
-  spss_1970 <- 12219379200
-  expect_equal(
-    unclass(read_codes(path, dates = FALSE)),
-    list(d = spss_1970 + 86400, dt = spss_1970 + 1.5 * 86400),
-    ignore_attr = TRUE
+  expect_equal_data(read_codes(path, dates = FALSE), expected)
+})
+
+test_that("dates = FALSE can be used with missing_codes", {
+  df <- data.frame(
+    day = structure(
+      c(haven::tagged_na("a"), 21000.5),
+      format.stata = "%td"
+    )
+  )
+  path <- local_written(df, "dta")
+
+  expect_equal_data(
+    read_codes(path, dates = FALSE, missing_codes = TRUE),
+    data.frame(day = c(NA, 21000.5), day_missing = c(".a", NA))
   )
 })
 
-test_that("dates = FALSE keeps the types of columns it selects by", {
+test_that("dates = FALSE reads Arrow data as numbers, too", {
+  skip_if_not_installed("nanoarrow", "0.6.0")
+  df <- data.frame(
+    date = structure(c(21000.5, -1), format.sas = "DATE9"),
+    time = structure(c(3600.5, 90000), format.sas = "TIME8")
+  )
+  path <- local_written(df, "sas7bdat")
+
+  # The time of more than 24 hours is no time of day in Arrow.
+  expect_no_warning(stream <- read_data_arrow(path, dates = FALSE))
+  expect_equal_data(
+    as.data.frame(stream),
+    as.data.frame(lapply(df, as.vector))
+  )
+})
+
+test_that("col_select sees dates as numbers with dates = FALSE", {
   df <- data.frame(d = structure(21000.5, format.sas = "DATE9"), x = 1)
   path <- local_written(df, "sas7bdat")
 
