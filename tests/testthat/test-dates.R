@@ -148,3 +148,51 @@ test_that("user-defined SAS formats named like SAS's leave numbers as they are",
     tibble::tibble(a = 19000, b = 19000, c = 19000)
   )
 })
+
+test_that("dates = FALSE reads the numbers SAS files store", {
+  df <- data.frame(
+    d = structure(c(21000.5, -1), format.sas = "DATE9"),
+    dt = structure(c(1.5e9 + 0.25, 0), format.sas = "DATETIME20"),
+    t = structure(c(3600.5, 90000), format.sas = "TIME8"),
+    x = c(1.5, 2)
+  )
+
+  for (ext in c("sas7bdat", "xpt")) {
+    path <- local_written(df, ext)
+
+    stored <- read_codes(path, dates = FALSE)
+    expect_equal_data(stored, as.data.frame(lapply(df, as.vector)))
+    expect_s3_class(read_codes(path)$d, "Date")
+  }
+})
+
+test_that("dates = FALSE reads the numbers Stata and SPSS files store", {
+  # 1.5 days after 1970-01-01, which Stata counts from 1960 and SPSS from
+  # 1582-10-14.
+  dt <- as.POSIXct(1.5 * 86400, tz = "UTC")
+  df <- data.frame(d = as.Date("1970-01-02"), dt = dt)
+
+  path <- local_written(df, "dta")
+  expect_equal(
+    unclass(read_codes(path, dates = FALSE)),
+    list(d = 3654, dt = (3653 + 1.5) * 86400 * 1000),
+    ignore_attr = TRUE
+  )
+
+  path <- local_written(df, "sav")
+  spss_1970 <- 12219379200
+  expect_equal(
+    unclass(read_codes(path, dates = FALSE)),
+    list(d = spss_1970 + 86400, dt = spss_1970 + 1.5 * 86400),
+    ignore_attr = TRUE
+  )
+})
+
+test_that("dates = FALSE keeps the types of columns it selects by", {
+  df <- data.frame(d = structure(21000.5, format.sas = "DATE9"), x = 1)
+  path <- local_written(df, "sas7bdat")
+
+  stored <- read_data(path, col_select = where(is.numeric), dates = FALSE)
+  expect_named(stored, c("d", "x"))
+  expect_named(read_data(path, col_select = where(is.numeric)), "x")
+})

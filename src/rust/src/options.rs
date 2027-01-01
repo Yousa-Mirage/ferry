@@ -34,6 +34,8 @@ pub struct ReadOptions {
     pub empty_as_na: bool,
     /// Keep SPSS user-defined missing values instead of reading them as null.
     pub user_na: bool,
+    /// Read dates, datetimes and times as times rather than stored numbers.
+    pub dates: bool,
     /// A SAS format catalog (`.sas7bcat`) with the value labels.
     pub catalog_file: Option<String>,
     /// The text encoding of a Stata file, as an encoding label.
@@ -50,7 +52,7 @@ pub enum MissingCodes {
     Columns(Vec<String>),
 }
 
-const NAMES: [&str; 10] = [
+const NAMES: [&str; 11] = [
     "columns",
     "skip",
     "n_max",
@@ -58,6 +60,7 @@ const NAMES: [&str; 10] = [
     "value_labels",
     "empty_as_na",
     "user_na",
+    "dates",
     "catalog_file",
     "encoding",
     "missing_codes",
@@ -81,6 +84,7 @@ impl TryFrom<ListSexp> for ReadOptions {
             value_labels: flag(&list, "value_labels")?,
             empty_as_na: flag(&list, "empty_as_na")?,
             user_na: flag(&list, "user_na")?,
+            dates: flag(&list, "dates")?,
             catalog_file: string(&list, "catalog_file")?,
             encoding: string(&list, "encoding")?,
             missing_codes: missing_codes(&list)?,
@@ -105,6 +109,7 @@ impl ReadOptions {
             value_labels_as_strings: self.value_labels,
             missing_string_as_null: self.empty_as_na,
             keep_user_missing: self.user_na,
+            times_as_numbers: !self.dates,
             sas_catalog: catalog(self.catalog_file.as_deref(), interrupts),
             stata_encoding: encoding(self.encoding.as_deref())?,
             missing_codes: self.missing_codes.as_ref().map(|codes| MissingCodeOptions {

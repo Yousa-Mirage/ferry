@@ -59,7 +59,8 @@ pub(crate) fn columns(
                     &*number_sets.entry(i).or_insert_with(new)
                 });
                 let labels = labels.filter(|labels| labels.apply(|value| cell.is_null(value)));
-                let values = number_column(variable, cell.clone(), labels);
+                let times = !opts.times_as_numbers;
+                let values = number_column(variable, cell.clone(), labels, times);
                 columns.push(values.with_label(label));
                 if let Some(codes_name) = codes_name {
                     columns.push(number_codes_column(codes_name, variable, cell));
@@ -167,17 +168,19 @@ impl NumberCell {
     }
 }
 
+/// A numeric column, of times if `variable` has them and `times` is set.
 fn number_column(
     variable: &ColumnPlan,
     cell: NumberCell,
     labels: Option<&Arc<NumberLabels>>,
+    times: bool,
 ) -> OutputColumn {
     let name = variable.name.as_str();
     let field = field(variable);
     if let Some(labels) = labels {
         return OutputColumn::labelled(name, field, Arc::clone(labels), move |b| cell.value(b));
     }
-    match variable.time_kind {
+    match variable.time_kind.filter(|_| times) {
         Some(kind) => OutputColumn::times(name, field, kind, move |b| {
             cell.value(b).map(|value| spss_time(kind, value))
         }),

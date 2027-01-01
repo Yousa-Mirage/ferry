@@ -29,6 +29,7 @@ test_that("data is protected from the garbage collector", {
     value_labels = TRUE,
     empty_as_na = TRUE,
     user_na = FALSE,
+    dates = TRUE,
     catalog_file = NULL,
     encoding = NULL,
     missing_codes = NULL
@@ -127,6 +128,7 @@ test_that("Arrow data is protected from the garbage collector", {
     value_labels = TRUE,
     empty_as_na = TRUE,
     user_na = FALSE,
+    dates = TRUE,
     catalog_file = NULL,
     encoding = NULL,
     missing_codes = NULL

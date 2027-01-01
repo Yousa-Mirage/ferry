@@ -583,7 +583,7 @@ impl<'a> ColumnReader<'a> {
         let values = if var.is_string() || labels.is_some() {
             Values::Text(Box::new(DistinctTexts::new(0)))
         } else {
-            match var.time_kind {
+            match var.time_kind.filter(|_| !opts.times_as_numbers) {
                 Some(kind) => Values::Time(kind, Float64Builder::new()),
                 None => Values::Float(Float64Builder::new()),
             }

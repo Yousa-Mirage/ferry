@@ -18,6 +18,7 @@ read_data(
   skip = 0,
   n_max = NULL,
   value_labels = TRUE,
+  dates = TRUE,
   empty_as_na = TRUE,
   user_na = FALSE,
   missing_codes = FALSE,
@@ -62,6 +63,10 @@ all rows.}
 
 \item{value_labels}{If \code{TRUE} (default), replace labelled values by their
 labels; if \code{FALSE}, keep the stored values.}
+
+\item{dates}{If \code{TRUE} (default), read dates, datetimes, times and SPSS
+durations as \code{Date}, \code{POSIXct}, \code{\link[hms:hms]{hms::hms()}} and \code{difftime}; if \code{FALSE},
+keep the numbers the file stores.}
 
 \item{empty_as_na}{If \code{TRUE} (default), read empty strings as \code{NA}, unless
 they are replaced by a value label; if \code{FALSE}, keep them as \code{""}.}
@@ -124,6 +129,12 @@ functions read one format:
 
 Columns have the label of their variable as the \code{"label"} attribute. For
 display formats and other metadata, use \code{\link[=read_metadata]{read_metadata()}}.
+
+With \code{dates = FALSE}, dates, datetimes and times are read as the numbers the
+file stores, in its own unit and from its own epoch, such as days since
+1960-01-01 for SAS dates. Nothing is lost, such as the fraction of a day a
+SAS date can have, which a \code{Date} doesn't keep. Their display formats, from
+\code{\link[=read_metadata]{read_metadata()}}, tell what they are.
 }
 
 \subsection{Value labels}{
