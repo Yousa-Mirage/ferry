@@ -597,11 +597,10 @@ test_that("the other names of ISO encodings don't mean those of Windows", {
   }
 })
 
-test_that("the percent sign of CP864 is the Arabic one, like in haven", {
-  skip_if_not("CP864" %in% toupper(iconvlist()))
+test_that("the percent sign of CP864 is the Arabic one", {
+  # By Unicode's table, and so in haven, but for Windows, which has "%".
   path <- local_encoded(list(charToRaw("50%"), charToRaw("50")), "dta")
 
-  expect_read_like_haven(path, "CP864", encoding = "CP864")
   expect_equal_data(
     read_codes(path, encoding = "CP864"),
     data.frame(x = c("50\u066a", "50"))
