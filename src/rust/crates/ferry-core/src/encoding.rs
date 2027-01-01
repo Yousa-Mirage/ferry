@@ -40,15 +40,30 @@ impl TextEncoding {
     }
 
     /// The encoding of this name: one of the web's
-    /// (<https://encoding.spec.whatwg.org/#names-and-labels>), or a code page,
-    /// like `cp850`, `IBM850` or `windows-936`, or one of a Mac, by the names
-    /// iconv has for them.
+    /// (<https://encoding.spec.whatwg.org/#names-and-labels>), but those of ISO
+    /// mean what they say; or a code page, like `cp850`, `IBM850` or
+    /// `windows-936`, or one of a Mac, by the names iconv has for them.
     pub fn for_label(label: &str) -> Option<Self> {
-        let label = label.trim();
+        let label = label.trim().to_ascii_uppercase();
+        // To the web, most of these are names of encodings of Windows.
+        match label.as_str() {
+            "ISO-8859-1" | "ISO8859-1" | "ISO88591" | "ISO_8859-1" | "ISO_8859-1:1987"
+            | "ISO-IR-100" | "LATIN1" | "L1" | "CSISOLATIN1" | "CP819" | "IBM819" => {
+                return Some(Self::LATIN1);
+            }
+            "ISO-8859-9" | "ISO8859-9" | "ISO88599" | "ISO_8859-9" | "ISO_8859-9:1989"
+            | "ISO-IR-148" | "LATIN5" | "L5" | "CSISOLATIN5" => return Some(Self::ISO_8859_9),
+            "ISO-8859-11" | "ISO8859-11" | "ISO885911" | "ISO_8859-11" => {
+                return Some(Self::ISO_8859_11);
+            }
+            "LATIN9" => return Some(Self::web(encoding_rs::ISO_8859_15)),
+            // No encoding of text, but a way to get at bytes in a browser.
+            "X-USER-DEFINED" => return None,
+            _ => {}
+        }
         if let Some(encoding) = Encoding::for_label_no_replacement(label.as_bytes()) {
             return Some(Self::web(encoding));
         }
-        let label = label.to_ascii_uppercase();
         match label.as_str() {
             "MACROMAN" => return Some(Self::web(encoding_rs::MACINTOSH)),
             // The web's x-mac-cyrillic is the Ukrainian variant.
@@ -70,6 +85,8 @@ impl TextEncoding {
             return Some(Self(Kind::CodePage(page)));
         }
         let encoding = match number {
+            28591 => return Some(Self::LATIN1),
+            28599 => return Some(Self::ISO_8859_9),
             708 | 28596 => encoding_rs::ISO_8859_6,
             866 => encoding_rs::IBM866,
             874 => encoding_rs::WINDOWS_874,
@@ -81,9 +98,9 @@ impl TextEncoding {
             1201 => encoding_rs::UTF_16BE,
             1250 => encoding_rs::WINDOWS_1250,
             1251 => encoding_rs::WINDOWS_1251,
-            1252 | 20127 | 28591 => encoding_rs::WINDOWS_1252,
+            1252 | 20127 => encoding_rs::WINDOWS_1252,
             1253 => encoding_rs::WINDOWS_1253,
-            1254 | 28599 => encoding_rs::WINDOWS_1254,
+            1254 => encoding_rs::WINDOWS_1254,
             1255 => encoding_rs::WINDOWS_1255,
             1256 => encoding_rs::WINDOWS_1256,
             1257 => encoding_rs::WINDOWS_1257,

@@ -11,20 +11,7 @@ fn encoding_of_code_page(code_page: i32) -> Option<TextEncoding> {
         2 | 3 => Some(TextEncoding::WINDOWS_1252),
         // "DEC Kanji", taken for Windows' like ReadStat does.
         4 => TextEncoding::for_code_page(932),
-        28591 => Some(TextEncoding::LATIN1),
-        28599 => Some(TextEncoding::ISO_8859_9),
         _ => TextEncoding::for_code_page(code_page),
-    }
-}
-
-/// The encoding of this name, which newer files have in record 7/20. SPSS and
-/// the web disagree on what some of ISO's are.
-fn encoding_of_name(name: &str) -> Option<TextEncoding> {
-    match name.trim().to_ascii_uppercase().as_str() {
-        "ISO-8859-1" | "ISO8859-1" | "ISO_8859-1" | "LATIN1" => Some(TextEncoding::LATIN1),
-        "ISO-8859-9" | "ISO8859-9" | "ISO_8859-9" | "LATIN5" => Some(TextEncoding::ISO_8859_9),
-        "ISO-8859-11" | "ISO8859-11" | "ISO_8859-11" => Some(TextEncoding::ISO_8859_11),
-        _ => TextEncoding::for_label(name),
     }
 }
 
@@ -34,7 +21,7 @@ fn encoding_of_name(name: &str) -> Option<TextEncoding> {
 /// a warning if this isn't what the file says.
 pub fn find_encoding(names: &[&[u8]], code_pages: &[i32]) -> (TextEncoding, Option<WarningKind>) {
     let names: Vec<_> = names.iter().map(|n| String::from_utf8_lossy(n)).collect();
-    if let Some(encoding) = names.iter().find_map(|name| encoding_of_name(name)) {
+    if let Some(encoding) = names.iter().find_map(|name| TextEncoding::for_label(name)) {
         return (encoding, None);
     }
     let of_code_page = code_pages

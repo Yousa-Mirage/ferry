@@ -195,10 +195,12 @@ mod tests {
     fn encodings_have_the_names_of_the_web_and_of_code_pages() {
         let name = |label| encoding_for_label(label).map(|e| e.name());
         assert_eq!(name("cp850"), Some("CP850"));
-        assert_eq!(name("latin1"), Some("windows-1252"));
+        assert_eq!(name("latin1"), Some("ISO-8859-1"));
+        assert_eq!(name("cp1252"), Some("windows-1252"));
         assert_eq!(name("GBK"), Some("GBK"));
         assert_eq!(name(" utf8 "), Some("UTF-8"));
         assert_eq!(name("klingon"), None);
+        assert_eq!(name("x-user-defined"), None);
     }
 
     #[test]

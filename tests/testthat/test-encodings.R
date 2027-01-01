@@ -12,22 +12,25 @@ texts_in <- function(encoding, text = NULL) {
 }
 
 # The path of a file of type `ext`, removed after the test, with a column `x`
-# of these `texts`, raw vectors. It says that they are UTF-8.
+# of these `texts`, raw vectors. It says that they are UTF-8, but for a Stata file
+# ("dta"), which is of a version that doesn't say.
 local_encoded <- function(texts, ext, env = parent.frame()) {
   width <- max(lengths(texts), 4L)
   placeholder <- strrep("Q", width)
   df <- data.frame(x = rep(placeholder, length(texts)))
   path <- withr::local_tempfile(fileext = paste0(".", ext), .local_envir = env)
-  if (ext == "sav") {
-    haven::write_sav(df, path, compress = "none")
-  } else {
-    suppressWarnings(haven::write_sas(df, path))
-  }
+  switch(
+    ext,
+    sav = haven::write_sav(df, path, compress = "none"),
+    sas7bdat = suppressWarnings(haven::write_sas(df, path)),
+    dta = haven::write_dta(df, path, version = 13)
+  )
   bytes <- readBin(path, "raw", file.size(path))
   starts <- grepRaw(placeholder, bytes, fixed = TRUE, all = TRUE)
   stopifnot(length(starts) == length(texts))
   for (i in seq_along(texts)) {
-    padding <- rep(charToRaw(" "), width - length(texts[[i]]))
+    pad <- if (ext == "dta") as.raw(0) else charToRaw(" ")
+    padding <- rep(pad, width - length(texts[[i]]))
     bytes[starts[[i]] + seq_len(width) - 1L] <- c(texts[[i]], padding)
   }
   writeBin(bytes, path)
@@ -35,9 +38,9 @@ local_encoded <- function(texts, ext, env = parent.frame()) {
 }
 
 # Expect that ferry reads the file at `path`, whose text is in `encoding`, like
-# haven does.
-expect_read_like_haven <- function(path, encoding) {
-  expect_equal_data(read_codes(path), read_haven(path), label = encoding)
+# haven does. Other arguments, such as `encoding`, are for both.
+expect_read_like_haven <- function(path, label, ...) {
+  expect_equal_data(read_codes(path, ...), read_haven(path, ...), label = label)
 }
 
 # ReadStat's names, which it gives to iconv, of the encodings with a byte for
@@ -284,6 +287,48 @@ test_that("SPSS files that name their encoding as a code page are read like have
     expect_read_like_haven(path, file$name)
     expect_equal_data(read_codes(path), data.frame(x = file$text))
   }
+})
+
+test_that("every byte of each single-byte encoding that `encoding` names is read like haven", {
+  encodings <- known_to_iconv(c(
+    unique(c(sas_single_byte, spss_single_byte)),
+    "LATIN1",
+    "L1",
+    "CP819",
+    "ISO8859-1",
+    "ISO_8859-1",
+    "LATIN2",
+    "LATIN5",
+    "ISO8859-9"
+  ))
+  for (encoding in encodings) {
+    path <- local_encoded(texts_in(encoding), "dta")
+
+    expect_read_like_haven(path, encoding, encoding = encoding)
+  }
+})
+
+test_that("the letters of KOI8-U are read like haven", {
+  # Its other characters differ: in Windows and on the web, two are letters of
+  # Belarusian.
+  skip_if_not("KOI8-U" %in% toupper(iconvlist()))
+  text <- "\u0404\u0406\u0407\u0490\u0454\u0456\u0457\u0491\u042f\u044f"
+  path <- local_encoded(texts_in("KOI8-U", text), "dta")
+
+  expect_read_like_haven(path, "KOI8-U", encoding = "KOI8-U")
+  expect_equal_data(
+    read_codes(path, encoding = "KOI8-U"),
+    data.frame(x = text)
+  )
+})
+
+test_that("`encoding` can name ISO-8859-15 as latin9", {
+  path <- local_encoded(list(as.raw(c(0x35, 0x20, 0xa4))), "dta")
+
+  expect_equal_data(
+    read_codes(path, encoding = "latin9"),
+    data.frame(x = "5 \u20ac")
+  )
 })
 
 test_that("files in the encodings of a Mac are read like haven", {

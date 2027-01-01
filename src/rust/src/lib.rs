@@ -129,7 +129,7 @@ fn readstat_metadata(
     }))
 }
 
-/// The canonical name of the encoding `label` names (e.g. `"windows-1252"`
+/// The canonical name of the encoding `label` names (e.g. `"ISO-8859-1"`
 /// for `"latin1"`), or `NA` if it names none text can be read in.
 /// @noRd
 #[savvy]
