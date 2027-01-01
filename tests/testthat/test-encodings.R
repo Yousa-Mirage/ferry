@@ -1,13 +1,13 @@
 # Text in the encodings that files can be in is the text haven reads, which
 # has iconv decode it.
 
-# Texts in `encoding`, one of iconv's, as raw vectors: `text`, or each byte from
-# 0x80 on that is a character in it.
+# Texts in `encoding`, one of iconv's, as raw vectors: `text`, or each byte that
+# is a character in it, but for NUL.
 texts_in <- function(encoding, text = NULL) {
   if (!is.null(text)) {
     return(iconv(text, "UTF-8", encoding, toRaw = TRUE))
   }
-  bytes <- lapply(0x80:0xff, \(byte) as.raw(c(0x61, byte, 0x62)))
+  bytes <- lapply(0x01:0xff, \(byte) as.raw(c(0x61, byte, 0x62)))
   bytes[!is.na(iconv(bytes, encoding, "UTF-8"))]
 }
 
@@ -506,6 +506,29 @@ test_that("the letters of KOI8-U are read like haven", {
   expect_equal_data(
     read_codes(path, encoding = "KOI8-U"),
     data.frame(x = text)
+  )
+})
+
+test_that("the percent sign of CP864 is the Arabic one, like in haven", {
+  skip_if_not("CP864" %in% toupper(iconvlist()))
+  path <- local_encoded(list(charToRaw("50%"), charToRaw("50")), "dta")
+
+  expect_read_like_haven(path, "CP864", encoding = "CP864")
+  expect_equal_data(
+    read_codes(path, encoding = "CP864"),
+    data.frame(x = c("50\u066a", "50"))
+  )
+})
+
+test_that("the formats of a Stata file, which start with %, are known in CP864", {
+  path <- withr::local_tempfile(fileext = ".dta")
+  df <- data.frame(date = as.Date("2024-02-29"), number = 1.5)
+  haven::write_dta(df, path, version = 13)
+
+  expect_equal_data(read_codes(path, encoding = "CP864"), df)
+  expect_identical(
+    read_metadata(path, encoding = "CP864")$variables$format,
+    read_metadata(path)$variables$format
   )
 })
 

@@ -136,12 +136,21 @@ impl TextEncoding {
         }
     }
 
-    /// Whether the bytes of ASCII are ASCII, whatever is before them.
+    /// Whether the bytes of ASCII are ASCII, whatever is before them (in code
+    /// page 864 all but the percent sign).
     pub fn is_ascii_compatible(self) -> bool {
         match self.0 {
             Kind::Web(encoding) => encoding.is_ascii_compatible(),
             Kind::Latin1 | Kind::Iso { .. } | Kind::CodePage(_) => true,
         }
+    }
+
+    /// Whether `bytes` are the same text in ASCII.
+    pub(crate) fn is_ascii(self, bytes: &[u8]) -> bool {
+        let percent_differs = matches!(self.0, Kind::CodePage(page) if page.percent_sign() != '%');
+        self.is_ascii_compatible()
+            && bytes.is_ascii()
+            && !(percent_differs && bytes.contains(&b'%'))
     }
 
     /// Decode text from a field of a file, appending it to `out`, the way
@@ -173,10 +182,7 @@ impl TextEncoding {
             Kind::CodePage(page) => {
                 let mut invalid = false;
                 out.extend(bytes.iter().map(|&byte| {
-                    let char = match byte.checked_sub(0x80) {
-                        None => char::from(byte),
-                        Some(i) => page.upper[usize::from(i)],
-                    };
+                    let char = page.char(byte);
                     invalid |= char == char::REPLACEMENT_CHARACTER;
                     char
                 }));

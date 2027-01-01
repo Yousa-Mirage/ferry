@@ -1,5 +1,6 @@
 //! The DOS and Mac code pages that `encoding_rs` doesn't have. Their first 128
-//! bytes are ASCII; the tables have the other 128, `\u{fffd}` for those that
+//! bytes are ASCII, but for a percent sign (`CodePage::percent_sign()`); the
+//! tables have the other 128, `\u{fffd}` for those that
 //! aren't a character. Made from the mappings of the Unicode Consortium
 //! (<https://www.unicode.org/Public/MAPPINGS/VENDORS/>), as Python has them.
 
@@ -11,6 +12,23 @@ pub(crate) struct CodePage {
     pub name: &'static str,
     /// The characters of the bytes 0x80 to 0xFF.
     pub upper: [char; 128],
+}
+
+impl CodePage {
+    /// The character of `byte`.
+    pub fn char(&self, byte: u8) -> char {
+        match byte.checked_sub(0x80) {
+            Some(i) => self.upper[usize::from(i)],
+            None if byte == b'%' => self.percent_sign(),
+            None => char::from(byte),
+        }
+    }
+
+    /// The character of the byte that is `%` in ASCII: it's the Arabic one in
+    /// code page 864.
+    pub fn percent_sign(&self) -> char {
+        if self.number == 864 { '\u{66a}' } else { '%' }
+    }
 }
 
 /// The 128 characters of `text`, for a table to be read as its characters.

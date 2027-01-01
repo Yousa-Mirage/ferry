@@ -682,8 +682,7 @@ impl TextDecoder {
 
     /// The text of `bytes` (see [`TextEncoding::decode_into`]).
     pub(crate) fn decode<'a>(&'a mut self, bytes: &'a [u8]) -> &'a str {
-        if (self.encoding == TextEncoding::UTF_8
-            || (bytes.is_ascii() && self.encoding.is_ascii_compatible()))
+        if (self.encoding == TextEncoding::UTF_8 || self.encoding.is_ascii(bytes))
             && let Ok(text) = std::str::from_utf8(bytes)
         {
             return text;
