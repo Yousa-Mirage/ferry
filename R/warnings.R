@@ -210,8 +210,8 @@ warn_date_fraction <- function(reports, read) {
       "{count_text(count)}{cli::qty(count)} date{?s} of {.file {read$path}}
        {cli::qty(count)}{?has/have} a fraction, such as half a day, which was
        dropped.",
-      "i" = "Use {.code dates = FALSE} to read dates and times as the numbers in
-             the file.",
+      "i" = "Use {.code convert_dates = FALSE} to read dates and times as the
+             numbers in the file.",
       "i" = "{columns$where}"
     ),
     class = read_warning_class("date_fraction"),

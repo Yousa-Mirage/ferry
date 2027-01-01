@@ -153,7 +153,7 @@ test_that("user-defined SAS formats named like SAS's leave numbers as they are",
   )
 })
 
-test_that("dates = FALSE reads the numbers that are stored, in every format", {
+test_that("convert_dates = FALSE reads the numbers that are stored, in every format", {
   sas <- data.frame(
     date = structure(c(21000.5, -1), format.sas = "DATE9"),
     datetime = structure(c(1.5e9 + 0.25, 0), format.sas = "DATETIME20"),
@@ -185,7 +185,7 @@ test_that("dates = FALSE reads the numbers that are stored, in every format", {
     path <- local_written(df, ext)
     stored <- as.data.frame(lapply(df, as.vector))
 
-    expect_equal_data(read_codes(path, dates = FALSE), stored)
+    expect_equal_data(read_codes(path, convert_dates = FALSE), stored)
     # By default, all but the last column are times.
     types <- read_data(path, n_max = 0)
     is_number <- vapply(types, is.numeric, logical(1))
@@ -193,7 +193,7 @@ test_that("dates = FALSE reads the numbers that are stored, in every format", {
   }
 })
 
-test_that("dates = FALSE reads the numbers that .por files store", {
+test_that("convert_dates = FALSE reads the numbers that .por files store", {
   # haven can't write these files. Its dates are turned back into what SPSS
   # stores: seconds since 1582-10-14.
   path <- test_file("haven", "spss", "sample.por")
@@ -209,10 +209,10 @@ test_that("dates = FALSE reads the numbers that .por files store", {
   )
   expected$MYTIME <- with_label(as.numeric(expected$MYTIME), "time")
 
-  expect_equal_data(read_codes(path, dates = FALSE), expected)
+  expect_equal_data(read_codes(path, convert_dates = FALSE), expected)
 })
 
-test_that("dates = FALSE can be used with missing_codes", {
+test_that("convert_dates = FALSE can be used with missing_codes", {
   df <- data.frame(
     day = structure(
       c(haven::tagged_na("a"), 21000.5),
@@ -222,12 +222,12 @@ test_that("dates = FALSE can be used with missing_codes", {
   path <- local_written(df, "dta")
 
   expect_equal_data(
-    read_codes(path, dates = FALSE, missing_codes = TRUE),
+    read_codes(path, convert_dates = FALSE, missing_codes = TRUE),
     data.frame(day = c(NA, 21000.5), day_missing = c(".a", NA))
   )
 })
 
-test_that("dates = FALSE reads Arrow data as numbers, too", {
+test_that("convert_dates = FALSE reads Arrow data as numbers, too", {
   skip_if_not_installed("nanoarrow", "0.6.0")
   df <- data.frame(
     date = structure(c(21000.5, -1), format.sas = "DATE9"),
@@ -236,18 +236,22 @@ test_that("dates = FALSE reads Arrow data as numbers, too", {
   path <- local_written(df, "sas7bdat")
 
   # The time of more than 24 hours is no time of day in Arrow.
-  expect_no_warning(stream <- read_data_arrow(path, dates = FALSE))
+  expect_no_warning(stream <- read_data_arrow(path, convert_dates = FALSE))
   expect_equal_data(
     as.data.frame(stream),
     as.data.frame(lapply(df, as.vector))
   )
 })
 
-test_that("col_select sees dates as numbers with dates = FALSE", {
+test_that("col_select sees dates as numbers with convert_dates = FALSE", {
   df <- data.frame(d = structure(21000.5, format.sas = "DATE9"), x = 1)
   path <- local_written(df, "sas7bdat")
 
-  stored <- read_data(path, col_select = where(is.numeric), dates = FALSE)
+  stored <- read_data(
+    path,
+    col_select = where(is.numeric),
+    convert_dates = FALSE
+  )
   expect_named(stored, c("d", "x"))
   expect_named(read_data(path, col_select = where(is.numeric)), "x")
 })
@@ -330,7 +334,7 @@ test_that("only dates that are read as dates are warned about", {
   )
   path <- local_written(df, "sas7bdat")
 
-  expect_no_warning(read_data(path, dates = FALSE))
+  expect_no_warning(read_data(path, convert_dates = FALSE))
   expect_no_warning(read_data(path, col_select = "x"))
   expect_no_warning(read_data(path, skip = 1))
 })

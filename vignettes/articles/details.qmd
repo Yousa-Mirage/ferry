@@ -25,8 +25,8 @@ mean.
   of a day with it, it is dropped, with a warning. Datetimes and times keep their
   fractions of a second.
 
-If you need the exact values, `dates = FALSE` reads all of these as the numbers
-in the file. They are in its own unit and from its own epoch:
+If you need the exact values, `convert_dates = FALSE` reads all of these as the
+numbers in the file. They are in its own unit and from its own epoch:
 
 | | Dates | Datetimes | Times |
 |---|---|---|---|
