@@ -106,7 +106,9 @@
 #'   text, such as `"GBK"`, `"latin1"` or `"UTF-8"`. Set this if text comes out
 #'   wrong. `NULL` (default) means the one that the file records. For files that
 #'   don't, it is UTF-8 for SAS transport files, and Windows-1252 for others, such
-#'   as those from before Stata 14.
+#'   as those from before Stata 14. See
+#'   [all encodings](https://ferry.yousa-mirage.com/articles/details.html#encodings)
+#'   you can use.
 #' @param threads Number of threads to use. `NULL` (default) uses one for each
 #'   physical core.
 #' @param format The format of the file: `"sas"`, `"xpt"`, `"stata"`, `"spss"`

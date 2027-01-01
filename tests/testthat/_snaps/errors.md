@@ -453,13 +453,15 @@
     Condition
       Error in `read_data()`:
       ! `encoding` must name a text encoding, not "klingon".
-      i Use a label such as "latin1", "GBK", "Shift_JIS" or "UTF-8".
+      i Use a name such as "latin1", "GBK", "Shift_JIS" or "UTF-8".
+      i See <https://ferry.yousa-mirage.com/articles/details.html#encodings> for all of them.
     Code
       read_data("stata/sample.dta", encoding = "UTF-16LE")
     Condition
       Error in `read_data()`:
       ! `encoding` must name a text encoding, not "UTF-16LE".
-      i Use a label such as "latin1", "GBK", "Shift_JIS" or "UTF-8".
+      i Use a name such as "latin1", "GBK", "Shift_JIS" or "UTF-8".
+      i See <https://ferry.yousa-mirage.com/articles/details.html#encodings> for all of them.
     Code
       read_data("spss/sample.por", encoding = "latin1")
     Condition

@@ -47,7 +47,9 @@ is to read no value labels.}
 text, such as \code{"GBK"}, \code{"latin1"} or \code{"UTF-8"}. Set this if text comes out
 wrong. \code{NULL} (default) means the one that the file records. For files that
 don't, it is UTF-8 for SAS transport files, and Windows-1252 for others, such
-as those from before Stata 14.}
+as those from before Stata 14. See
+\href{https://ferry.yousa-mirage.com/articles/details.html#encodings}{all encodings}
+you can use.}
 }
 \value{
 A \code{ferry_metadata} object: a list with

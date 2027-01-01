@@ -241,7 +241,8 @@ check_encoding <- function(
     cli::cli_abort(
       c(
         "{.arg {arg}} must name a text encoding, not {.val {encoding}}.",
-        "i" = "Use a label such as {.val latin1}, {.val GBK}, {.val Shift_JIS} or {.val UTF-8}."
+        "i" = "Use a name such as {.val latin1}, {.val GBK}, {.val Shift_JIS} or {.val UTF-8}.",
+        "i" = "See {.url https://ferry.yousa-mirage.com/articles/details.html#encodings} for all of them."
       ),
       call = call
     )
