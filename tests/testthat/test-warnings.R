@@ -214,6 +214,27 @@ test_that("a SAS encoding decoded as another is warned about", {
   expect_snapshot(df <- read_sas("arabic.sas7bdat"), cnd_class = TRUE)
 })
 
+test_that("the encoding of a SAS catalog that is decoded as another is warned about", {
+  path <- normalizePath(test_file("haven/sas/utf8-catalog.sas7bdat"))
+  catalog <- normalizePath(test_file("haven/sas/utf8-catalog.sas7bcat"))
+  withr::local_dir(withr::local_tempdir())
+  file.copy(path, "data.sas7bdat")
+  file.copy(catalog, "arabic.sas7bcat")
+  set_sas_encoding("arabic.sas7bcat", 70)
+
+  expect_snapshot(
+    df <- read_sas("data.sas7bdat", catalog_file = "arabic.sas7bcat"),
+    cnd_class = TRUE
+  )
+
+  # The data file, too.
+  set_sas_encoding("data.sas7bdat", 99)
+  expect_snapshot(
+    df <- read_sas("data.sas7bdat", catalog_file = "arabic.sas7bcat"),
+    cnd_class = TRUE
+  )
+})
+
 test_that("an unknown SAS encoding is warned about", {
   withr::local_dir(withr::local_tempdir())
   haven::write_sas(data.frame(x = "abc"), "unknown.sas7bdat")

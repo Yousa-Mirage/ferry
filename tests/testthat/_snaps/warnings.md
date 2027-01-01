@@ -187,6 +187,27 @@
       'arabic.sas7bdat' is in the SAS encoding MACARABIC (code 70), which can't be decoded exactly.
       i Its text was decoded as macintosh instead, so text other than ASCII may be wrong.
 
+# the encoding of a SAS catalog that is decoded as another is warned about
+
+    Code
+      df <- read_sas("data.sas7bdat", catalog_file = "arabic.sas7bcat")
+    Condition <ferry_warning_unsupported_encoding>
+      Warning in `read_sas()`:
+      'arabic.sas7bcat' is in the SAS encoding MACARABIC (code 70), which can't be decoded exactly.
+      i Its text was decoded as macintosh instead, so text other than ASCII may be wrong.
+
+---
+
+    Code
+      df <- read_sas("data.sas7bdat", catalog_file = "arabic.sas7bcat")
+    Condition <ferry_warning_unsupported_encoding>
+      Warning in `read_sas()`:
+      'data.sas7bdat' records an unknown SAS encoding (code 99).
+      i Its text was decoded as windows-1252 instead, so text other than ASCII may be wrong.
+      Warning in `read_sas()`:
+      'arabic.sas7bcat' is in the SAS encoding MACARABIC (code 70), which can't be decoded exactly.
+      i Its text was decoded as macintosh instead, so text other than ASCII may be wrong.
+
 # an unknown SAS encoding is warned about
 
     Code

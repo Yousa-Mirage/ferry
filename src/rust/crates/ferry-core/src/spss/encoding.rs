@@ -31,6 +31,7 @@ pub fn find_encoding(names: &[&[u8]], code_pages: &[i32]) -> (TextEncoding, Opti
     let encoding = of_code_page.unwrap_or(TextEncoding::WINDOWS_1252);
     let unsupported = |code, name| {
         Some(WarningKind::UnsupportedEncoding {
+            in_catalog: false,
             code,
             name,
             decoded_as: encoding.name(),
@@ -62,6 +63,7 @@ mod tests {
         assert_eq!(
             warning,
             Some(WarningKind::UnsupportedEncoding {
+                in_catalog: false,
                 code: None,
                 name: Some("MACTHAI".to_string()),
                 decoded_as: "CP850",

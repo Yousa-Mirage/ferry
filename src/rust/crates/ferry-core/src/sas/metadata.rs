@@ -331,7 +331,7 @@ impl MetadataBuilder {
     fn new(encoding_byte: u8, given: Option<TextEncoding>) -> Self {
         let opened = crate::Diagnostics::new();
         if given.is_none()
-            && let Some(kind) = encoding::unsupported_encoding(encoding_byte)
+            && let Some(kind) = encoding::unsupported_encoding(encoding_byte, false)
         {
             opened.add(kind, 1);
         }

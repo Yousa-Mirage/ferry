@@ -45,9 +45,16 @@ warn_read <- function(
 
 # A file whose encoding can't be decoded, so its text was decoded as another. A
 # SAS file has a code, and a name if it is one of SAS's, an SPSS file either a
-# name or the code of a code page.
+# name or the code of a code page. There is a report for the file, one for its SAS
+# catalog, or both.
 warn_unsupported_encoding <- function(reports, read) {
-  details <- reports[[1]]$details
+  for (report in reports) {
+    warn_unsupported_encoding_of(report$details, read)
+  }
+}
+
+warn_unsupported_encoding_of <- function(details, read) {
+  path <- if (is.na(details["in_catalog"])) read$path else read$catalog_file
   code <- details["code"]
   name <- details["name"]
   decoded_as <- details[["decoded_as"]]
@@ -57,14 +64,14 @@ warn_unsupported_encoding <- function(reports, read) {
       if (read$format != "sas") {
         encoding <- if (is.na(name)) "code page {code}" else "encoding {name}"
         paste0(
-          "{.file {read$path}} is in the ",
+          "{.file {path}} is in the ",
           encoding,
           ", which {.pkg ferry} can't decode."
         )
       } else if (is.na(name)) {
-        "{.file {read$path}} records an unknown SAS encoding (code {code})."
+        "{.file {path}} records an unknown SAS encoding (code {code})."
       } else {
-        "{.file {read$path}} is in the SAS encoding {name} (code {code}),
+        "{.file {path}} is in the SAS encoding {name} (code {code}),
          which can't be decoded exactly."
       },
       "i" = "Its text was decoded as {decoded_as} instead, so text other than
