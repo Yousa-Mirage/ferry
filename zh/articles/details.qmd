@@ -12,7 +12,7 @@ title: "细节与特殊情况"
 - **Stata 的 `%tc`**：这种列始终是日期时间，即使它的显示格式只显示一天中的时间。
 - **Stata 的 `%tC`**：这种日期时间还计入了闰秒，而 R 不计。`ferry` 会像 Stata 的 `cofC()` 那样去掉闰秒，得到时钟显示的时间。
 - **Stata 的 `%tw`、`%tm`、`%tq`、`%th` 和 `%ty`**：周、月、季度、半年和年会转换为该时期第一天的 `Date`。
-- **不足一天的部分**：`ferry` 中的日期都是整天，即使文件中的日期带有小数部分。
+- **不足一天的部分**：`ferry` 中的日期都是整天。如果文件中的日期带有小数部分，会舍去并给出警告。日期时间和时间会保留秒的小数部分。
 
 如果需要精确的原始值，可以用 `dates = FALSE`，把以上这些都读成文件中存储的数字。它们使用文件自己的单位和起点：
 
@@ -65,6 +65,7 @@ Stata 14 之前的文件不记录文本使用的编码。`ferry` 按 Windows-125
 |---|---|
 | `ferry_warning_invalid_text` | 文本在文件的编码中无效。 |
 | `ferry_warning_text_after_nul` | 文本中有 NUL 字节，其后的内容被舍去。 |
+| `ferry_warning_date_fraction` | 日期带有不足一天的部分，已被舍去。 |
 | `ferry_warning_missing_long_text` | Stata 文件中缺少一些长字符串（strL），它们会成为 `NA`。 |
 | `ferry_warning_unsupported_encoding` | SAS 或 SPSS 文件的编码未知或不受支持，因此改用了另一种编码。 |
 | `ferry_warning_column_text_out_of_range` | SAS 列的名称、格式或标签已损坏，可能有误；列是否为日期或时间也可能判断错误。 |

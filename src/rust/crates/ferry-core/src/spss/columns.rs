@@ -1,18 +1,19 @@
 //! The columns of an SPSS file's data, and how their cells are decoded.
 
 use crate::ScanOptions;
-use crate::diagnostics::TextTally;
+use crate::diagnostics::{DateTally, TextTally};
 use crate::encoding::TextEncoding;
 use crate::error::ReadResult;
 use crate::output::{
     BatchDiagnostics, NumberLabels, OutputColumn, TextDecoder, append_number, append_text,
     missing_code_columns, select_columns,
 };
-use crate::spss::spss_time;
 use crate::spss::types::{
     ColumnPlan, Endian, Metadata, SAV_MISSING_DOUBLE, ValueLabelKey, ValueLabels, VarType,
 };
+use crate::spss::{spss_days, spss_time};
 use crate::text_utils::trim_trailing_pad;
+use crate::times::TimeKind;
 use arrow_array::builder::StringViewBuilder;
 use arrow_array::types::Float64Type;
 use std::collections::{HashMap, HashSet};
@@ -59,8 +60,13 @@ pub(crate) fn columns(
                     &*number_sets.entry(i).or_insert_with(new)
                 });
                 let labels = labels.filter(|labels| labels.apply(|value| cell.is_null(value)));
-                let times = !opts.times_as_numbers;
-                let values = number_column(variable, cell.clone(), labels, times);
+                let kind = variable.time_kind.filter(|_| !opts.times_as_numbers);
+                let tally = {
+                    let diagnostics = metadata.diagnostics.clone();
+                    let name = variable.name.clone();
+                    move |_: BatchDiagnostics| DateTally::new(diagnostics.as_ref(), i, &name)
+                };
+                let values = number_column(variable, cell.clone(), kind, labels, tally);
                 columns.push(values.with_label(label));
                 if let Some(codes_name) = codes_name {
                     columns.push(number_codes_column(codes_name, variable, cell));
@@ -168,19 +174,25 @@ impl NumberCell {
     }
 }
 
-/// A numeric column, of times if `variable` has them and `times` is set.
+/// A numeric column, of dates or times of this `kind` if there is one;
+/// `new_tally` is as for [`OutputColumn::dates`].
 fn number_column(
     variable: &ColumnPlan,
     cell: NumberCell,
+    kind: Option<TimeKind>,
     labels: Option<&Arc<NumberLabels>>,
-    times: bool,
+    new_tally: impl Fn(BatchDiagnostics) -> DateTally + Send + Sync + 'static,
 ) -> OutputColumn {
     let name = variable.name.as_str();
     let field = field(variable);
     if let Some(labels) = labels {
         return OutputColumn::labelled(name, field, Arc::clone(labels), move |b| cell.value(b));
     }
-    match variable.time_kind.filter(|_| times) {
+    match kind {
+        Some(TimeKind::Date) => {
+            let read = move |b: &[u8]| cell.value(b).map(spss_days);
+            OutputColumn::dates(name, field, new_tally, read, |days| Some(days.floor()))
+        }
         Some(kind) => OutputColumn::times(name, field, kind, move |b| {
             cell.value(b).map(|value| spss_time(kind, value))
         }),

@@ -1,4 +1,5 @@
 use crate::ScanOptions;
+use crate::diagnostics::DateTally;
 use crate::distinct::DistinctTexts;
 use crate::error::ReadResult;
 use crate::output::{
@@ -9,7 +10,7 @@ use crate::spss::base30;
 use crate::spss::columns::number_labels;
 use crate::spss::error::{Error, Result};
 use crate::spss::types::{ValueLabelKey, ValueLabels};
-use crate::spss::{spss_time, time_kind_of_format};
+use crate::spss::{spss_days, spss_time, time_kind_of_format};
 use crate::text_utils::up_to_nul;
 use crate::times::TimeKind;
 use crate::variables::{Code, SharedLabels, VariableMetadata, label_field};
@@ -311,7 +312,7 @@ pub(crate) fn batches(source: &dyn ReadSource, opts: &ScanOptions) -> ReadResult
             let labels = sets.entry(Arc::as_ptr(set));
             Rc::clone(labels.or_insert_with(|| Rc::new(Labels::new(set))))
         });
-        columns[i] = Some(ColumnReader::new(variable, labels, opts));
+        columns[i] = Some(ColumnReader::new(i, variable, labels, opts));
     }
     let rows = read_por_data(&mut stream, &variables, &mut columns, opts)?;
 
@@ -534,6 +535,8 @@ fn last_variable(variables: &mut [PorVariable], tag: u8) -> Result<&mut PorVaria
 /// The values of a column read so far.
 enum Values {
     Float(Float64Builder),
+    Date(Float64Builder, DateTally),
+    /// Times other than dates.
     Time(TimeKind, Float64Builder),
     Text(Box<DistinctTexts>),
 }
@@ -575,7 +578,13 @@ struct ColumnReader<'a> {
 }
 
 impl<'a> ColumnReader<'a> {
-    fn new(var: &'a PorVariable, labels: Option<Rc<Labels<'a>>>, opts: &ScanOptions) -> Self {
+    /// The reader of variable `i`, which is `var`.
+    fn new(
+        i: usize,
+        var: &'a PorVariable,
+        labels: Option<Rc<Labels<'a>>>,
+        opts: &ScanOptions,
+    ) -> Self {
         let missing = (!opts.keep_user_missing).then_some(&var.missing);
         let labels = labels.filter(|labels| {
             var.is_string() || labels.numbers.apply(|value| is_null(value, missing))
@@ -584,6 +593,10 @@ impl<'a> ColumnReader<'a> {
             Values::Text(Box::new(DistinctTexts::new(0)))
         } else {
             match var.time_kind.filter(|_| !opts.times_as_numbers) {
+                Some(TimeKind::Date) => {
+                    let tally = DateTally::new(opts.diagnostics.as_ref(), i, &var.name);
+                    Values::Date(Float64Builder::new(), tally)
+                }
                 Some(kind) => Values::Time(kind, Float64Builder::new()),
                 None => Values::Float(Float64Builder::new()),
             }
@@ -615,6 +628,11 @@ impl<'a> ColumnReader<'a> {
         let value = (!is_null(number, self.missing)).then_some(number);
         match &mut self.values {
             Values::Float(out) => out.append_option(value),
+            Values::Date(out, tally) => {
+                let days = value.map(spss_days);
+                days.inspect(|&days| tally.record(days));
+                out.append_option(days.map(f64::floor));
+            }
             Values::Time(kind, out) => {
                 out.append_option(value.map(|value| spss_time(*kind, value)))
             }
@@ -634,6 +652,10 @@ impl<'a> ColumnReader<'a> {
         let number_field = || Field::new(name, DataType::Float64, true);
         let (field, array): (Field, ArrayRef) = match self.values {
             Values::Float(mut out) => (number_field(), Arc::new(out.finish())),
+            Values::Date(mut out, _) => {
+                let field = TimeKind::Date.mark(number_field());
+                (field, Arc::new(out.finish()))
+            }
             Values::Time(kind, mut out) => (kind.mark(number_field()), Arc::new(out.finish())),
             Values::Text(texts) => (text_field(name), texts.finish()),
         };

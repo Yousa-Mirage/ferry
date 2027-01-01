@@ -271,7 +271,7 @@ These differences are on purpose:
 | Stata date formats aligned to the left (`%-td`, `%-tc`) | numbers | dates |
 | SAS `MINGUO` format (Taiwanese dates) | day counts | dates |
 | Empty rows at the end of SAS transport v5 files | dropped | kept, unless they can be padding |
-| Dates with a part of a day | keep it | whole days, or the stored numbers (`dates = FALSE`) |
+| Dates with a part of a day | keep it | whole days, with a warning, or the stored numbers (`dates = FALSE`) |
 | SPSS `DTIME` durations | `hms` | `difftime` |
 | Stata formats 102 and 103 | error | readable |
 | SAS files with no variables | error | empty tibble |

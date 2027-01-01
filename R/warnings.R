@@ -32,6 +32,7 @@ warn_read <- function(
       invalid_text = warn_invalid_text,
       text_after_nul = warn_text_after_nul,
       missing_long_text = warn_missing_long_text,
+      date_fraction = warn_date_fraction,
       cli::cli_abort("Unknown read warning {.val {id}}.", .internal = TRUE)
     )
     warn(reports[ids == id], read)
@@ -194,6 +195,26 @@ warn_missing_long_text <- function(reports, read) {
       "i" = "{columns$where}"
     ),
     class = read_warning_class("missing_long_text"),
+    call = read$call
+  )
+}
+
+# Dates with a fraction of a day, or of a month etc. in Stata, which is left out:
+# a report per column, in file order.
+warn_date_fraction <- function(reports, read) {
+  columns <- report_columns(reports)
+  count <- columns$count
+
+  cli::cli_warn(
+    c(
+      "{count_text(count)}{cli::qty(count)} date{?s} of {.file {read$path}}
+       {cli::qty(count)}{?has/have} a fraction, such as half a day, which was
+       dropped.",
+      "i" = "Use {.code dates = FALSE} to read dates and times as the numbers in
+             the file.",
+      "i" = "{columns$where}"
+    ),
+    class = read_warning_class("date_fraction"),
     call = read$call
   )
 }

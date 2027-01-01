@@ -130,10 +130,11 @@ functions read one format:
 Columns have the label of their variable as the \code{"label"} attribute. For
 display formats and other metadata, use \code{\link[=read_metadata]{read_metadata()}}.
 
-Dates are whole days: a part of a day that a file stores is dropped. If you
-need the exact values, use \code{dates = FALSE} to get dates, datetimes and times as
-the numbers in the file, in its own unit and from its own epoch, such as days
-since 1960-01-01 in SAS. Their display formats tell what they are.
+Dates are whole days: if a file stores a part of a day with a date, it is
+dropped, with a warning. If you need the exact values, use \code{dates = FALSE} to
+get dates, datetimes and times as the numbers in the file, in its own unit and
+from its own epoch, such as days since 1960-01-01 in SAS. Their display
+formats tell what they are.
 }
 
 \subsection{Value labels}{

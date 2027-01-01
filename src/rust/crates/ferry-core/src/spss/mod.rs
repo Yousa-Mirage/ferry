@@ -58,12 +58,20 @@ const SPSS_EPOCH_SHIFT_SECS: f64 = 12_219_379_200.0;
 /// An SPSS value counted as `kind` says. SPSS counts everything in seconds,
 /// dates and datetimes from 1582-10-14; a date may have a time of day, which
 /// is dropped.
+///
+/// [`spss_days`] has the days with their fraction.
 pub(crate) fn spss_time(kind: TimeKind, seconds: f64) -> f64 {
     match kind {
-        TimeKind::Date => ((seconds - SPSS_EPOCH_SHIFT_SECS) / 86_400.0).floor(),
+        TimeKind::Date => spss_days(seconds).floor(),
         TimeKind::DateTime => since_1970(seconds, SPSS_EPOCH_SHIFT_SECS),
         TimeKind::Time | TimeKind::Duration => seconds,
     }
+}
+
+/// The days since 1970-01-01 of an SPSS date, with the fraction that its time of
+/// day is.
+pub(crate) fn spss_days(seconds: f64) -> f64 {
+    (seconds - SPSS_EPOCH_SHIFT_SECS) / 86_400.0
 }
 
 #[cfg(test)]

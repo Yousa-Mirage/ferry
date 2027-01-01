@@ -3,7 +3,7 @@ test_that("every fixture is read like haven reads it", {
     path <- fixture(file)
 
     expect_equal_data(
-      read_codes(path),
+      without_data_warnings(read_codes(path)),
       read_haven(path)
     )
   }
@@ -31,7 +31,7 @@ test_that("every fixture is read with its value labels like haven::as_factor() g
     path <- fixture(file)
 
     expect_equal_data(
-      read_data(path),
+      without_data_warnings(read_data(path)),
       read_haven(path, value_labels = TRUE)
     )
   }
@@ -46,13 +46,13 @@ test_that("columns and rows of every fixture are read with their value labels li
     rows <- intersect(2:51, seq_len(nrow(theirs)))
 
     expect_equal_data(
-      read_data(
+      without_data_warnings(read_data(
         path,
         col_select = rev(names),
         skip = 1,
         n_max = 50,
         threads = 2
-      ),
+      )),
       slice_rows(theirs[rev(names)], rows)
     )
   }

@@ -1,12 +1,12 @@
 use crate::ScanOptions;
-use crate::diagnostics::TextTally;
+use crate::diagnostics::{DateTally, TextTally};
 use crate::encoding::TextEncoding;
 use crate::error::{ReadError, ReadResult};
 use crate::output::{
     BatchDiagnostics, Batches, OutputColumn, RowDecoder, TextDecoder, select_columns,
 };
 use crate::parallel::FixedRows;
-use crate::sas::columns::{sas_time, time_kind};
+use crate::sas::columns::{time_column, time_kind};
 use crate::sas::error::Error;
 use crate::source::{ReadSource, read_bytes};
 use crate::text_utils::{first_8_bytes, trim_trailing_pad};
@@ -480,9 +480,13 @@ fn output_column(i: usize, column: &XptColumn, opts: &ScanOptions) -> OutputColu
     }
     let read = decode_xpt_numeric;
     match time_kind(&column.format).filter(|_| !opts.times_as_numbers) {
-        Some(kind) => OutputColumn::times(name, field, kind, move |b| {
-            read(b).map(|value| sas_time(kind, value))
-        }),
+        Some(kind) => {
+            let diagnostics = opts.diagnostics.clone();
+            let tally_name = column.name.clone();
+            let new_tally =
+                move |_: BatchDiagnostics| DateTally::new(diagnostics.as_ref(), i, &tally_name);
+            time_column(name, field, kind, new_tally, read)
+        }
         None => OutputColumn::values::<Float64Type>(name, field, read),
     }
 }

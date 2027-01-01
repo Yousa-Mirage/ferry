@@ -6,7 +6,7 @@
 //! its batches come from it, so the two can't disagree.
 
 use crate::ScanOptions;
-use crate::diagnostics::{Diagnostics, TextFlaws, TextTally};
+use crate::diagnostics::{DateTally, Diagnostics, TextFlaws, TextTally};
 use crate::distinct::DistinctTexts;
 use crate::encoding::TextEncoding;
 use crate::error::{ReadError, ReadResult};
@@ -119,7 +119,39 @@ impl OutputColumn {
         }
     }
 
-    /// [`Self::values`] of times, which `read` returns as `kind` says.
+    /// A column of dates: `read` returns the days of a cell, or the other
+    /// periods that it counts, as they are stored, and `since_1970` turns them
+    /// into whole days since 1970-01-01. The tally that `new_tally` makes for a
+    /// batch counts those with a fraction, which is left out.
+    pub(crate) fn dates(
+        name: impl Into<String>,
+        field: Range<usize>,
+        new_tally: impl Fn(BatchDiagnostics) -> DateTally + Send + Sync + 'static,
+        read: impl Fn(&[u8]) -> Option<f64> + Clone + Send + Sync + 'static,
+        since_1970: impl Fn(f64) -> Option<f64> + Clone + Send + Sync + 'static,
+    ) -> Self {
+        Self {
+            field: TimeKind::Date.mark(Field::new(name, DataType::Float64, true)),
+            cell: field,
+            new_decoder: Box::new(move |cell, rows, diagnostics| {
+                let mut tally = new_tally(diagnostics);
+                let (read, since_1970) = (read.clone(), since_1970.clone());
+                Box::new(Values::<Float64Type, _> {
+                    field: cell,
+                    read: move |cell: &[u8]| {
+                        let stored = read(cell)?;
+                        tally.record(stored);
+                        since_1970(stored)
+                    },
+                    values: Vec::with_capacity(rows),
+                    nulls: NullBufferBuilder::new(rows),
+                })
+            }),
+        }
+    }
+
+    /// [`Self::values`] of times other than dates (see [`Self::dates`]), which
+    /// `read` returns as `kind` says.
     pub(crate) fn times(
         name: impl Into<String>,
         field: Range<usize>,
@@ -296,14 +328,14 @@ struct Values<T: ArrowPrimitiveType, F> {
 impl<T, F> ColumnDecoder for Values<T, F>
 where
     T: ArrowPrimitiveType,
-    F: Fn(&[u8]) -> Option<T::Native>,
+    F: FnMut(&[u8]) -> Option<T::Native>,
 {
     fn push(&mut self, rows: &[u8], row_len: usize) {
         // As many rows at a time as a word has bits, for which are not null.
         for rows in rows.chunks(64 * row_len) {
             let mut valid = 0_u64;
             let cells = rows.chunks_exact(row_len).enumerate().map(|(i, row)| {
-                let value = row.get(self.field.clone()).and_then(&self.read);
+                let value = row.get(self.field.clone()).and_then(&mut self.read);
                 valid |= u64::from(value.is_some()) << i;
                 value.unwrap_or_default()
             });

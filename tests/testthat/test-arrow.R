@@ -44,7 +44,7 @@ test_that("Arrow data of real files is what haven reads", {
   for (file in setdiff(haven_fixtures(), differs_from_haven)) {
     path <- fixture(file)
 
-    without_invalid_text_warnings(
+    without_data_warnings(
       # haven rounds the numbers of portable files.
       expect_equal_data(
         read_arrow_codes(path),
