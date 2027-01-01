@@ -208,8 +208,8 @@ check_catalog_file <- function(
   catalog_file
 }
 
-# The canonical name of the encoding `encoding` names, or NULL. Files of SPSS
-# don't take one.
+# The canonical name of the encoding `encoding` names, or NULL. SPSS
+# portable files don't take one.
 check_encoding <- function(
   encoding,
   format,
@@ -229,9 +229,9 @@ check_encoding <- function(
     )
   }
 
-  if (format %in% c("spss", "por")) {
+  if (format == "por") {
     cli::cli_abort(
-      "{.arg {arg}} only applies to SAS and Stata files, not format {.val {format}}.",
+      "{.arg {arg}} doesn't apply to SPSS portable files ({.file .por}).",
       call = call
     )
   }

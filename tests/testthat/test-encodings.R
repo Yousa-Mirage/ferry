@@ -309,7 +309,7 @@ test_that("every byte of each single-byte encoding that `encoding` names is read
   }
 })
 
-test_that("`encoding` goes before the one that a SAS file records, like in haven", {
+test_that("`encoding` goes before the one that a file records, like in haven", {
   texts <- list(
     "ISO-8859-1" = NULL,
     "CP1252" = NULL,
@@ -318,9 +318,11 @@ test_that("`encoding` goes before the one that a SAS file records, like in haven
     "CP932" = japanese
   )
   for (encoding in names(texts)) {
-    path <- local_encoded(texts_in(encoding, texts[[encoding]]), "sas7bdat")
+    for (ext in c("sas7bdat", "sav")) {
+      path <- local_encoded(texts_in(encoding, texts[[encoding]]), ext)
 
-    expect_read_like_haven(path, encoding, encoding = encoding)
+      expect_read_like_haven(path, encoding, encoding = encoding)
+    }
   }
 })
 
@@ -349,7 +351,7 @@ test_that("every byte can be got back from text read as latin1", {
     lapply(1:255, \(byte) as.raw(c(0x61, byte, 0x62))),
     list(as.raw(c(0x68, 0xc3)), as.raw(c(0x61, 0xe4, 0xb8)))
   )
-  for (ext in c("sas7bdat", "xpt", "dta")) {
+  for (ext in c("sas7bdat", "xpt", "sav", "dta")) {
     path <- local_encoded(texts, ext)
     x <- read_codes(path, encoding = "latin1")$x
 
@@ -408,6 +410,30 @@ test_that("a column of a SAS file can be selected by its name in `encoding`", {
   )
 })
 
+test_that("an SPSS file that doesn't record its encoding is read in `encoding`, like in haven", {
+  path <- withr::local_tempfile(fileext = ".sav")
+  df <- data.frame(
+    QRST = haven::labelled(c("QRST", "a"), c(QRST = "a"), "QRST")
+  )
+  haven::write_sav(df, path, compress = "none")
+  patch_file(path, "QRST", gbk_bytes("\u5317\u4eac"))
+  set_sav_encoding(path, NULL)
+
+  expect_read_like_haven(path, "GBK", encoding = "GBK")
+  expect_equal_data(
+    read_sav(path, encoding = "GBK"),
+    data.frame(
+      "\u5317\u4eac" = with_label(rep("\u5317\u4eac", 2), "\u5317\u4eac"),
+      check.names = FALSE
+    )
+  )
+  expect_equal_data(
+    read_metadata(path, encoding = "GBK")$variables,
+    haven_variables(path, encoding = "GBK")
+  )
+  expect_identical(read_metadata(path, encoding = "GBK")$encoding, "GBK")
+})
+
 test_that("a SAS catalog is read in `encoding` if it doesn't record its own", {
   labels <- function(catalog) {
     names(
@@ -428,12 +454,16 @@ test_that("a SAS catalog is read in `encoding` if it doesn't record its own", {
   expect_equal(labels(says_utf8), c("\u00c1ple", "Zebra"))
 })
 
-test_that("there is no warning about the encoding of a SAS file if `encoding` is given", {
-  path <- local_encoded(texts_in("CP1252", "caf\u00e9"), "sas7bdat")
-  set_sas_encoding(path, 99)
+test_that("there is no warning about the encoding that a file records if `encoding` is given", {
+  sas <- local_encoded(texts_in("CP1252", "caf\u00e9"), "sas7bdat")
+  set_sas_encoding(sas, 99)
+  sav <- local_encoded(texts_in("CP1252", "caf\u00e9"), "sav")
+  set_sav_encoding(sav, "MACTHAI")
 
-  expect_no_warning(df <- read_codes(path, encoding = "windows-1252"))
-  expect_equal_data(df, data.frame(x = "caf\u00e9"))
+  for (path in c(sas, sav)) {
+    expect_no_warning(df <- read_codes(path, encoding = "windows-1252"))
+    expect_equal_data(df, data.frame(x = "caf\u00e9"))
+  }
 })
 
 test_that("the letters of KOI8-U are read like haven", {

@@ -5,7 +5,7 @@
 use arrow_array::{Array, RecordBatch};
 use ferry_core::{
     MissingCodeOptions, ReadResult, ReadSeek, ReadSource, ReadStatFormat, ScanOptions,
-    readstat_batches, readstat_metadata,
+    TextEncoding, readstat_batches, readstat_metadata,
 };
 use std::io::Cursor;
 use std::sync::Arc;
@@ -63,6 +63,8 @@ fn read_with(
         missing_string_as_null: false,
         value_labels_as_strings: false,
         convert_dates: false,
+        // Instead of the one the file says: one in which bytes can be missing.
+        text_encoding: TextEncoding::for_label("GBK"),
         missing_codes: Some(MissingCodeOptions {
             columns: None,
             suffix: "_missing".to_string(),

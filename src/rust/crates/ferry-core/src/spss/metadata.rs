@@ -13,7 +13,12 @@ use crate::variables::{Code, VariableMetadata};
 use std::collections::HashMap;
 use std::io::{Read, Seek};
 
-pub fn read_metadata<R: Read + Seek>(reader: &mut R, header: &Header) -> Result<Metadata> {
+/// The text is in `encoding`, or else the one that the file says.
+pub fn read_metadata<R: Read + Seek>(
+    reader: &mut R,
+    header: &Header,
+    encoding: Option<TextEncoding>,
+) -> Result<Metadata> {
     let records = read_records(reader, header.endian)?;
     let data_offset = reader.stream_position()?;
     let names: Vec<_> = records
@@ -24,7 +29,10 @@ pub fn read_metadata<R: Read + Seek>(reader: &mut R, header: &Header) -> Result<
         .of_subtype(Subtype::IntegerInfo)
         .filter_map(|record| read_i32_from(&record.data, 7 * 4, header.endian).ok())
         .collect();
-    let (encoding, unsupported_encoding) = find_encoding(&names, &code_pages);
+    let (encoding, unsupported_encoding) = match encoding {
+        Some(encoding) => (encoding, None),
+        None => find_encoding(&names, &code_pages),
+    };
 
     let mut variables = Vec::with_capacity(records.variables.len());
     // What the file says about each variable, in step with `variables`.
@@ -713,7 +721,7 @@ mod tests {
 
     /// The metadata of a file whose dictionary is `records`.
     fn read(records: &[Vec<u8>]) -> Result<Metadata> {
-        read_metadata(&mut Cursor::new(records.concat()), &header())
+        read_metadata(&mut Cursor::new(records.concat()), &header(), None)
     }
 
     fn read_whole(records: &[Vec<u8>]) -> Metadata {

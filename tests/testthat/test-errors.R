@@ -317,8 +317,8 @@ test_that("encoding must be a known encoding and go with a file that takes one",
       read_data("stata/sample.dta", encoding = 1)
       read_data("stata/sample.dta", encoding = "klingon")
       read_data("stata/sample.dta", encoding = "UTF-16LE")
-      read_data("spss/sample.sav", encoding = "latin1")
-      read_metadata("spss/sample.sav", encoding = "latin1")
+      read_data("spss/sample.por", encoding = "latin1")
+      read_metadata("spss/sample.por", encoding = "latin1")
     },
     error = TRUE
   )

@@ -43,10 +43,11 @@ extension.}
 (\code{.sas7bcat}) that has the value labels of the file. The default, \code{NULL},
 is to read no value labels.}
 
-\item{encoding}{\emph{\strong{Only for SAS and Stata files.}} The encoding of the file's
+\item{encoding}{\emph{\strong{Not for SPSS portable files.}} The encoding of the file's
 text, such as \code{"GBK"}, \code{"latin1"} or \code{"UTF-8"}. Set this if text comes out
-wrong. \code{NULL} (default) means the one that the file records, or else UTF-8 for
-SAS transport files and Windows-1252 for files from before Stata 14.}
+wrong. \code{NULL} (default) means the one that the file records. For files that
+don't, it is UTF-8 for SAS transport files, and Windows-1252 for others, such
+as those from before Stata 14.}
 }
 \value{
 A \code{ferry_metadata} object: a list with

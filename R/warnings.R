@@ -151,7 +151,7 @@ warn_invalid_text <- function(reports, read) {
       "i" = "Each invalid sequence was read as the replacement character
              U+FFFD.",
       "i" = "{columns$where}",
-      "i" = if (read$format %in% c("sas", "xpt", "stata")) {
+      "i" = if (read$format != "por") {
         "If the file isn't in {encoding}, set {.arg encoding} to the encoding
          it's in."
       }
