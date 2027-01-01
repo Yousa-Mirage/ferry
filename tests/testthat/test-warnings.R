@@ -272,6 +272,53 @@ test_that("the invalid text warning lists only the first five columns", {
   expect_snapshot(df <- read_sav("latin1.sav"), cnd_class = TRUE)
 })
 
+test_that("the cut-off text warning counts the values of each column", {
+  withr::local_dir(withr::local_tempdir())
+  # In Windows-1252, where "\u00e9" is a byte that starts a character in UTF-8.
+  haven::write_xpt(
+    data.frame(a = c("cafx", "ok"), b = c("cafx", "cafx"), c = "ok"),
+    "cafe.xpt",
+    name = "data"
+  )
+  patch_file("cafe.xpt", "cafx", charToRaw("caf\xe9"))
+
+  expect_snapshot(df <- read_xpt("cafe.xpt"), cnd_class = TRUE)
+  expect_equal_data(df, data.frame(a = c("caf", "ok"), b = "caf", c = "ok"))
+})
+
+test_that("cut-off text is counted once per value however the rows are split", {
+  path <- withr::local_tempfile(fileext = ".sas7bdat")
+  text <- rep(strrep("a", 2000), 9000)
+  text[c(1, 1999, 2001, 5000, 5001, 9000)] <- "cafx"
+  haven::write_sas(data.frame(text = text), path)
+  patch_file(path, "cafx", charToRaw("caf\xe9"))
+
+  for (threads in c(1, 4)) {
+    expect_warning(
+      read_sas(path, skip = 2000, n_max = 3000, threads = threads),
+      "^2 text values",
+      class = "ferry_warning_cut_off_text"
+    )
+  }
+})
+
+test_that("a strL that ends inside a character is warned about", {
+  path <- withr::local_tempfile(fileext = ".dta")
+  long <- strrep("a", 3000)
+  haven::write_dta(data.frame(x = c(paste0(long, "QQ"), "ok")), path)
+  patch_file(
+    path,
+    paste0(long, "QQ"),
+    c(charToRaw(long), as.raw(c(0xe4, 0xb8)))
+  )
+
+  expect_warning(
+    df <- read_codes(path),
+    class = "ferry_warning_cut_off_text"
+  )
+  expect_equal_data(df, data.frame(x = c(long, "ok")))
+})
+
 test_that("invalid text in a SAS file is read as U+FFFD, with a warning", {
   path <- withr::local_tempfile(fileext = ".sas7bdat")
   haven::write_sas(data.frame(x = c("Dxsseldorf", "ok")), path)

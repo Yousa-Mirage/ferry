@@ -521,3 +521,19 @@ test_that("names and labels in a DOS code page are read like haven", {
     with_label(c("\u00e4\u00f6\u00fc\u00df", "2"), "\u00e4\u00f6\u00fc\u00df")
   )
 })
+
+test_that("a UTF-8 character cut off at the end of a SAS or Stata string is dropped (haven keeps its bytes)", {
+  cut_off <- as.raw(c(0x61, 0x62, 0x63, 0xe4, 0xb8))
+
+  for (ext in c("sas7bdat", "xpt", "dta")) {
+    path <- local_written(data.frame(text = c("abcde", "xyz")), ext)
+    patch_file(path, "abcde", cut_off)
+
+    expect_equal(charToRaw(read_haven(path)$text[[1]]), cut_off)
+    expect_warning(
+      df <- read_codes(path),
+      class = "ferry_warning_cut_off_text"
+    )
+    expect_equal_data(df, data.frame(text = c("abc", "xyz")))
+  }
+})

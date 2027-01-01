@@ -47,8 +47,9 @@ value, but R's integers can't hold it.
   Stata doesn't, so spaces at the end of its strings are kept.
 - **Invalid text:** bytes that aren't valid in the file's encoding become the
   replacement character (U+FFFD), with a warning. If only the last character of
-  a string is incomplete, because it was cut off at the width of the column, it
-  is dropped without a warning, like in `haven`.
+  a string is incomplete, e.g. because it was cut off at the width of the column,
+  it is dropped, also with a warning. `haven` does the same without one, except
+  in SAS and Stata files in UTF-8, where it keeps the bytes of this character.
 - **NUL bytes:** text in R can't have them, so text ends at the first one. In
   SPSS files in UTF-8, only the NULs themselves are left out.
 
@@ -94,6 +95,7 @@ class `ferry_warning`, and a second class for the kind of problem:
 | Class | Problem |
 |---|---|
 | `ferry_warning_invalid_text` | Text isn't valid in the file's encoding. |
+| `ferry_warning_cut_off_text` | Text ends in an incomplete character, which was dropped. |
 | `ferry_warning_text_after_nul` | Text has a NUL byte, and what follows it was left out. |
 | `ferry_warning_date_fraction` | Dates have a part of a day, which was dropped. |
 | `ferry_warning_missing_long_text` | Long strings (strLs) aren't in the Stata file. They are `NA`. |

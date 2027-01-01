@@ -207,14 +207,12 @@ test_that("a UTF-8 character cut off at the end of an SPSS string is dropped lik
     as.raw(c(0x61, 0x62, 0x63, 0xe4, 0xb8, 0x20))
   )
 
-  expect_equal_data(
-    read_haven(path),
-    data.frame(text = c("abc", "xyz"))
+  expect_warning(
+    df <- read_codes(path),
+    class = "ferry_warning_cut_off_text"
   )
-  expect_equal_data(
-    read_codes(path),
-    read_haven(path)
-  )
+  expect_equal_data(df, data.frame(text = c("abc", "xyz")))
+  expect_equal_data(df, read_haven(path))
 })
 
 test_that("a GBK character cut off at the end of an SPSS string is dropped like haven", {
@@ -222,14 +220,12 @@ test_that("a GBK character cut off at the end of an SPSS string is dropped like 
   write_cut_off_gbk(path, \(df) haven::write_sav(df, path, compress = "none"))
   set_sav_encoding(path, "GBK")
 
-  expect_equal_data(
-    read_haven(path),
-    data.frame(text = c("abc\u4e2d", "abcd"))
+  expect_warning(
+    df <- read_codes(path),
+    class = "ferry_warning_cut_off_text"
   )
-  expect_equal_data(
-    read_codes(path),
-    read_haven(path)
-  )
+  expect_equal_data(df, data.frame(text = c("abc\u4e2d", "abcd")))
+  expect_equal_data(df, read_haven(path))
 })
 
 # The strings `x` with labels and missing values that differ from others by the

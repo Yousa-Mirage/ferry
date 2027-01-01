@@ -29,7 +29,7 @@ Stata 的 `byte`、`int` 和 `long` 在 R 中是整数。例外是 Stata 8 之�
 ## 文本
 
 - **末尾的空格**：SAS 和 SPSS 会用空格把字符串补齐，因此 `ferry` 会去掉末尾的空格，只含空格的字符串就是空字符串。Stata 不会补空格，因此它的字符串末尾的空格会保留。
-- **无效的文本**：在文件编码中无效的字节会替换为替换字符（U+FFFD），并给出警告。如果只是字符串的最后一个字符不完整，也就是它在列宽处被截断，那么会与 `haven` 一样直接去掉它，不给警告。
+- **无效的文本**：在文件编码中无效的字节会替换为替换字符（U+FFFD），并给出警告。如果只是字符串的最后一个字符不完整，例如在列宽处被截断，那么会去掉它，同样给出警告。`haven` 也会去掉它，但没有警告；而对于 UTF-8 编码的 SAS 和 Stata 文件，它会保留这个字符残缺的字节。
 - **NUL 字节**：R 的文本中不能有 NUL，因此文本会在第一个 NUL 处结束。对于 UTF-8 编码的 SPSS 文件，则只去掉 NUL 本身。
 
 ## 旧 Stata 文件的编码
@@ -64,6 +64,7 @@ Stata 14 之前的文件不记录文本使用的编码。`ferry` 按 Windows-125
 | 类 | 问题 |
 |---|---|
 | `ferry_warning_invalid_text` | 文本在文件的编码中无效。 |
+| `ferry_warning_cut_off_text` | 文本以不完整的字符结尾，该字符已被舍去。 |
 | `ferry_warning_text_after_nul` | 文本中有 NUL 字节，其后的内容被舍去。 |
 | `ferry_warning_date_fraction` | 日期带有不足一天的部分，已被舍去。 |
 | `ferry_warning_missing_long_text` | Stata 文件中缺少一些长字符串（strL），它们会成为 `NA`。 |

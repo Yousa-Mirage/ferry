@@ -195,29 +195,30 @@ mod tests {
         assert_eq!(decode_field(b"\xef\xbb\xbfab", UTF_8), "\u{feff}ab");
     }
 
-    /// Whether `bytes` had malformed sequences, decoded as `encoding`.
-    fn had_errors(bytes: &[u8], encoding: &'static Encoding) -> bool {
-        TextEncoding::web(encoding).decode_into(bytes, &mut String::new())
+    /// Whether `bytes` had malformed sequences, and whether they end inside a
+    /// character, decoded as `encoding`.
+    fn flaws(bytes: &[u8], encoding: &'static Encoding) -> (bool, bool) {
+        let flaws = TextEncoding::web(encoding).decode_into(bytes, &mut String::new());
+        (flaws.invalid, flaws.cut_off)
     }
 
     #[test]
     fn malformed_bytes_are_reported() {
-        assert!(had_errors(b"ab\xffdef", UTF_8));
-        assert!(had_errors(b"ab\xff", UTF_8));
-        assert!(had_errors(&[b'a', 0x81, 0x20, b'b'], GBK));
+        assert_eq!(flaws(b"ab\xffdef", UTF_8), (true, false));
+        assert_eq!(flaws(b"ab\xff", UTF_8), (true, false));
+        assert_eq!(flaws(&[b'a', 0x81, 0x20, b'b'], GBK), (true, false));
+        assert_eq!(flaws(b"\xff\xe4\xb8", UTF_8), (true, true));
     }
 
     #[test]
-    fn whole_and_cut_off_text_is_not_reported() {
+    fn a_cut_off_last_character_is_reported() {
         for encoding in MULTI_BYTE {
             let text = encoded(&format!("ab{CHAR}"), encoding);
-            assert!(!had_errors(&text, encoding), "{}", encoding.name());
-            assert!(
-                !had_errors(&text[..text.len() - 1], encoding),
-                "{}",
-                encoding.name()
-            );
+            let name = encoding.name();
+            assert_eq!(flaws(&text, encoding), (false, false), "{name}");
+            let cut_off = &text[..text.len() - 1];
+            assert_eq!(flaws(cut_off, encoding), (false, true), "{name}");
         }
-        assert!(!had_errors(b"D\xfcsseldorf", WINDOWS_1252));
+        assert_eq!(flaws(b"D\xfcsseldorf", WINDOWS_1252), (false, false));
     }
 }

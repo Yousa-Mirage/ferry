@@ -689,7 +689,8 @@ impl TextDecoder {
             return text;
         }
         self.buf.clear();
-        self.flaws.invalid |= self.encoding.decode_into(bytes, &mut self.buf);
+        self.flaws
+            .add(self.encoding.decode_into(bytes, &mut self.buf));
         &self.buf
     }
 }

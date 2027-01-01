@@ -436,14 +436,12 @@ test_that("a GBK character cut off at the end of a Stata string is dropped like 
   path <- withr::local_tempfile(fileext = ".dta")
   write_cut_off_gbk(path, \(df) haven::write_dta(df, path, version = 13))
 
-  expect_equal_data(
-    read_haven(path, encoding = "GBK"),
-    data.frame(text = c("abc\u4e2d", "abcd"))
+  expect_warning(
+    df <- read_codes(path, encoding = "GBK"),
+    class = "ferry_warning_cut_off_text"
   )
-  expect_equal_data(
-    read_codes(path, encoding = "GBK"),
-    read_haven(path, encoding = "GBK")
-  )
+  expect_equal_data(df, data.frame(text = c("abc\u4e2d", "abcd")))
+  expect_equal_data(df, read_haven(path, encoding = "GBK"))
 })
 
 test_that("binary strLs are read up to their first NUL, like haven", {
