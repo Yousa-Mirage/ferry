@@ -62,6 +62,7 @@ fn read_with(
         offset: (rows as usize / 2).max(1),
         missing_string_as_null: false,
         value_labels_as_strings: false,
+        convert_dates: false,
         missing_codes: Some(MissingCodeOptions {
             columns: None,
             suffix: "_missing".to_string(),
