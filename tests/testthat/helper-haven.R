@@ -19,8 +19,8 @@ haven_reader <- function(path) {
 # their codes, or with `value_labels = TRUE` their labels as by
 # haven::as_factor(), unless only missing values have some: haven doesn't look
 # at which do, and gives text then, too. With `user_na = TRUE`, SPSS user-defined missing values
-# are kept; `catalog_file` gives a SAS file's value labels and `encoding` a
-# Stata file's encoding.
+# are kept; `catalog_file` gives a SAS file's value labels and `encoding` the
+# encoding of a file's text.
 read_haven <- function(
   path,
   value_labels = FALSE,

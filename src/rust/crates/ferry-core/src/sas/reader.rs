@@ -1,4 +1,5 @@
 use crate::Diagnostics;
+use crate::encoding::TextEncoding;
 use crate::sas::data::DataReader;
 use crate::sas::error::Result;
 use crate::sas::header::{check_header, read_header};
@@ -20,13 +21,14 @@ pub struct Sas7bdatReader {
 }
 
 impl Sas7bdatReader {
-    pub fn open(source: Arc<dyn ReadSource>) -> Result<Self> {
+    /// `encoding` is that of the file's text, if not the one it says.
+    pub fn open(source: Arc<dyn ReadSource>, encoding: Option<TextEncoding>) -> Result<Self> {
         let mut file = source.open_reader()?;
 
         let (endian, format) = check_header(&mut file)?;
         let header = read_header(&mut file, endian, format)?;
 
-        let metadata = read_metadata(source.as_ref(), &header, endian, format)?;
+        let metadata = read_metadata(source.as_ref(), &header, endian, format, encoding)?;
 
         Ok(Self {
             source,

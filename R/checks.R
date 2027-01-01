@@ -208,8 +208,8 @@ check_catalog_file <- function(
   catalog_file
 }
 
-# The canonical name of the encoding `encoding` names, or NULL. Only Stata
-# files take one: the others record theirs.
+# The canonical name of the encoding `encoding` names, or NULL. Files of SPSS
+# don't take one.
 check_encoding <- function(
   encoding,
   format,
@@ -229,12 +229,9 @@ check_encoding <- function(
     )
   }
 
-  if (format != "stata") {
+  if (format %in% c("spss", "por")) {
     cli::cli_abort(
-      c(
-        "{.arg {arg}} only applies to Stata files, not format {.val {format}}.",
-        "i" = "SAS and SPSS files record their encoding."
-      ),
+      "{.arg {arg}} only applies to SAS and Stata files, not format {.val {format}}.",
       call = call
     )
   }

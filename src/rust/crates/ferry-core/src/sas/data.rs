@@ -932,7 +932,7 @@ mod damaged_file_tests {
     }
 
     fn reader_of(bytes: Vec<u8>) -> Sas7bdatReader {
-        Sas7bdatReader::open(Arc::new(InMemorySource::new(bytes))).unwrap()
+        Sas7bdatReader::open(Arc::new(InMemorySource::new(bytes)), None).unwrap()
     }
 
     /// Reads the file sequentially and in parallel.

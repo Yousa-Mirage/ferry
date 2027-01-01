@@ -59,8 +59,8 @@ NULL
 #' Read a file's metadata without decoding its data.
 #'
 #' `catalog_file` is a SAS format catalog with the value labels, or `NULL`;
-#' `encoding` the text encoding of a Stata file, or `NULL`. Returns a named
-#' list: the file-level fields, the variables table as a list of columns, and
+#' `encoding` the encoding of its text if not the one it says, or `NULL`.
+#' Returns a named list: the file-level fields, the variables table as a list of columns, and
 #' the value labels and SPSS missing values as named lists keyed by variable; or
 #' only `failure`, as `readstat_columns()`.
 #' The warnings are recorded in `warnings`, as by `readstat_columns()`.

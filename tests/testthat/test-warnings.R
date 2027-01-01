@@ -242,7 +242,7 @@ test_that("a SAS file with no recorded encoding reads without a warning", {
   expect_no_warning(read_sas(path))
 })
 
-test_that("the invalid text warning counts the values and suggests encoding for Stata", {
+test_that("the invalid text warning counts the values and suggests encoding", {
   # A Stata 118 file holding Latin-1 text.
   local_fixtures_dir()
 

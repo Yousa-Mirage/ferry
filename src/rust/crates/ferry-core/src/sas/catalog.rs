@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::io::{BufReader, Read, Seek, SeekFrom};
 
+use crate::encoding::TextEncoding;
 use crate::sas::constants::MAGIC_NUMBER;
 use crate::sas::encoding;
 use crate::sas::error::{Error, Result};
@@ -52,7 +53,7 @@ struct Ctx {
     page_count: i64,
     page_size: i64,
     header_size: i64,
-    encoding_byte: u8,
+    encoding: TextEncoding,
     block_pointers: Vec<u64>,
 }
 
@@ -108,8 +109,8 @@ fn r_double_be(data: &[u8], offset: usize) -> f64 {
         .unwrap_or(0.0)
 }
 
-fn decode(bytes: &[u8], encoding_byte: u8) -> String {
-    let s = decode_field(bytes, encoding::encoding(encoding_byte));
+fn decode(bytes: &[u8], encoding: TextEncoding) -> String {
+    let s = decode_field(bytes, encoding);
     s.trim_end_matches(['\0', ' ']).to_string()
 }
 
@@ -230,7 +231,7 @@ fn parse_value_labels(
     label_count_used: usize,
     label_count_capacity: usize,
     is_string: bool,
-    encoding_byte: u8,
+    encoding: TextEncoding,
     bswap: bool,
     pad1: usize,
 ) -> Vec<(CatalogKey, String)> {
@@ -287,7 +288,7 @@ fn parse_value_labels(
                 break;
             }
             let str_bytes = &payload[voff + entry_len - 16..voff + entry_len];
-            CatalogKey::Text(decode(str_bytes, encoding_byte))
+            CatalogKey::Text(decode(str_bytes, encoding))
         } else {
             if voff + 30 > payload.len() {
                 break;
@@ -306,7 +307,7 @@ fn parse_value_labels(
         if lpos + 10 + lbl_len > payload.len() {
             break;
         }
-        let lbl = decode(&payload[lpos + 10..lpos + 10 + lbl_len], encoding_byte);
+        let lbl = decode(&payload[lpos + 10..lpos + 10 + lbl_len], encoding);
 
         result.push((key, lbl));
         lpos += 10 + lbl_len + 1;
@@ -359,7 +360,7 @@ fn parse_block(data: &[u8], ctx: &Ctx) -> Block {
     };
 
     // Short format name at offset 8 (8 bytes)
-    let mut name = decode(&data[8..16.min(data.len())], ctx.encoding_byte);
+    let mut name = decode(&data[8..16.min(data.len())], ctx.encoding);
 
     let payload_off = 106usize + if ctx.u64_mode { 32 } else { 0 };
     // Effective block-local pad (adds 16 when the base pad is non-zero)
@@ -380,7 +381,7 @@ fn parse_block(data: &[u8], ctx: &Ctx) -> Block {
         if long_start + 32 > data.len() {
             return Block::Unreadable;
         }
-        name = decode(&data[long_start..long_start + 32], ctx.encoding_byte);
+        name = decode(&data[long_start..long_start + 32], ctx.encoding);
         eff_pad += 32;
     }
 
@@ -399,7 +400,7 @@ fn parse_block(data: &[u8], ctx: &Ctx) -> Block {
         label_count_used,
         label_count_cap,
         is_string,
-        ctx.encoding_byte,
+        ctx.encoding,
         ctx.bswap,
         ctx.pad1,
     );
@@ -426,13 +427,13 @@ fn parse_block(data: &[u8], ctx: &Ctx) -> Block {
 /// Numeric codes have the SAS negation already reversed (`code * -1`).
 /// Missing-value keys are `Missing(None)` (`.`) or `Missing(Some(tag))` (`.A`-`.Z`, `._`).
 ///
-/// A catalog that doesn't record its encoding is read in the one of the data
-/// file it goes with, `data_encoding` (a SAS encoding byte), as haven does.
+/// A catalog that doesn't record its encoding is read in the one that the data
+/// file it goes with is read in, `data_encoding`, as haven does.
 /// Blocks that can't be read in full are skipped, or the labels read of them
 /// kept, and recorded in `diagnostics`.
 pub(crate) fn read_catalog(
     source: &dyn ReadSource,
-    data_encoding: u8,
+    data_encoding: TextEncoding,
     diagnostics: Option<&crate::Diagnostics>,
 ) -> Result<CatalogMap> {
     let file = source.open_reader()?;
@@ -452,7 +453,10 @@ pub(crate) fn read_catalog(
     let bswap = cfg!(target_endian = "little") ^ file_le;
     let pad1: usize = if hdr[35] == b'3' { 4 } else { 0 };
     let align1 = pad1;
-    let encoding_byte = if hdr[70] == 0 { data_encoding } else { hdr[70] };
+    let encoding = match hdr[70] {
+        0 => data_encoding,
+        encoding_byte => encoding::encoding(encoding_byte),
+    };
 
     // Header size at offset 196 + align1
     let header_size = r4(&hdr, 196 + align1, bswap) as i64;
@@ -479,7 +483,7 @@ pub(crate) fn read_catalog(
         page_count,
         page_size,
         header_size,
-        encoding_byte,
+        encoding,
         block_pointers: Vec::with_capacity(200),
     };
 

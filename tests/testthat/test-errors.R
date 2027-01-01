@@ -309,7 +309,7 @@ test_that("user_na goes with an SPSS file", {
   )
 })
 
-test_that("encoding must be a known encoding and go with a Stata file", {
+test_that("encoding must be a known encoding and go with a file that takes one", {
   local_fixtures_dir()
 
   expect_snapshot(

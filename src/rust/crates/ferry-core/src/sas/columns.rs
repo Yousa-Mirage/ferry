@@ -2,6 +2,7 @@
 
 use crate::ScanOptions;
 use crate::diagnostics::{DateTally, TextTally};
+use crate::encoding::TextEncoding;
 use crate::error::ReadResult;
 use crate::output::{
     BatchDiagnostics, NumberLabels, OutputColumn, TextDecoder, append_text, missing_code_columns,
@@ -11,7 +12,6 @@ use crate::sas::catalog::{CatalogKey, CatalogMap};
 use crate::sas::constants::{
     DATE_FORMATS, DATETIME_FORMATS, SAS_EPOCH_OFFSET_DAYS, SECONDS_PER_DAY, TIME_FORMATS,
 };
-use crate::sas::encoding::encoding;
 use crate::sas::types::{Column, ColumnType, Endian, Metadata};
 use crate::sas::value::{decode_missing_tag, decode_number, sas_offset_to_label};
 use crate::sas::value_labels::catalog_format;
@@ -111,14 +111,14 @@ pub(crate) fn columns(
                 });
                 let tally = {
                     let name = column.name.clone();
-                    let encoding = encoding(metadata.encoding_byte);
+                    let encoding = metadata.encoding;
                     move |diagnostics: BatchDiagnostics| {
                         TextTally::new(diagnostics, i, &name, encoding)
                     }
                 };
                 text_column(
                     column,
-                    metadata.encoding_byte,
+                    metadata.encoding,
                     opts.missing_string_as_null,
                     labels,
                     tally,
@@ -207,7 +207,7 @@ pub(crate) fn time_column(
 
 fn text_column(
     column: &Column,
-    encoding_byte: u8,
+    encoding: TextEncoding,
     null_if_empty: bool,
     labels: Option<Arc<HashMap<String, String>>>,
     new_tally: impl Fn(BatchDiagnostics) -> TextTally + Send + Sync + 'static,
@@ -219,7 +219,7 @@ fn text_column(
         trim_trailing_pad,
         new_tally,
         move || {
-            let mut text = TextDecoder::new(encoding(encoding_byte));
+            let mut text = TextDecoder::new(encoding);
             let labels = labels.clone();
             move |cell, out| {
                 let value = text.decode(trim_padded_c_string(cell));

@@ -74,10 +74,9 @@ pub struct ScanOptions {
     /// A SAS format catalog (`.sas7bcat`) holding the value labels of SAS
     /// columns, applied when `value_labels_as_strings`.
     pub sas_catalog: Option<Arc<dyn ReadSource>>,
-    /// The text encoding of Stata files, instead of the format's default
-    /// (UTF-8 from format 118, else Windows-1252, as formats before 118
-    /// don't record theirs).
-    pub stata_encoding: Option<TextEncoding>,
+    /// The encoding of the file's text, instead of the one it says it is in,
+    /// or its format is in if it doesn't say. Not for SPSS files.
+    pub text_encoding: Option<TextEncoding>,
     /// Where the read records the problems it works around (see
     /// [`Diagnostics`]); none are recorded without one.
     pub diagnostics: Option<Arc<Diagnostics>>,
@@ -107,7 +106,7 @@ impl Default for ScanOptions {
             convert_dates: true,
             missing_codes: None,
             sas_catalog: None,
-            stata_encoding: None,
+            text_encoding: None,
             diagnostics: None,
         }
     }
@@ -152,7 +151,7 @@ pub fn readstat_batches(
 ) -> ReadResult<Batches> {
     match format {
         ReadStatFormat::Sas => {
-            let mut reader = sas::Sas7bdatReader::open(source)?;
+            let mut reader = sas::Sas7bdatReader::open(source, opts.text_encoding)?;
             if let Some(diagnostics) = &opts.diagnostics {
                 reader.set_diagnostics(Arc::clone(diagnostics));
             }
@@ -161,7 +160,7 @@ pub fn readstat_batches(
         }
         ReadStatFormat::SasXpt => sas::xpt::batches(source, opts),
         ReadStatFormat::Stata => {
-            let mut reader = stata::StataReader::open(source, opts.stata_encoding)?;
+            let mut reader = stata::StataReader::open(source, opts.text_encoding)?;
             if let Some(diagnostics) = &opts.diagnostics {
                 reader.set_diagnostics(Arc::clone(diagnostics));
             }
@@ -190,7 +189,7 @@ fn sas_catalog(
     let Some(source) = &opts.sas_catalog else {
         return Ok(None);
     };
-    let encoding = reader.metadata().encoding_byte;
+    let encoding = reader.metadata().encoding;
     sas::catalog::read_catalog(source.as_ref(), encoding, opts.diagnostics.as_deref())
         .map(Some)
         .map_err(|e| sas::Error::Catalog(Box::new(e)))
@@ -203,7 +202,8 @@ pub struct ReadStatMetadata {
     pub row_count: Option<u64>,
     /// The dataset's label.
     pub file_label: Option<String>,
-    /// The character encoding of the file's text, if it records one.
+    /// The character encoding the file's text was read in, if the file records
+    /// one or it was given.
     pub encoding: Option<String>,
     pub variables: Vec<VariableMetadata>,
 }
@@ -211,7 +211,7 @@ pub struct ReadStatMetadata {
 /// What a file says about its data, read without decoding any.
 ///
 /// Of `opts`, only `sas_catalog` (the value labels of a SAS file, which the
-/// data file doesn't hold), `stata_encoding` and `diagnostics` apply.
+/// data file doesn't hold), `text_encoding` and `diagnostics` apply.
 pub fn readstat_metadata(
     source: Arc<dyn ReadSource>,
     format: ReadStatFormat,
@@ -220,7 +220,7 @@ pub fn readstat_metadata(
     let non_empty = |s: &str| (!s.trim().is_empty()).then(|| s.trim().to_string());
     Ok(match format {
         ReadStatFormat::Sas => {
-            let mut reader = sas::Sas7bdatReader::open(source)?;
+            let mut reader = sas::Sas7bdatReader::open(source, opts.text_encoding)?;
             if let Some(diagnostics) = &opts.diagnostics {
                 reader.set_diagnostics(Arc::clone(diagnostics));
             }
@@ -232,21 +232,21 @@ pub fn readstat_metadata(
             ReadStatMetadata {
                 row_count: Some(meta.row_count as u64),
                 file_label: non_empty(&meta.file_label),
-                encoding: Some(sas::encoding::encoding_name(meta.encoding_byte).to_string()),
+                encoding: Some(meta.encoding_name.to_string()),
                 variables,
             }
         }
         ReadStatFormat::SasXpt => {
-            let meta = sas::xpt::read_xpt_metadata(source.as_ref())?;
+            let meta = sas::xpt::read_xpt_metadata(source.as_ref(), opts.text_encoding)?;
             ReadStatMetadata {
                 row_count: meta.row_count.map(|count| count as u64),
                 file_label: non_empty(&meta.file_label),
-                encoding: None,
+                encoding: opts.text_encoding.map(|e| e.name().to_string()),
                 variables: meta.table,
             }
         }
         ReadStatFormat::Stata => {
-            let reader = stata::StataReader::open(source, opts.stata_encoding)?;
+            let reader = stata::StataReader::open(source, opts.text_encoding)?;
             let meta = reader.metadata();
             ReadStatMetadata {
                 row_count: Some(meta.row_count),

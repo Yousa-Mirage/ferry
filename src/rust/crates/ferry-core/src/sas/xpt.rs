@@ -59,14 +59,16 @@ pub struct XptMetadata {
     /// all of them.
     pub row_count: Option<usize>,
     pub data_offset: u64,
+    /// What the text is decoded as.
+    pub encoding: TextEncoding,
 }
 
 // ────────────────────────────────────────────────────────────────
 // Low-level helpers
 // ────────────────────────────────────────────────────────────────
 
-fn bytes_to_string(bytes: &[u8]) -> String {
-    crate::text_utils::decode_field(trim_trailing_pad(bytes), TextEncoding::UTF_8)
+fn bytes_to_string(bytes: &[u8], encoding: TextEncoding) -> String {
+    crate::text_utils::decode_field(trim_trailing_pad(bytes), encoding)
 }
 
 fn read_line(reader: &mut impl Read) -> ReadResult<[u8; LINE_LEN]> {
@@ -136,19 +138,19 @@ fn detect_version(record: &[u8; LINE_LEN]) -> ReadResult<u8> {
 // 120: labeln u16
 // 122: rest   [u8;18]
 // = 140 bytes total
-fn parse_namestr(buf: &[u8], version: u8) -> XptColumn {
+fn parse_namestr(buf: &[u8], version: u8, encoding: TextEncoding) -> XptColumn {
     debug_assert!(buf.len() >= NAMESTR_SIZE);
 
     let ntype = u16::from_be_bytes([buf[0], buf[1]]);
     let nlng = u16::from_be_bytes([buf[4], buf[5]]) as usize;
 
     let name = if version >= 8 {
-        bytes_to_string(&buf[88..120])
+        bytes_to_string(&buf[88..120], encoding)
     } else {
-        bytes_to_string(&buf[8..16])
+        bytes_to_string(&buf[8..16], encoding)
     };
-    let label = bytes_to_string(&buf[16..56]);
-    let format_name = bytes_to_string(&buf[56..64]);
+    let label = bytes_to_string(&buf[16..56], encoding);
+    let format_name = bytes_to_string(&buf[56..64], encoding);
     let nfl = u16::from_be_bytes([buf[64], buf[65]]) as usize;
     let nfd = u16::from_be_bytes([buf[66], buf[67]]) as usize;
 
@@ -188,6 +190,7 @@ fn read_labels_v8(
     reader: &mut (impl Read + Seek),
     columns: &mut [XptColumn],
     label_count: usize,
+    encoding: TextEncoding,
 ) -> ReadResult<()> {
     for _ in 0..label_count {
         let mut hdr = [0u8; 6];
@@ -202,10 +205,10 @@ fn read_labels_v8(
         if index > 0 && index <= columns.len() {
             let col = &mut columns[index - 1];
             if name_len > 0 {
-                col.name = bytes_to_string(&payload[..name_len]);
+                col.name = bytes_to_string(&payload[..name_len], encoding);
             }
             if label_len > 0 {
-                col.label = bytes_to_string(&payload[name_len..]);
+                col.label = bytes_to_string(&payload[name_len..], encoding);
             }
         }
     }
@@ -218,6 +221,7 @@ fn read_labels_v9(
     reader: &mut (impl Read + Seek),
     columns: &mut [XptColumn],
     label_count: usize,
+    encoding: TextEncoding,
 ) -> ReadResult<()> {
     for _ in 0..label_count {
         let mut hdr = [0u8; 10];
@@ -235,15 +239,14 @@ fn read_labels_v9(
         if index > 0 && index <= columns.len() {
             let col = &mut columns[index - 1];
             if name_len > 0 {
-                col.name = bytes_to_string(&payload[..name_len]);
+                col.name = bytes_to_string(&payload[..name_len], encoding);
             }
             if label_len > 0 {
-                col.label = bytes_to_string(&payload[name_len..name_len + label_len]);
+                col.label = bytes_to_string(&payload[name_len..name_len + label_len], encoding);
             }
             if format_len > 0 {
-                col.format = bytes_to_string(
-                    &payload[name_len + label_len..name_len + label_len + format_len],
-                );
+                let format = &payload[name_len + label_len..name_len + label_len + format_len];
+                col.format = bytes_to_string(format, encoding);
             }
         }
     }
@@ -264,8 +267,13 @@ fn align_to_record(reader: &mut (impl Read + Seek)) -> ReadResult<()> {
 // Metadata parsing (public)
 // ────────────────────────────────────────────────────────────────
 
-/// What a file says about its data, without reading it.
-pub fn read_xpt_metadata(source: &dyn ReadSource) -> ReadResult<XptMetadata> {
+/// What a file says about its data, without reading it. Files don't say what
+/// encoding their text is in: it is read in `encoding`, or else in UTF-8.
+pub fn read_xpt_metadata(
+    source: &dyn ReadSource,
+    encoding: Option<TextEncoding>,
+) -> ReadResult<XptMetadata> {
+    let encoding = encoding.unwrap_or(TextEncoding::UTF_8);
     let file = source.open_reader()?;
     let mut r = BufReader::new(file);
 
@@ -290,7 +298,7 @@ pub fn read_xpt_metadata(source: &dyn ReadSource) -> ReadResult<XptMetadata> {
 
     // 7. File label record — label at bytes 32..72
     let rec = read_line(&mut r)?;
-    let file_label = bytes_to_string(&rec[32..72]);
+    let file_label = bytes_to_string(&rec[32..72], encoding);
 
     // 8. NAMESTR/NAMSTV8 header — var_count in num2 field
     let rec = read_line(&mut r)?;
@@ -302,7 +310,7 @@ pub fn read_xpt_metadata(source: &dyn ReadSource) -> ReadResult<XptMetadata> {
     let namestr_buf = read_bytes(&mut r, namestr_padded)?;
 
     let mut columns: Vec<XptColumn> = (0..var_count)
-        .map(|i| parse_namestr(&namestr_buf[i * NAMESTR_SIZE..], version))
+        .map(|i| parse_namestr(&namestr_buf[i * NAMESTR_SIZE..], version, encoding))
         .collect();
     let mut running_offset = 0usize;
     for c in columns.iter_mut() {
@@ -314,14 +322,13 @@ pub fn read_xpt_metadata(source: &dyn ReadSource) -> ReadResult<XptMetadata> {
     let mut row_count = None;
     if version >= 8 {
         let mut rec = read_line(&mut r)?;
-        let name = bytes_to_string(&rec[20..28]);
-        if name.starts_with("LABELV8") {
+        if rec[20..].starts_with(b"LABELV8") {
             let count = header_num1(&rec)?;
-            read_labels_v8(&mut r, &mut columns, count)?;
+            read_labels_v8(&mut r, &mut columns, count, encoding)?;
             rec = read_line(&mut r)?; // OBSV8
-        } else if name.starts_with("LABELV9") {
+        } else if rec[20..].starts_with(b"LABELV9") {
             let count = header_num1(&rec)?;
-            read_labels_v9(&mut r, &mut columns, count)?;
+            read_labels_v9(&mut r, &mut columns, count, encoding)?;
             rec = read_line(&mut r)?; // OBSV8
         }
         // else it's already OBSV8 — nothing more to read
@@ -352,6 +359,7 @@ pub fn read_xpt_metadata(source: &dyn ReadSource) -> ReadResult<XptMetadata> {
         row_length,
         row_count,
         data_offset,
+        encoding,
     })
 }
 
@@ -409,11 +417,14 @@ fn ibm_to_f64(bits: u64) -> Option<f64> {
 /// The rows `opts` asks for. Transport files have no value labels, and only
 /// SAS can tell their special missing values apart: all read as null.
 pub(crate) fn batches(source: Arc<dyn ReadSource>, opts: &ScanOptions) -> ReadResult<Batches> {
-    let meta = read_xpt_metadata(source.as_ref())?;
+    let meta = read_xpt_metadata(source.as_ref(), opts.text_encoding)?;
     let names: Vec<&str> = meta.columns.iter().map(|c| c.name.as_str()).collect();
     let columns = select_columns(&names, opts)?
         .into_iter()
-        .map(|i| output_column(i, &meta.columns[i], opts).with_label(meta.columns[i].label()))
+        .map(|i| {
+            output_column(i, &meta.columns[i], meta.encoding, opts)
+                .with_label(meta.columns[i].label())
+        })
         .collect();
     let rows = opts.row_range(count_rows(source.as_ref(), &meta)?);
     let fixed = FixedRows {
@@ -454,15 +465,19 @@ fn count_rows(source: &dyn ReadSource, meta: &XptMetadata) -> ReadResult<usize> 
     Ok(certain + last.map_or(0, |last| last / row_len + 1))
 }
 
-/// Column `i` of the file.
-fn output_column(i: usize, column: &XptColumn, opts: &ScanOptions) -> OutputColumn {
+/// Column `i` of the file, whose text is in `encoding`.
+fn output_column(
+    i: usize,
+    column: &XptColumn,
+    encoding: TextEncoding,
+    opts: &ScanOptions,
+) -> OutputColumn {
     let name = column.name.as_str();
     let field = column.row_offset..column.row_offset + column.storage_width;
     if column.col_type == XptColumnType::Character {
         let null_if_empty = opts.missing_string_as_null;
         let diagnostics = opts.diagnostics.clone();
         let tally_name = column.name.clone();
-        let encoding = TextEncoding::UTF_8;
         let new_tally = move |_: BatchDiagnostics| {
             TextTally::new(diagnostics.as_ref(), i, &tally_name, encoding)
         };
@@ -534,6 +549,7 @@ mod tests {
             row_length,
             row_count,
             data_offset: 0,
+            encoding: TextEncoding::UTF_8,
         };
         count_rows(&InMemorySource::new(data.to_vec()), &meta)
     }
@@ -664,7 +680,10 @@ mod tests {
                 convert_dates,
                 ..ScanOptions::default()
             };
-            let decoder = RowDecoder::new(vec![output_column(0, &column, &opts)], 8);
+            let decoder = RowDecoder::new(
+                vec![output_column(0, &column, TextEncoding::UTF_8, &opts)],
+                8,
+            );
             let mut batch = decoder.reporting_batch(1, None);
             batch.push(&row);
             let batch = batch.finish().unwrap();

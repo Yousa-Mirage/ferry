@@ -1,3 +1,4 @@
+use crate::encoding::TextEncoding;
 use crate::variables::VariableMetadata;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -113,7 +114,11 @@ pub struct Metadata {
     pub table: Vec<VariableMetadata>,
     /// The dataset label; empty if none.
     pub file_label: String,
-    pub encoding_byte: u8,
+    /// What the text is decoded as.
+    pub encoding: TextEncoding,
+    /// SAS's name of the encoding the file says it is in, or that of the one it
+    /// was said to be in when it was opened.
+    pub encoding_name: &'static str,
     /// What opening the file worked around: see
     /// [`crate::sas::Sas7bdatReader::set_diagnostics`].
     pub opened: Vec<crate::WarningReport>,

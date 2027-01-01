@@ -12,8 +12,8 @@ texts_in <- function(encoding, text = NULL) {
 }
 
 # The path of a file of type `ext`, removed after the test, with a column `x`
-# of these `texts`, raw vectors. It says that they are UTF-8, but for a Stata file
-# ("dta"), which is of a version that doesn't say.
+# of these `texts`, raw vectors. It says that they are UTF-8, but for a Stata or
+# SAS transport file ("dta", "xpt"), which don't say.
 local_encoded <- function(texts, ext, env = parent.frame()) {
   width <- max(lengths(texts), 4L)
   placeholder <- strrep("Q", width)
@@ -23,6 +23,7 @@ local_encoded <- function(texts, ext, env = parent.frame()) {
     ext,
     sav = haven::write_sav(df, path, compress = "none"),
     sas7bdat = suppressWarnings(haven::write_sas(df, path)),
+    xpt = haven::write_xpt(df, path),
     dta = haven::write_dta(df, path, version = 13)
   )
   bytes <- readBin(path, "raw", file.size(path))
@@ -306,6 +307,133 @@ test_that("every byte of each single-byte encoding that `encoding` names is read
 
     expect_read_like_haven(path, encoding, encoding = encoding)
   }
+})
+
+test_that("`encoding` goes before the one that a SAS file records, like in haven", {
+  texts <- list(
+    "ISO-8859-1" = NULL,
+    "CP1252" = NULL,
+    "CP850" = NULL,
+    "GBK" = simplified,
+    "CP932" = japanese
+  )
+  for (encoding in names(texts)) {
+    path <- local_encoded(texts_in(encoding, texts[[encoding]]), "sas7bdat")
+
+    expect_read_like_haven(path, encoding, encoding = encoding)
+  }
+})
+
+test_that("SAS transport files are read in `encoding`", {
+  # haven takes their text for UTF-8.
+  texts <- list(
+    "CP1252" = c("caf\u00e9", "5 \u20ac"),
+    "GBK" = simplified,
+    "CP932" = japanese
+  )
+  for (encoding in names(texts)) {
+    path <- local_encoded(texts_in(encoding, texts[[encoding]]), "xpt")
+
+    expect_equal_data(
+      read_codes(path, encoding = encoding),
+      data.frame(x = texts[[encoding]]),
+      label = encoding
+    )
+  }
+})
+
+test_that("every byte can be got back from text read as latin1", {
+  # Also those that no UTF-8 has, and characters that are cut off. Not NUL, which
+  # ends a text.
+  texts <- c(
+    lapply(1:255, \(byte) as.raw(c(0x61, byte, 0x62))),
+    list(as.raw(c(0x68, 0xc3)), as.raw(c(0x61, 0xe4, 0xb8)))
+  )
+  for (ext in c("sas7bdat", "xpt", "dta")) {
+    path <- local_encoded(texts, ext)
+    x <- read_codes(path, encoding = "latin1")$x
+
+    expect_identical(iconv(x, "UTF-8", "latin1", toRaw = TRUE), texts)
+    expect_identical(iconv(x, "UTF-8", "ISO-8859-1", toRaw = TRUE), texts)
+  }
+})
+
+test_that("names and labels of SAS files are read in `encoding`", {
+  text <- "\u00e4\u00f6\u00fc\u00df"
+  df <- data.frame(QRST = with_label("QRST", "QRST"))
+  paths <- c(
+    suppressWarnings(local_written(df, "sas7bdat")),
+    local_written(df, "xpt", version = 5, name = "data"),
+    local_written(df, "xpt", version = 8, name = "data")
+  )
+  for (path in paths) {
+    patch_file(path, "QRST", texts_in("CP1252", text)[[1]])
+
+    meta <- read_metadata(path, encoding = "windows-1252")
+
+    expect_equal_data(
+      read_codes(path, encoding = "windows-1252"),
+      setNames(data.frame(with_label(text, text)), text)
+    )
+    expect_identical(meta$variables$name, text)
+    expect_identical(meta$variables$label, text)
+    expect_identical(meta$encoding, "windows-1252")
+  }
+})
+
+test_that("the label of a SAS transport file is read in `encoding`", {
+  path <- local_written(
+    data.frame(x = 1),
+    "xpt",
+    name = "data",
+    label = "QQQQ"
+  )
+  patch_file(path, "QQQQ", charToRaw("caf\xe9"))
+
+  expect_identical(read_metadata(path, encoding = "latin1")$label, "caf\u00e9")
+})
+
+test_that("a column of a SAS file can be selected by its name in `encoding`", {
+  path <- withr::local_tempfile(fileext = ".sas7bdat")
+  suppressWarnings(haven::write_sas(data.frame(a = 1, QQQQ = 2), path))
+  patch_file(path, "QQQQ", texts_in("CP1252", "\u00e4\u00f6\u00fc\u00df")[[1]])
+
+  expect_equal_data(
+    read_codes(
+      path,
+      encoding = "latin1",
+      col_select = "\u00e4\u00f6\u00fc\u00df"
+    ),
+    data.frame("\u00e4\u00f6\u00fc\u00df" = 2, check.names = FALSE)
+  )
+})
+
+test_that("a SAS catalog is read in `encoding` if it doesn't record its own", {
+  labels <- function(catalog) {
+    names(
+      read_sas_metadata(
+        test_file("haven/sas/utf8-catalog.sas7bdat"),
+        catalog_file = catalog,
+        encoding = "latin1"
+      )$missing_labels$x
+    )
+  }
+  silent <- test_file("haven/sas/utf8-catalog.sas7bcat")
+  says_utf8 <- withr::local_tempfile(fileext = ".sas7bcat")
+  file.copy(silent, says_utf8)
+  set_sas_encoding(says_utf8, 20)
+
+  # The bytes of "\u00c1ple" in UTF-8, each as a character.
+  expect_equal(labels(silent), c("\u00c3\u0081ple", "Zebra"))
+  expect_equal(labels(says_utf8), c("\u00c1ple", "Zebra"))
+})
+
+test_that("there is no warning about the encoding of a SAS file if `encoding` is given", {
+  path <- local_encoded(texts_in("CP1252", "caf\u00e9"), "sas7bdat")
+  set_sas_encoding(path, 99)
+
+  expect_no_warning(df <- read_codes(path, encoding = "windows-1252"))
+  expect_equal_data(df, data.frame(x = "caf\u00e9"))
 })
 
 test_that("the letters of KOI8-U are read like haven", {
