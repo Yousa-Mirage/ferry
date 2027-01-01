@@ -241,7 +241,7 @@ fn columns(
                     Some(&*table)
                 });
                 let time = stata_time_format_kind(variable.format.as_deref(), &variable.var_type)
-                    .filter(|_| !opts.times_as_numbers);
+                    .filter(|_| opts.convert_dates);
                 let values = match (labels, time) {
                     (Some(labels), _) => labelled_column(name, field.clone(), cell, labels),
                     (None, Some(time)) => {

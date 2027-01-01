@@ -269,7 +269,7 @@
     Condition <ferry_warning_date_fraction>
       Warning in `read_sas()`:
       3 dates of 'visits.sas7bdat' have a fraction, such as half a day, which was dropped.
-      i Use `dates = FALSE` to read dates and times as the numbers in the file.
+      i Use `convert_dates = FALSE` to read dates and times as the numbers in the file.
       i In columns `start` (1 value) and `end` (2 values).
 
 ---
@@ -279,6 +279,6 @@
     Condition <ferry_warning_date_fraction>
       Warning in `read_sas()`:
       1 date of 'visits.sas7bdat' has a fraction, such as half a day, which was dropped.
-      i Use `dates = FALSE` to read dates and times as the numbers in the file.
+      i Use `convert_dates = FALSE` to read dates and times as the numbers in the file.
       i In column `start` (1 value).
 

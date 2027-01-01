@@ -3,8 +3,8 @@
 - Control characters in SAS and SPSS files in ISO-8859-1, ISO-8859-9 or
   ISO-8859-11 are read as in haven.
 
-- `dates = FALSE` reads dates, datetimes and times as the numbers the file
-  stores.
+- `convert_dates = FALSE` reads dates, datetimes and times as the numbers the
+  file stores.
 
 - There is a warning if a date has a part of a day, which is dropped.
 

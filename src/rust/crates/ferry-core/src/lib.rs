@@ -64,10 +64,10 @@ pub struct ScanOptions {
     pub value_labels_as_strings: bool,
     /// Keep SPSS user-defined missing values as values instead of nulls.
     pub keep_user_missing: bool,
-    /// Read dates, datetimes, times and durations as the numbers the file
-    /// stores, in its own epoch and unit, instead of as times (see
-    /// [`TimeKind`]).
-    pub times_as_numbers: bool,
+    /// Read dates, datetimes, times and durations as [`TimeKind`] says, instead
+    /// of as the numbers the file stores, in its own unit and from its own
+    /// epoch.
+    pub convert_dates: bool,
     /// Add a column with the special (Stata, SAS) or user-defined (SPSS)
     /// missing values of a column, which read as null in the column itself.
     pub missing_codes: Option<MissingCodeOptions>,
@@ -104,7 +104,7 @@ impl Default for ScanOptions {
             missing_string_as_null: true,
             value_labels_as_strings: true,
             keep_user_missing: false,
-            times_as_numbers: false,
+            convert_dates: true,
             missing_codes: None,
             sas_catalog: None,
             stata_encoding: None,

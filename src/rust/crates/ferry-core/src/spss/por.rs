@@ -592,7 +592,7 @@ impl<'a> ColumnReader<'a> {
         let values = if var.is_string() || labels.is_some() {
             Values::Text(Box::new(DistinctTexts::new(0)))
         } else {
-            match var.time_kind.filter(|_| !opts.times_as_numbers) {
+            match var.time_kind.filter(|_| opts.convert_dates) {
                 Some(TimeKind::Date) => {
                     let tally = DateTally::new(opts.diagnostics.as_ref(), i, &var.name);
                     Values::Date(Float64Builder::new(), tally)

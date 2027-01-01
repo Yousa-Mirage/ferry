@@ -18,7 +18,7 @@ read_data(
   skip = 0,
   n_max = NULL,
   value_labels = TRUE,
-  dates = TRUE,
+  convert_dates = TRUE,
   empty_as_na = TRUE,
   user_na = FALSE,
   missing_codes = FALSE,
@@ -64,9 +64,9 @@ all rows.}
 \item{value_labels}{If \code{TRUE} (default), replace labelled values by their
 labels; if \code{FALSE}, keep the stored values.}
 
-\item{dates}{If \code{TRUE} (default), read dates, datetimes, times and SPSS
-durations as \code{Date}, \code{POSIXct}, \code{\link[hms:hms]{hms::hms()}} and \code{difftime}; if \code{FALSE},
-keep the numbers the file stores.}
+\item{convert_dates}{If \code{TRUE} (default), read dates, datetimes, times and
+SPSS durations as \code{Date}, \code{POSIXct}, \code{\link[hms:hms]{hms::hms()}} and \code{difftime}; if
+\code{FALSE}, keep the numbers the file stores.}
 
 \item{empty_as_na}{If \code{TRUE} (default), read empty strings as \code{NA}, unless
 they are replaced by a value label; if \code{FALSE}, keep them as \code{""}.}
@@ -131,10 +131,10 @@ Columns have the label of their variable as the \code{"label"} attribute. For
 display formats and other metadata, use \code{\link[=read_metadata]{read_metadata()}}.
 
 Dates are whole days: if a file stores a part of a day with a date, it is
-dropped, with a warning. If you need the exact values, use \code{dates = FALSE} to
-get dates, datetimes and times as the numbers in the file, in its own unit and
-from its own epoch, such as days since 1960-01-01 in SAS. Their display
-formats tell what they are.
+dropped, with a warning. If you need the exact values, use
+\code{convert_dates = FALSE} to get dates, datetimes and times as the numbers in
+the file, in its own unit and from its own epoch, such as days since
+1960-01-01 in SAS. Their display formats tell what they are.
 }
 
 \subsection{Value labels}{

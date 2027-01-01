@@ -31,10 +31,10 @@
 #' display formats and other metadata, use [read_metadata()].
 #'
 #' Dates are whole days: if a file stores a part of a day with a date, it is
-#' dropped, with a warning. If you need the exact values, use `dates = FALSE` to
-#' get dates, datetimes and times as the numbers in the file, in its own unit and
-#' from its own epoch, such as days since 1960-01-01 in SAS. Their display
-#' formats tell what they are.
+#' dropped, with a warning. If you need the exact values, use
+#' `convert_dates = FALSE` to get dates, datetimes and times as the numbers in
+#' the file, in its own unit and from its own epoch, such as days since
+#' 1960-01-01 in SAS. Their display formats tell what they are.
 #'
 #' ## Value labels
 #'
@@ -87,9 +87,9 @@
 #'   all rows.
 #' @param value_labels If `TRUE` (default), replace labelled values by their
 #'   labels; if `FALSE`, keep the stored values.
-#' @param dates If `TRUE` (default), read dates, datetimes, times and SPSS
-#'   durations as `Date`, `POSIXct`, [hms::hms()] and `difftime`; if `FALSE`,
-#'   keep the numbers the file stores.
+#' @param convert_dates If `TRUE` (default), read dates, datetimes, times and
+#'   SPSS durations as `Date`, `POSIXct`, [hms::hms()] and `difftime`; if
+#'   `FALSE`, keep the numbers the file stores.
 #' @param empty_as_na If `TRUE` (default), read empty strings as `NA`, unless
 #'   they are replaced by a value label; if `FALSE`, keep them as `""`.
 #' @param user_na ***Only for SPSS files.*** If `TRUE`, keep user-defined missing
@@ -132,7 +132,7 @@ read_data <- function(
   skip = 0,
   n_max = NULL,
   value_labels = TRUE,
-  dates = TRUE,
+  convert_dates = TRUE,
   empty_as_na = TRUE,
   user_na = FALSE,
   missing_codes = FALSE,
@@ -148,7 +148,7 @@ read_data <- function(
     skip = skip,
     n_max = n_max,
     value_labels = value_labels,
-    dates = dates,
+    convert_dates = convert_dates,
     empty_as_na = empty_as_na,
     user_na = user_na,
     missing_codes = missing_codes,
@@ -266,7 +266,7 @@ read_impl <- function(
   skip = 0,
   n_max = NULL,
   value_labels = TRUE,
-  dates = TRUE,
+  convert_dates = TRUE,
   empty_as_na = TRUE,
   user_na = FALSE,
   missing_codes = FALSE,
@@ -289,7 +289,7 @@ read_impl <- function(
     check_whole_number(n_max, call = call)
   }
   check_bool(value_labels, call = call)
-  check_bool(dates, call = call)
+  check_bool(convert_dates, call = call)
   check_bool(empty_as_na, call = call)
   if (!is.null(threads)) {
     check_whole_number(threads, min = 1, call = call)
@@ -330,7 +330,7 @@ read_impl <- function(
       value_labels = value_labels,
       empty_as_na = empty_as_na,
       user_na = user_na,
-      dates = dates,
+      convert_dates = convert_dates,
       catalog_file = catalog_file,
       encoding = encoding,
       missing_codes = missing_codes

@@ -101,7 +101,7 @@ pub(crate) fn columns(
                     let new = || Arc::new(number_labels(labels));
                     Arc::clone(number_sets.entry(name).or_insert_with(new))
                 });
-                let kind = kind.filter(|_| !opts.times_as_numbers);
+                let kind = kind.filter(|_| opts.convert_dates);
                 number_column(i, column, endian, kind, labels)
             }
             ColumnType::Character => {

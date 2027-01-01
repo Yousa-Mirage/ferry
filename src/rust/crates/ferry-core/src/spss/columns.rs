@@ -60,7 +60,7 @@ pub(crate) fn columns(
                     &*number_sets.entry(i).or_insert_with(new)
                 });
                 let labels = labels.filter(|labels| labels.apply(|value| cell.is_null(value)));
-                let kind = variable.time_kind.filter(|_| !opts.times_as_numbers);
+                let kind = variable.time_kind.filter(|_| opts.convert_dates);
                 let tally = {
                     let diagnostics = metadata.diagnostics.clone();
                     let name = variable.name.clone();

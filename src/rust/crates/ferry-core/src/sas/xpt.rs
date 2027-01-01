@@ -479,7 +479,7 @@ fn output_column(i: usize, column: &XptColumn, opts: &ScanOptions) -> OutputColu
         });
     }
     let read = decode_xpt_numeric;
-    match time_kind(&column.format).filter(|_| !opts.times_as_numbers) {
+    match time_kind(&column.format).filter(|_| opts.convert_dates) {
         Some(kind) => {
             let diagnostics = opts.diagnostics.clone();
             let tally_name = column.name.clone();
@@ -659,9 +659,9 @@ mod tests {
         };
         // 21000.5 days since 1960: 30 June 2017 and half a day.
         let row = [0x44, 0x52, 0x08, 0x80, 0, 0, 0, 0];
-        let read = |times_as_numbers| {
+        let read = |convert_dates| {
             let opts = ScanOptions {
-                times_as_numbers,
+                convert_dates,
                 ..ScanOptions::default()
             };
             let decoder = RowDecoder::new(vec![output_column(0, &column, &opts)], 8);
@@ -671,8 +671,8 @@ mod tests {
             let kind = TimeKind::of_field(batch.schema().field(0));
             (kind, batch.column(0).as_primitive::<Float64Type>().value(0))
         };
-        assert_eq!(read(false), (Some(TimeKind::Date), 17_347.0));
-        assert_eq!(read(true), (None, 21_000.5));
+        assert_eq!(read(true), (Some(TimeKind::Date), 17_347.0));
+        assert_eq!(read(false), (None, 21_000.5));
     }
 
     #[test]
