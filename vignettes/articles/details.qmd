@@ -122,7 +122,7 @@ what follows a NUL byte, are left out.
   same name as the column's display format.
 - **Deleted rows:** rows that SAS marked as deleted are left out, as in SAS.
 
-## Which missing value was it?
+## Missing values
 
 The files can have several kinds of missing values, which are all `NA` in R.
 With `missing_codes`, a column `<name>_missing` tells them apart:
