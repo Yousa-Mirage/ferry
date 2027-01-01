@@ -13,7 +13,7 @@ use crate::sas::constants::{
     DATE_FORMATS, DATETIME_FORMATS, SAS_EPOCH_OFFSET_DAYS, SECONDS_PER_DAY, TIME_FORMATS,
 };
 use crate::sas::types::{Column, ColumnType, Endian, Metadata};
-use crate::sas::value::{decode_missing_tag, decode_number, sas_offset_to_label};
+use crate::sas::value::{decode_double, decode_missing_tag, decode_number, sas_offset_to_label};
 use crate::sas::value_labels::catalog_format;
 use crate::text_utils::{trim_padded_c_string, trim_trailing_pad};
 use crate::times::{TimeKind, since_1970};
@@ -180,6 +180,9 @@ fn number_column(
             let new_tally =
                 move |diagnostics: BatchDiagnostics| DateTally::new(diagnostics, i, &tally_name);
             time_column(name, field, kind, new_tally, read)
+        }
+        (None, None) if column.length == 8 && endian == Endian::Little => {
+            OutputColumn::values::<Float64Type>(name, field, decode_double)
         }
         (None, None) => OutputColumn::values::<Float64Type>(name, field, read),
         (None, Some(labels)) => OutputColumn::labelled(name, field, labels, read),
