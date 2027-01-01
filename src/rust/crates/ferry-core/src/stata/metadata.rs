@@ -60,7 +60,7 @@ pub fn read_metadata<R: Read + Seek>(
         layout.file_is_xmlish,
         b"<formats>",
         b"</formats>",
-        metadata.encoding,
+        encoding::of_formats(metadata.encoding),
     )?;
     let value_label_names = read_string_table(
         reader,
