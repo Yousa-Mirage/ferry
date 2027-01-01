@@ -9,7 +9,11 @@ Authors@R:
       person(given = "Jon",
              family = "Rothbaum",
              role = c("ctb", "cph"),
-             comment = "Author of the 'polars-readstat-rs' Rust crate, which the parsers are derived from"))
+             comment = "Author of the 'polars-readstat-rs' Rust crate, which the parsers are derived from"),
+      person(given = "Kaiping",
+             family = "Yang",
+             role = "ctb",
+             email = "1260146556@qq.com"))
 Description: Reads 'SAS' ('.sas7bdat', '.xpt'), 'Stata' ('.dta') and 'SPSS'
     ('.sav', '.zsav', '.por') files into tibbles using a multi-threaded parser
     written in Rust. Can read some of the columns or a range of rows, applies
