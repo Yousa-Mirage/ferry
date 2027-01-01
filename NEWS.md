@@ -16,7 +16,8 @@
 
 - There is a warning if a SAS catalog is in an encoding that can't be decoded.
 
-- There is a warning if text ends in an incomplete character, which is dropped.
+- There is a warning if a text value ends in an incomplete character, which is
+  dropped.
 
 - There is a warning if a date has a part of a day, which is dropped.
 

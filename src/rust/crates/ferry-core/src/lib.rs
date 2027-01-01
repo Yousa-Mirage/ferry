@@ -202,8 +202,9 @@ pub struct ReadStatMetadata {
     pub row_count: Option<u64>,
     /// The dataset's label.
     pub file_label: Option<String>,
-    /// The character encoding the file's text was read in, if the file records
-    /// one or it was given.
+    /// The character encoding of the file's text: the one that was given, or
+    /// else the one the file is in, if that is known. For a SAS file it is the
+    /// one it records, even if the text had to be read in another.
     pub encoding: Option<String>,
     pub variables: Vec<VariableMetadata>,
 }
