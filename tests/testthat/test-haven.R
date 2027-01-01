@@ -73,7 +73,7 @@ test_that("user_na = TRUE keeps SPSS user-defined missing values like haven", {
     path <- fixture(file)
 
     expect_equal_data(
-      read_codes(path, user_na = TRUE),
+      without_data_warnings(read_codes(path, user_na = TRUE)),
       read_haven(path, user_na = TRUE)
     )
   }
@@ -84,7 +84,7 @@ test_that("user_na = TRUE with value labels returns kept missing values' labels 
     path <- fixture(file)
 
     expect_equal_data(
-      read_data(path, user_na = TRUE),
+      without_data_warnings(read_data(path, user_na = TRUE)),
       read_haven(path, value_labels = TRUE, user_na = TRUE)
     )
   }
