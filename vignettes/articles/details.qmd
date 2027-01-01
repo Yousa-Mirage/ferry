@@ -7,8 +7,7 @@ handles them with its default settings.
 
 This page is for when a result surprises you, or a file needs special care. It
 explains how `ferry` converts unusual dates, numbers, text and missing values,
-which encoding to choose for an old Stata file, and what the warnings and errors
-mean.
+which encodings you can choose, and what the warnings and errors mean.
 
 ## Dates and times
 
@@ -53,17 +52,62 @@ value, but R's integers can't hold it.
 - **NUL bytes:** text in R can't have them, so text ends at the first one. In
   SPSS files in UTF-8, only the NULs themselves are left out.
 
-## Encodings of old Stata files
+## Encodings
 
-Files from before Stata 14 don't say which encoding their text is in. `ferry`
-reads them as Windows-1252, which is right for most files from Western Windows
-systems. For others, set `encoding`:
+`ferry` reads text in the encoding that the file records. Some files don't record
+one: SAS transport files, which are read as UTF-8, and files from before Stata 14
+and old SPSS files, which are read as Windows-1252. That is right for most files
+from Western Windows systems. Others record a wrong one. If text comes out wrong,
+set `encoding`:
 
 - Files from e.g. a Chinese or Japanese system: `"GBK"`, `"Big5"`,
   `"Shift_JIS"`.
 - Files in which accented letters come out as pairs of odd characters:
   `"UTF-8"`. Some programs write it to old formats, such as
   `haven::write_dta(version = 13)`.
+- SAS transport files in which accented letters are missing or come out as
+  U+FFFD: `"windows-1252"`.
+
+It is used for all text of the file: data, names and labels. A SAS catalog that
+records its own encoding is still read in that one. SPSS portable files have no
+`encoding`.
+
+These are the encodings you can use. Upper and lower case are the same, and most
+other names of them also work, such as `"cp936"`, `"SJIS"` or `"latin2"`.
+
+| Text | `encoding` |
+|---|---|
+| Unicode | `"UTF-8"` |
+| Western European | `"windows-1252"`, `"latin1"`, `"ISO-8859-15"` |
+| Central European | `"windows-1250"`, `"ISO-8859-2"`, `"ISO-8859-16"` |
+| Nordic, Baltic, Celtic, Maltese | `"windows-1257"`, `"ISO-8859-3"`, `"ISO-8859-4"`, `"ISO-8859-10"`, `"ISO-8859-13"`, `"ISO-8859-14"` |
+| Cyrillic | `"windows-1251"`, `"KOI8-R"`, `"KOI8-U"`, `"ISO-8859-5"` |
+| Greek | `"windows-1253"`, `"ISO-8859-7"` |
+| Turkish | `"windows-1254"`, `"ISO-8859-9"` |
+| Hebrew | `"windows-1255"`, `"ISO-8859-8"` |
+| Arabic | `"windows-1256"`, `"ISO-8859-6"` |
+| Thai | `"windows-874"`, `"ISO-8859-11"` |
+| Vietnamese | `"windows-1258"` |
+| Simplified Chinese | `"GBK"`, `"GB18030"` |
+| Traditional Chinese | `"Big5"` |
+| Japanese | `"Shift_JIS"`, `"EUC-JP"` |
+| Korean | `"EUC-KR"` |
+| DOS | `"CP437"`, `"CP737"`, `"CP775"`, `"CP850"`, `"CP852"`, `"CP855"`, `"CP857"`, `"CP858"`, `"CP860"`, `"CP861"`, `"CP862"`, `"CP863"`, `"CP864"`, `"CP865"`, `"CP866"`, `"CP869"` |
+| Classic Mac OS | `"macintosh"`, `"x-mac-cyrillic"`, `"MACCENTRALEUROPE"`, `"MACCROATIAN"`, `"MACGREEK"`, `"MACICELAND"`, `"MACROMANIA"`, `"MACTURKISH"` |
+
+### Getting the bytes of a text
+
+In `"latin1"`, each byte is a character, so no text is invalid. If you need the
+bytes that a file has, such as to compare them, read it in `"latin1"` and convert
+the text back:
+
+```r
+df <- read_sas("data.sas7bdat", encoding = "latin1", empty_as_na = FALSE)
+iconv(df$name, "UTF-8", "latin1", toRaw = TRUE)
+```
+
+Only the spaces that fill up strings in SAS and SPSS files, and what follows a NUL
+byte, are left out.
 
 ## SAS files
 

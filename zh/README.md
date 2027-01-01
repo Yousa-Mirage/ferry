@@ -228,7 +228,10 @@ read_dta("survey.dta", missing_codes = TRUE)
 ```
 
 Stata 14 之前的文件不记录文本编码，默认与 `haven` 一样按 Windows-1252
-读取。如果文件来自其他环境，例如中文系统，可以用 `encoding` 指定编码：
+读取。如果文件来自其他环境，例如中文系统，或者 SAS、SPSS
+文件记录的编码有误，可以用
+[`encoding`](https://ferry.yousa-mirage.com/zh/articles/details.html#encodings)
+指定编码：
 
 ``` r
 read_dta("old_chinese.dta", encoding = "GBK")

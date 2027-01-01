@@ -158,7 +158,7 @@ Or read them as `NA` and add a column `<name>_missing` with the code of each mis
 read_dta("survey.dta", missing_codes = TRUE)
 ```
 
-For Stata, files from before Stata 14 don't record their text encoding and are read as Windows-1252 by default, the same as in `haven`. For files written elsewhere, e.g. on a Chinese system, you can specify it with `encoding`.
+Files from before Stata 14 don't record their text encoding and are read as Windows-1252 by default, the same as in `haven`. For files written elsewhere, e.g. on a Chinese system, or SAS and SPSS files that record a wrong one, you can specify it with [`encoding`](https://ferry.yousa-mirage.com/articles/details.html#encodings).
 
 ```r
 read_dta("old_chinese.dta", encoding = "GBK")

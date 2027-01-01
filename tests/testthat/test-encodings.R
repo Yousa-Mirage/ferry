@@ -466,6 +466,35 @@ test_that("there is no warning about the encoding that a file records if `encodi
   }
 })
 
+test_that("`encoding` can be each of those in the article", {
+  articles <- file.path(
+    test_path("../.."),
+    c("vignettes/articles/details.qmd", "zh/articles/details.qmd")
+  )
+  skip_if_not(
+    all(file.exists(articles)),
+    "the articles are only in the source tree"
+  )
+  listed <- lapply(articles, function(article) {
+    lines <- readLines(article, encoding = "UTF-8")
+    start <- grep("\\| `encoding` \\|$", lines)
+    end <- start + match("", lines[-seq_len(start)])
+    rows <- lines[start:end]
+    unlist(regmatches(rows, gregexpr('(?<=`")[^"]+', rows, perl = TRUE)))
+  })
+  expect_gt(length(listed[[1]]), 50)
+  expect_identical(listed[[1]], listed[[2]])
+
+  path <- local_encoded(list(charToRaw("text")), "dta")
+  for (encoding in listed[[1]]) {
+    expect_equal_data(
+      read_codes(path, encoding = encoding),
+      data.frame(x = "text"),
+      label = encoding
+    )
+  }
+})
+
 test_that("the letters of KOI8-U are read like haven", {
   # Its other characters differ: in Windows and on the web, two are letters of
   # Belarusian.
