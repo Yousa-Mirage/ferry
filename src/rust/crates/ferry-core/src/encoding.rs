@@ -13,31 +13,22 @@ pub struct TextEncoding(Kind);
 enum Kind {
     /// One of the web's.
     Web(&'static Encoding),
-    /// ISO-8859-1 with its control characters: the web takes it for
-    /// Windows-1252.
-    Latin1,
-    /// Another ISO encoding that the web takes for one of Windows, which has
-    /// characters for the control characters 0x80 to 0x9F, and is the same otherwise.
-    Iso {
-        windows: &'static Encoding,
-        name: &'static str,
-    },
+    /// One the web doesn't have, or takes for another.
     CodePage(&'static CodePage),
 }
 
 impl TextEncoding {
     pub const UTF_8: Self = Self::web(encoding_rs::UTF_8);
     pub const WINDOWS_1252: Self = Self::web(encoding_rs::WINDOWS_1252);
-    pub(crate) const LATIN1: Self = Self(Kind::Latin1);
-    pub(crate) const ISO_8859_9: Self = Self::iso(encoding_rs::WINDOWS_1254, "ISO-8859-9");
-    pub(crate) const ISO_8859_11: Self = Self::iso(encoding_rs::WINDOWS_874, "ISO-8859-11");
 
     pub(crate) const fn web(encoding: &'static Encoding) -> Self {
         Self(Kind::Web(encoding))
     }
 
-    const fn iso(windows: &'static Encoding, name: &'static str) -> Self {
-        Self(Kind::Iso { windows, name })
+    /// That of the code page for which `is_it`.
+    fn code_page(is_it: impl Fn(&CodePage) -> bool) -> Option<Self> {
+        let page = CODE_PAGES.iter().find(|page| is_it(page))?;
+        Some(Self(Kind::CodePage(page)))
     }
 
     /// The encoding of this name: one of the web's
@@ -46,48 +37,38 @@ impl TextEncoding {
     /// `windows-936`, or one of a Mac, by the names iconv has for them.
     pub fn for_label(label: &str) -> Option<Self> {
         let label = label.trim().to_ascii_uppercase();
-        // To the web, most of these are names of encodings of Windows.
-        match label.as_str() {
-            "ISO-8859-1" | "ISO8859-1" | "ISO88591" | "ISO_8859-1" | "ISO_8859-1:1987"
-            | "ISO-IR-100" | "LATIN1" | "L1" | "CSISOLATIN1" | "CP819" | "IBM819" => {
-                return Some(Self::LATIN1);
-            }
-            "ISO-8859-9" | "ISO8859-9" | "ISO88599" | "ISO_8859-9" | "ISO_8859-9:1989"
-            | "ISO-IR-148" | "LATIN5" | "L5" | "CSISOLATIN5" => return Some(Self::ISO_8859_9),
-            "ISO-8859-11" | "ISO8859-11" | "ISO885911" | "ISO_8859-11" => {
-                return Some(Self::ISO_8859_11);
-            }
-            "LATIN9" => return Some(Self::web(encoding_rs::ISO_8859_15)),
+        let label = match label.as_str() {
+            // To the web, these are names of encodings of Windows.
+            "ISO8859-1" | "ISO88591" | "ISO_8859-1" | "ISO_8859-1:1987" | "ISO-IR-100"
+            | "LATIN1" | "L1" | "CSISOLATIN1" | "CP819" | "IBM819" => "ISO-8859-1",
+            "ISO8859-9" | "ISO88599" | "ISO_8859-9" | "ISO_8859-9:1989" | "ISO-IR-148"
+            | "LATIN5" | "L5" | "CSISOLATIN5" => "ISO-8859-9",
+            "ISO8859-11" | "ISO885911" | "ISO_8859-11" => "ISO-8859-11",
+            // The web doesn't have these names.
+            "LATIN9" => "ISO-8859-15",
+            "MACROMAN" => "MACINTOSH",
+            // The web's x-mac-cyrillic is the Ukrainian variant.
+            "MACCYRILLIC" | "MACUKRAINE" => "X-MAC-CYRILLIC",
             // No encoding of text, but a way to get at bytes in a browser.
             "X-USER-DEFINED" => return None,
-            _ => {}
-        }
-        if let Some(encoding) = Encoding::for_label_no_replacement(label.as_bytes()) {
-            return Some(Self::web(encoding));
-        }
-        match label.as_str() {
-            "MACROMAN" => return Some(Self::web(encoding_rs::MACINTOSH)),
-            // The web's x-mac-cyrillic is the Ukrainian variant.
-            "MACCYRILLIC" | "MACUKRAINE" => return Some(Self::web(encoding_rs::X_MAC_CYRILLIC)),
-            _ => {}
-        }
-        if let Some(page) = CODE_PAGES.iter().find(|page| page.name == label) {
-            return Some(Self(Kind::CodePage(page)));
-        }
-        let number = ["CP", "IBM", "WINDOWS", "MS"]
-            .iter()
-            .find_map(|prefix| label.strip_prefix(prefix))?;
-        Self::for_code_page(number.trim_start_matches('-').parse().ok()?)
+            label => label,
+        };
+        Self::code_page(|page| page.name == label)
+            .or_else(|| Encoding::for_label_no_replacement(label.as_bytes()).map(Self::web))
+            .or_else(|| {
+                let number = ["CP", "IBM", "WINDOWS", "MS"]
+                    .iter()
+                    .find_map(|prefix| label.strip_prefix(prefix))?;
+                Self::for_code_page(number.trim_start_matches('-').parse().ok()?)
+            })
     }
 
     /// The encoding of the code page that has this number on Windows.
     pub(crate) fn for_code_page(number: i32) -> Option<Self> {
-        if let Some(page) = CODE_PAGES.iter().find(|page| page.number == number) {
-            return Some(Self(Kind::CodePage(page)));
+        if let Some(encoding) = Self::code_page(|page| page.number == number) {
+            return Some(encoding);
         }
         let encoding = match number {
-            28591 => return Some(Self::LATIN1),
-            28599 => return Some(Self::ISO_8859_9),
             708 | 28596 => encoding_rs::ISO_8859_6,
             866 => encoding_rs::IBM866,
             874 => encoding_rs::WINDOWS_874,
@@ -130,8 +111,6 @@ impl TextEncoding {
     pub fn name(self) -> &'static str {
         match self.0 {
             Kind::Web(encoding) => encoding.name(),
-            Kind::Latin1 => "ISO-8859-1",
-            Kind::Iso { name, .. } => name,
             Kind::CodePage(page) => page.name,
         }
     }
@@ -141,7 +120,7 @@ impl TextEncoding {
     pub fn is_ascii_compatible(self) -> bool {
         match self.0 {
             Kind::Web(encoding) => encoding.is_ascii_compatible(),
-            Kind::Latin1 | Kind::Iso { .. } | Kind::CodePage(_) => true,
+            Kind::CodePage(_) => true,
         }
     }
 
@@ -162,23 +141,6 @@ impl TextEncoding {
     pub(crate) fn decode_into(self, bytes: &[u8], out: &mut String) -> TextFlaws {
         match self.0 {
             Kind::Web(encoding) => decode_web(bytes, encoding, out),
-            Kind::Latin1 => {
-                // Each byte is the code point U+0000..U+00FF.
-                out.extend(bytes.iter().map(|&byte| char::from(byte)));
-                TextFlaws::default()
-            }
-            Kind::Iso { windows, .. } => {
-                let is_control = |byte: &u8| (0x80..0xA0).contains(byte);
-                let mut flaws = TextFlaws::default();
-                for part in bytes.chunk_by(|a, b| is_control(a) == is_control(b)) {
-                    if is_control(&part[0]) {
-                        out.extend(part.iter().map(|&byte| char::from(byte)));
-                    } else {
-                        flaws.add(decode_web(part, windows, out));
-                    }
-                }
-                flaws
-            }
             Kind::CodePage(page) => {
                 let mut invalid = false;
                 out.extend(bytes.iter().map(|&byte| {
