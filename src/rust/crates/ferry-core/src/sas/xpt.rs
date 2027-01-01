@@ -479,7 +479,7 @@ fn output_column(i: usize, column: &XptColumn, opts: &ScanOptions) -> OutputColu
         });
     }
     let read = decode_xpt_numeric;
-    match time_kind(&column.format) {
+    match time_kind(&column.format).filter(|_| !opts.times_as_numbers) {
         Some(kind) => OutputColumn::times(name, field, kind, move |b| {
             read(b).map(|value| sas_time(kind, value))
         }),
@@ -636,6 +636,39 @@ mod tests {
                 assert_eq!(decode_xpt_numeric(short), decode_xpt_numeric(padded));
             }
         }
+    }
+
+    #[test]
+    fn dates_are_read_as_stored_numbers_if_asked() {
+        use crate::output::RowDecoder;
+        use crate::times::TimeKind;
+        use arrow_array::cast::AsArray;
+        use arrow_array::types::Float64Type;
+
+        let column = XptColumn {
+            name: "d".to_string(),
+            label: String::new(),
+            format: "DATE9.".to_string(),
+            col_type: XptColumnType::Numeric,
+            storage_width: 8,
+            row_offset: 0,
+        };
+        // 21000.5 days since 1960: 1 July 2017 and half a day.
+        let row = [0x44, 0x52, 0x08, 0x80, 0, 0, 0, 0];
+        let read = |times_as_numbers| {
+            let opts = ScanOptions {
+                times_as_numbers,
+                ..ScanOptions::default()
+            };
+            let decoder = RowDecoder::new(vec![output_column(0, &column, &opts)], 8);
+            let mut batch = decoder.reporting_batch(1, None);
+            batch.push(&row);
+            let batch = batch.finish().unwrap();
+            let kind = TimeKind::of_field(batch.schema().field(0));
+            (kind, batch.column(0).as_primitive::<Float64Type>().value(0))
+        };
+        assert_eq!(read(false), (Some(TimeKind::Date), 17_347.0));
+        assert_eq!(read(true), (None, 21_000.5));
     }
 
     #[test]

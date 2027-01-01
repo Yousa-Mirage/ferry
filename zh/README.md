@@ -256,7 +256,7 @@ read_dta("old_chinese.dta", encoding = "GBK")
 | 左对齐的 Stata 日期格式（`%-td`、`%-tc`） | 数值 | 日期 |
 | SAS 的 `MINGUO` 格式（民国纪年日期） | 天数 | 日期 |
 | SAS 传输格式 v5 文件末尾的空行 | 丢弃 | 保留，除非它们可能是填充 |
-| 带有小数部分的日期 | 保留小数 | 只保留整天 |
+| 带有小数部分的日期 | 保留小数 | 只保留整天，或用 `dates = FALSE` 读取存储的数字 |
 | SPSS 的 `DTIME` 时长 | `hms` | `difftime` |
 | Stata 格式 102 和 103 | 报错 | 可以读取 |
 | 没有变量的 SAS 文件 | 报错 | 空的 tibble |
