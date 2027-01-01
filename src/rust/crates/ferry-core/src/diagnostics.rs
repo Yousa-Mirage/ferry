@@ -19,8 +19,10 @@ pub enum WarningKind {
     /// The encoding the file says its text is in can't be decoded, so it was
     /// decoded as `decoded_as` instead. A SAS file has the `code` of one of
     /// SAS's encodings, `name` (`None` if it isn't the code of any), an SPSS
-    /// file either a `name` or a code page, `code`.
+    /// file either a `name` or a code page, `code`. The file can also be the SAS
+    /// catalog of the one that is read.
     UnsupportedEncoding {
+        in_catalog: bool,
         code: Option<i32>,
         name: Option<String>,
         decoded_as: &'static str,
@@ -107,11 +109,15 @@ impl WarningKind {
                 vec![("column", (column + 1).to_string()), ("name", name.clone())]
             }
             Self::UnsupportedEncoding {
+                in_catalog,
                 code,
                 name,
                 decoded_as,
             } => {
                 let mut details = Vec::new();
+                if *in_catalog {
+                    details.push(("in_catalog", "true".to_string()));
+                }
                 if let Some(code) = code {
                     details.push(("code", code.to_string()));
                 }

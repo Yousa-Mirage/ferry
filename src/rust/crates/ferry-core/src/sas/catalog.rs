@@ -455,7 +455,13 @@ pub(crate) fn read_catalog(
     let align1 = pad1;
     let encoding = match hdr[70] {
         0 => data_encoding,
-        encoding_byte => encoding::encoding(encoding_byte),
+        encoding_byte => {
+            let unsupported = encoding::unsupported_encoding(encoding_byte, true);
+            if let (Some(diagnostics), Some(kind)) = (diagnostics, unsupported) {
+                diagnostics.add(kind, 1);
+            }
+            encoding::encoding(encoding_byte)
+        }
     };
 
     // Header size at offset 196 + align1
