@@ -456,11 +456,11 @@ pub(crate) fn read_catalog(
     let encoding = match hdr[70] {
         0 => data_encoding,
         encoding_byte => {
-            let unsupported = encoding::unsupported_encoding(encoding_byte, true);
+            let (encoding, unsupported) = encoding::find_encoding(encoding_byte, true);
             if let (Some(diagnostics), Some(kind)) = (diagnostics, unsupported) {
                 diagnostics.add(kind, 1);
             }
-            encoding::encoding(encoding_byte)
+            encoding
         }
     };
 

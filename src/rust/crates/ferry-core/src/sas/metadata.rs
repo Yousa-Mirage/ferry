@@ -330,13 +330,15 @@ impl MetadataBuilder {
     /// `given` if there is one.
     fn new(encoding_byte: u8, given: Option<TextEncoding>) -> Self {
         let opened = crate::Diagnostics::new();
-        if given.is_none()
-            && let Some(kind) = encoding::unsupported_encoding(encoding_byte, false)
-        {
+        let (encoding, unsupported) = match given {
+            Some(encoding) => (encoding, None),
+            None => encoding::find_encoding(encoding_byte, false),
+        };
+        if let Some(kind) = unsupported {
             opened.add(kind, 1);
         }
         Self {
-            encoding: given.unwrap_or_else(|| encoding::encoding(encoding_byte)),
+            encoding,
             encoding_name: given.map_or_else(
                 || encoding::encoding_name(encoding_byte),
                 TextEncoding::name,

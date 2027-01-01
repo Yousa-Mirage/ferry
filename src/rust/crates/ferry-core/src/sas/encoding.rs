@@ -94,53 +94,39 @@ fn sas_encoding_name(encoding_byte: u8) -> Option<&'static str> {
     Some(name)
 }
 
-/// The encoding to decode the text of a SAS file as, whose header has
-/// `encoding_byte`, and whether that is the one it's in.
-fn encoding_or_substitute(encoding_byte: u8) -> (TextEncoding, bool) {
-    let Some(name) = sas_encoding_name(encoding_byte) else {
-        return (TextEncoding::WINDOWS_1252, false);
-    };
-    if let Some(encoding) = TextEncoding::for_label(name) {
-        return (encoding, true);
+/// The encoding of the text of a SAS file, or a catalog, whose header has
+/// `encoding_byte`: the closest one if its own can't be decoded, with a warning,
+/// or Windows-1252 if it isn't a SAS encoding.
+pub fn find_encoding(encoding_byte: u8, in_catalog: bool) -> (TextEncoding, Option<WarningKind>) {
+    let name = sas_encoding_name(encoding_byte);
+    if let Some(encoding) = name.and_then(TextEncoding::for_label) {
+        return (encoding, None);
     }
-    let closest = match name {
-        "EUC-TW" => encoding_rs::BIG5,
-        "CP1381" | "ISO-2022-CN" | "ISO-2022-CN-EXT" => encoding_rs::GB18030,
-        "CP942" | "SHIFT_JISX0213" => encoding_rs::SHIFT_JIS,
-        "ISO-2022-KR" => encoding_rs::EUC_KR,
-        "MACARABIC" | "MACHEBREW" | "MACTHAI" => encoding_rs::MACINTOSH,
+    let closest = TextEncoding::web(match name {
+        Some("EUC-TW") => encoding_rs::BIG5,
+        Some("CP1381" | "ISO-2022-CN" | "ISO-2022-CN-EXT") => encoding_rs::GB18030,
+        Some("CP942" | "SHIFT_JISX0213") => encoding_rs::SHIFT_JIS,
+        Some("ISO-2022-KR") => encoding_rs::EUC_KR,
+        Some("MACARABIC" | "MACHEBREW" | "MACTHAI") => encoding_rs::MACINTOSH,
         _ => encoding_rs::WINDOWS_1252,
-    };
-    (TextEncoding::web(closest), false)
-}
-
-/// The encoding to decode the text of a SAS file as, whose header has
-/// `encoding_byte`: the closest one if its own can't be decoded.
-pub fn encoding(encoding_byte: u8) -> TextEncoding {
-    encoding_or_substitute(encoding_byte).0
-}
-
-/// The warning for a file, or a catalog, in the SAS encoding `encoding_byte`, if
-/// its text can't be decoded as that encoding: the byte isn't a SAS encoding, or
-/// `encoding` substitutes another for it.
-pub(crate) fn unsupported_encoding(encoding_byte: u8, in_catalog: bool) -> Option<WarningKind> {
-    let (encoding, exact) = encoding_or_substitute(encoding_byte);
-    (!exact).then(|| WarningKind::UnsupportedEncoding {
+    });
+    let warning = WarningKind::UnsupportedEncoding {
         in_catalog,
         code: Some(encoding_byte.into()),
-        name: sas_encoding_name(encoding_byte).map(String::from),
-        decoded_as: encoding.name(),
-    })
+        name: name.map(String::from),
+        decoded_as: closest.name(),
+    };
+    (closest, Some(warning))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{TextEncoding, WarningKind, encoding, sas_encoding_name, unsupported_encoding};
+    use super::{TextEncoding, WarningKind, find_encoding, sas_encoding_name};
 
     #[test]
     fn only_these_sas_encodings_are_decoded_as_another() {
         let substituted = (0..=u8::MAX).filter(|&byte| {
-            sas_encoding_name(byte).is_some() && unsupported_encoding(byte, false).is_some()
+            sas_encoding_name(byte).is_some() && find_encoding(byte, false).1.is_some()
         });
         let names: Vec<_> = substituted.filter_map(sas_encoding_name).collect();
         assert_eq!(
@@ -167,7 +153,7 @@ mod tests {
     #[test]
     fn a_substituted_sas_encoding_is_warned_about_with_what_it_was_decoded_as() {
         assert_eq!(
-            unsupported_encoding(70, false),
+            find_encoding(70, false).1,
             Some(WarningKind::UnsupportedEncoding {
                 in_catalog: false,
                 code: Some(70),
@@ -179,9 +165,10 @@ mod tests {
 
     #[test]
     fn an_unknown_sas_encoding_is_warned_about_and_decoded_as_windows_1252() {
-        assert_eq!(encoding(99), TextEncoding::WINDOWS_1252);
+        let (encoding, warning) = find_encoding(99, false);
+        assert_eq!(encoding, TextEncoding::WINDOWS_1252);
         assert_eq!(
-            unsupported_encoding(99, false),
+            warning,
             Some(WarningKind::UnsupportedEncoding {
                 in_catalog: false,
                 code: Some(99),
