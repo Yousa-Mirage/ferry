@@ -326,6 +326,21 @@ test_that("`encoding` goes before the one that a file records, like in haven", {
   }
 })
 
+test_that("compressed SPSS files are read in `encoding`, like in haven", {
+  text <- c("\u5317\u4eac", "caf\u00e9", "text", strrep("\u6771\u4eac", 50))
+  df <- data.frame(x = text, number = 1:4 + 0)
+  for (compress in c("byte", "zsav")) {
+    path <- withr::local_tempfile(fileext = ".sav")
+    haven::write_sav(df, path, compress = compress)
+    # A name as long as "UTF-8", which its text is in: a .zsav file records the
+    # places of its blocks.
+    set_sav_encoding(path, "CP850")
+
+    expect_read_like_haven(path, compress, encoding = "UTF-8")
+    expect_equal_data(read_codes(path, encoding = "UTF-8"), df)
+  }
+})
+
 test_that("SAS transport files are read in `encoding`", {
   # haven takes their text for UTF-8.
   texts <- list(
@@ -395,6 +410,20 @@ test_that("the label of a SAS transport file is read in `encoding`", {
   expect_identical(read_metadata(path, encoding = "latin1")$label, "caf\u00e9")
 })
 
+test_that("the long labels of a SAS transport file are read in `encoding`", {
+  # Labels of more than 40 characters are in a record of their own.
+  path <- withr::local_tempfile(fileext = ".xpt")
+  label <- strrep("l", 60)
+  df <- data.frame(x = with_label(1, paste0(label, "QQQQ")))
+  haven::write_xpt(df, path, version = 8, name = "data")
+  patch_file(path, "QQQQ", charToRaw("caf\xe9"))
+
+  expect_identical(
+    read_metadata(path, encoding = "latin1")$variables$label,
+    paste0(label, "caf\u00e9")
+  )
+})
+
 test_that("a column of a SAS file can be selected by its name in `encoding`", {
   path <- withr::local_tempfile(fileext = ".sas7bdat")
   suppressWarnings(haven::write_sas(data.frame(a = 1, QQQQ = 2), path))
@@ -432,6 +461,41 @@ test_that("an SPSS file that doesn't record its encoding is read in `encoding`, 
     haven_variables(path, encoding = "GBK")
   )
   expect_identical(read_metadata(path, encoding = "GBK")$encoding, "GBK")
+})
+
+test_that("missing values and labels of SPSS strings are read in `encoding`, like in haven", {
+  path <- withr::local_tempfile(fileext = ".sav")
+  long <- strrep("z", 20)
+  df <- data.frame(
+    short = haven::labelled_spss(
+      c("QRST", "b", "c"),
+      labels = c(QRST = "b"),
+      na_values = "QRST"
+    ),
+    long = haven::labelled(c("QRST", long, "b"), c(QRST = long, k = "QRST"))
+  )
+  haven::write_sav(df, path, compress = "none")
+  patch_file(path, "QRST", charToRaw("caf\xe9"))
+
+  expect_read_like_haven(path, "user_na = FALSE", encoding = "latin1")
+  expect_read_like_haven(
+    path,
+    "user_na = TRUE",
+    encoding = "latin1",
+    user_na = TRUE
+  )
+  expect_equal(
+    read_metadata(path, encoding = "latin1")$value_labels,
+    haven_value_labels(path, encoding = "latin1")
+  )
+  expect_equal_data(
+    read_sav(path, encoding = "latin1", missing_codes = TRUE),
+    data.frame(
+      short = c(NA, "caf\u00e9", "c"),
+      short_missing = c("caf\u00e9", NA, NA),
+      long = c("k", "caf\u00e9", "b")
+    )
+  )
 })
 
 test_that("a SAS catalog is read in `encoding` if it doesn't record its own", {
@@ -507,6 +571,18 @@ test_that("the letters of KOI8-U are read like haven", {
     read_codes(path, encoding = "KOI8-U"),
     data.frame(x = text)
   )
+})
+
+test_that("the other names of ISO encodings don't mean those of Windows", {
+  # Bytes that are other characters, or none, in the encodings of Windows.
+  path <- local_encoded(list(as.raw(c(0x61, 0x80, 0x91))), "dta")
+  for (name in c("CP28591", "CP28599", "ISO885911", "ISO_8859-11")) {
+    expect_equal_data(
+      read_codes(path, encoding = name),
+      data.frame(x = "a\u0080\u0091"),
+      label = name
+    )
+  }
 })
 
 test_that("the percent sign of CP864 is the Arabic one, like in haven", {
