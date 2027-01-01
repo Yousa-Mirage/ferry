@@ -4,7 +4,7 @@
   ISO-8859-11 are read as in haven.
 
 - `convert_dates = FALSE` reads dates, datetimes and times as the numbers the
-  file stores.
+  file stores (#2, @kaipingyang).
 
 - There is a warning if a date has a part of a day, which is dropped.
 
