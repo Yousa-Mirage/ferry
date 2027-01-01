@@ -21,6 +21,17 @@ mean.
   `ferry` leaves them out, as Stata's `cofC()` does, so you get the clock time.
 - **Stata `%tw`, `%tm`, `%tq`, `%th` and `%ty`:** weeks, months, quarters,
   half-years and years become the `Date` of their first day.
+- **Parts of a day:** a date is a whole day in `ferry`, even if the file stores
+  a part of a day with it.
+
+If you need the exact values, `dates = FALSE` reads all of these as the numbers
+in the file. They are in its own unit and from its own epoch:
+
+| | Dates | Datetimes | Times |
+|---|---|---|---|
+| SAS | days since 1960-01-01 | seconds since 1960-01-01 | seconds |
+| Stata | days, weeks, months, etc. since 1960-01-01 (`%ty`: the year) | milliseconds since 1960-01-01 | |
+| SPSS | seconds since 1582-10-14 | seconds since 1582-10-14 | seconds |
 
 ## Numbers
 

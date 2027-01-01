@@ -1,13 +1,10 @@
-# ferry (development version)
-
-- `dates = FALSE` reads dates, datetimes and times as the numbers the file
-  stores, instead of as `Date`, `POSIXct` and `hms`. This keeps what these
-  types lose, such as the fraction of a day of a SAS date.
-
 # ferry 0.1.2
 
 - Control characters in SAS and SPSS files in ISO-8859-1, ISO-8859-9 or
   ISO-8859-11 are read as in haven.
+
+- `dates = FALSE` reads dates, datetimes and times as the numbers the file
+  stores.
 
 # ferry 0.1.1
 

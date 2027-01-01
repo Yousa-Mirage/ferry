@@ -653,7 +653,7 @@ mod tests {
             storage_width: 8,
             row_offset: 0,
         };
-        // 21000.5 days since 1960: 1 July 2017 and half a day.
+        // 21000.5 days since 1960: 30 June 2017 and half a day.
         let row = [0x44, 0x52, 0x08, 0x80, 0, 0, 0, 0];
         let read = |times_as_numbers| {
             let opts = ScanOptions {
