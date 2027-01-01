@@ -17,7 +17,3 @@ pub fn of_formats(encoding: TextEncoding) -> TextEncoding {
         TextEncoding::UTF_8
     }
 }
-
-pub fn decode_string(bytes: &[u8], encoding: TextEncoding) -> String {
-    crate::text_utils::decode_field(bytes, encoding)
-}

@@ -5,6 +5,7 @@ use crate::stata::error::{Error, Result};
 use crate::stata::io::{read_tag, read_u16_endian, read_u32_endian, read_u64_endian};
 use crate::stata::types::{Endian, Header, Metadata, NumericType, ValueLabels, VarType, Variable};
 use crate::stata::value::{MissingRules, offset_to_stata_label, read_i32_tagged};
+use crate::text_utils::decode_field;
 use crate::variables::{Code, VariableMetadata};
 use byteorder::ReadBytesExt;
 use std::collections::HashMap;
@@ -254,7 +255,7 @@ fn read_label_past_timestamp<R: Read>(
     if label_len > 0 {
         let mut buf = vec![0u8; label_len];
         reader.read_exact(&mut buf)?;
-        let label = read_string(&buf, metadata.encoding);
+        let label = decode_field(&buf, metadata.encoding);
         if !label.is_empty() {
             metadata.data_label = Some(label);
         }
@@ -334,7 +335,7 @@ fn read_string_table<R: Read>(
     for i in 0..nvar {
         let start = i * entry_len;
         let end = start + entry_len;
-        out.push(read_string(&buf[start..end], encoding));
+        out.push(decode_field(&buf[start..end], encoding));
     }
     Ok(out)
 }
@@ -383,11 +384,6 @@ fn typecode_to_vartype(typecode: u16, layout: &Layout) -> Result<(VarType, u16)>
             }
         }
     }
-}
-
-fn read_string(bytes: &[u8], encoding: TextEncoding) -> String {
-    let len = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
-    encoding::decode_string(&bytes[..len], encoding)
 }
 
 /// The `len` bytes between the tags `start` and `end`.
@@ -466,7 +462,7 @@ fn read_value_label_set<R: Read + Seek>(
         read_u32_endian(reader, endian)? as usize
     };
     let name = read_bytes(reader, layout.value_label_table_labname_len)?;
-    let name = read_string(&name, encoding);
+    let name = decode_field(&name, encoding);
     // Unlike `seek()`, this keeps what a `BufReader` has read ahead.
     reader.seek_relative(layout.value_label_table_padding_len as i64)?;
     let table = read_bytes(reader, len)?;
@@ -491,7 +487,7 @@ fn old_value_labels(table: &[u8], endian: Endian, encoding: TextEncoding) -> Val
         Endian::Big => i16::from_be_bytes(value),
     });
     let texts = texts.as_chunks::<8>().0;
-    let texts = texts.iter().map(|text| read_string(text, encoding));
+    let texts = texts.iter().map(|text| decode_field(text, encoding));
     values.map(i32::from).zip(texts).collect()
 }
 
@@ -521,7 +517,7 @@ fn value_labels(table: &[u8], endian: Endian, encoding: TextEncoding) -> Option<
         .zip(values)
         .map(|(start, value)| {
             let label = text.get(length(start)?..).filter(|text| !text.is_empty())?;
-            Some((int(value), read_string(label, encoding)))
+            Some((int(value), decode_field(label, encoding)))
         })
         .collect()
 }

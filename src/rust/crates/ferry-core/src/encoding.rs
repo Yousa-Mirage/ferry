@@ -69,40 +69,25 @@ impl TextEncoding {
             return Some(encoding);
         }
         let encoding = match number {
-            708 | 28596 => encoding_rs::ISO_8859_6,
+            708 => encoding_rs::ISO_8859_6,
             866 => encoding_rs::IBM866,
-            874 => encoding_rs::WINDOWS_874,
             932 => encoding_rs::SHIFT_JIS,
             936 | 51936 => encoding_rs::GBK,
             949 | 51949 => encoding_rs::EUC_KR,
             950 => encoding_rs::BIG5,
             1200 => encoding_rs::UTF_16LE,
             1201 => encoding_rs::UTF_16BE,
-            1250 => encoding_rs::WINDOWS_1250,
-            1251 => encoding_rs::WINDOWS_1251,
-            1252 | 20127 => encoding_rs::WINDOWS_1252,
-            1253 => encoding_rs::WINDOWS_1253,
-            1254 => encoding_rs::WINDOWS_1254,
-            1255 => encoding_rs::WINDOWS_1255,
-            1256 => encoding_rs::WINDOWS_1256,
-            1257 => encoding_rs::WINDOWS_1257,
-            1258 => encoding_rs::WINDOWS_1258,
             10000 => encoding_rs::MACINTOSH,
             10007 | 10017 => encoding_rs::X_MAC_CYRILLIC,
+            20127 => encoding_rs::WINDOWS_1252,
             20866 => encoding_rs::KOI8_R,
             20932 | 51932 => encoding_rs::EUC_JP,
             21866 => encoding_rs::KOI8_U,
-            28592 => encoding_rs::ISO_8859_2,
-            28593 => encoding_rs::ISO_8859_3,
-            28594 => encoding_rs::ISO_8859_4,
-            28595 => encoding_rs::ISO_8859_5,
-            28597 => encoding_rs::ISO_8859_7,
-            28598 => encoding_rs::ISO_8859_8,
-            28603 => encoding_rs::ISO_8859_13,
-            28605 => encoding_rs::ISO_8859_15,
             50220..=50222 => encoding_rs::ISO_2022_JP,
             54936 => encoding_rs::GB18030,
             65001 => encoding_rs::UTF_8,
+            874 | 1250..=1258 => return Self::for_label(&format!("windows-{number}")),
+            28591..=28606 => return Self::for_label(&format!("iso-8859-{}", number - 28590)),
             _ => return None,
         };
         Some(Self::web(encoding))
@@ -187,5 +172,138 @@ fn decode_web(bytes: &[u8], encoding: &'static Encoding, out: &mut String) -> Te
         invalid,
         cut_off,
         ..TextFlaws::default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::TextEncoding;
+    use encoding_rs::{
+        BIG5, EUC_JP, EUC_KR, Encoding, GB18030, GBK, SHIFT_JIS, UTF_8, WINDOWS_1252,
+    };
+
+    fn decode(bytes: &[u8], encoding: &'static Encoding) -> String {
+        let mut text = String::new();
+        TextEncoding::web(encoding).decode_into(bytes, &mut text);
+        text
+    }
+
+    #[test]
+    fn a_code_page_is_known_by_its_number() {
+        let name = |number| TextEncoding::for_code_page(number).map(TextEncoding::name);
+        for (number, expected) in [
+            (437, "CP437"),
+            (874, "windows-874"),
+            (936, "GBK"),
+            (1250, "windows-1250"),
+            (1258, "windows-1258"),
+            (28591, "ISO-8859-1"),
+            (28592, "ISO-8859-2"),
+            (28599, "ISO-8859-9"),
+            (28605, "ISO-8859-15"),
+            (65001, "UTF-8"),
+        ] {
+            assert_eq!(name(number), Some(expected), "{number}");
+        }
+        // There is no ISO-8859-12.
+        for number in [-1, 0, 1249, 1259, 28590, 28602, 28607] {
+            assert_eq!(name(number), None, "{number}");
+        }
+    }
+
+    /// `text` encoded in `encoding`.
+    fn encoded(text: &str, encoding: &'static Encoding) -> Vec<u8> {
+        let (bytes, _, unmappable) = encoding.encode(text);
+        assert!(!unmappable, "{text:?} in {}", encoding.name());
+        bytes.into_owned()
+    }
+
+    const MULTI_BYTE: [&Encoding; 7] = [UTF_8, GBK, GB18030, BIG5, SHIFT_JIS, EUC_JP, EUC_KR];
+
+    /// A multi-byte character in each encoding: CJK text all of them have.
+    const CHAR: &str = "\u{4e2d}"; // 中
+
+    #[test]
+    fn whole_text_is_decoded() {
+        for encoding in MULTI_BYTE {
+            let text = format!("ab{CHAR}cd{CHAR}");
+            assert_eq!(
+                decode(&encoded(&text, encoding), encoding),
+                text,
+                "{}",
+                encoding.name()
+            );
+        }
+        assert_eq!(decode(b"D\xfcsseldorf", WINDOWS_1252), "D\u{fc}sseldorf");
+        assert_eq!(decode(b"", UTF_8), "");
+    }
+
+    #[test]
+    fn a_character_cut_off_at_the_end_is_dropped() {
+        for encoding in MULTI_BYTE {
+            let bytes = encoded(&format!("ab{CHAR}"), encoding);
+            for cut in 1..encoded(CHAR, encoding).len() {
+                let field = &bytes[..bytes.len() - cut];
+                assert_eq!(
+                    decode(field, encoding),
+                    "ab",
+                    "{} cut {cut}",
+                    encoding.name()
+                );
+            }
+        }
+        // The last byte of a 4-byte UTF-8 character cut off.
+        assert_eq!(decode(b"ab\xf0\x9f\x98", UTF_8), "ab");
+        // A GB18030 4-byte character cut off after 2 bytes.
+        let four = encoded("\u{20000}", GB18030);
+        assert_eq!(four.len(), 4);
+        assert_eq!(decode(&[b"ab", &four[..2]].concat(), GB18030), "ab");
+    }
+
+    #[test]
+    fn malformed_bytes_before_the_end_become_replacement_characters() {
+        assert_eq!(decode(b"ab\xffdef", UTF_8), "ab\u{fffd}def");
+        assert_eq!(decode(b"\xe4\xb8xyz", UTF_8), "\u{fffd}xyz");
+        // A lead byte followed by a byte that can't continue it.
+        let lead = encoded(CHAR, GBK)[0];
+        assert_eq!(decode(&[b'a', lead, 0x20, b'b'], GBK), "a\u{fffd} b");
+    }
+
+    #[test]
+    fn a_malformed_byte_at_the_end_that_starts_no_character_becomes_a_replacement_character() {
+        assert_eq!(decode(b"ab\xff", UTF_8), "ab\u{fffd}");
+        assert_eq!(decode(b"ab\x80", UTF_8), "ab\u{fffd}");
+    }
+
+    #[test]
+    fn a_bom_is_kept_as_text() {
+        assert_eq!(decode(b"\xef\xbb\xbfab", UTF_8), "\u{feff}ab");
+    }
+
+    /// Whether `bytes` had malformed sequences, and whether they end inside a
+    /// character, decoded as `encoding`.
+    fn flaws(bytes: &[u8], encoding: &'static Encoding) -> (bool, bool) {
+        let flaws = TextEncoding::web(encoding).decode_into(bytes, &mut String::new());
+        (flaws.invalid, flaws.cut_off)
+    }
+
+    #[test]
+    fn malformed_bytes_are_reported() {
+        assert_eq!(flaws(b"ab\xffdef", UTF_8), (true, false));
+        assert_eq!(flaws(b"ab\xff", UTF_8), (true, false));
+        assert_eq!(flaws(&[b'a', 0x81, 0x20, b'b'], GBK), (true, false));
+        assert_eq!(flaws(b"\xff\xe4\xb8", UTF_8), (true, true));
+    }
+
+    #[test]
+    fn a_cut_off_last_character_is_reported() {
+        for encoding in MULTI_BYTE {
+            let text = encoded(&format!("ab{CHAR}"), encoding);
+            let name = encoding.name();
+            assert_eq!(flaws(&text, encoding), (false, false), "{name}");
+            let cut_off = &text[..text.len() - 1];
+            assert_eq!(flaws(cut_off, encoding), (false, true), "{name}");
+        }
+        assert_eq!(flaws(b"D\xfcsseldorf", WINDOWS_1252), (false, false));
     }
 }

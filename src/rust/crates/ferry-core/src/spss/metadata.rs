@@ -1,5 +1,6 @@
 //! What the dictionary of an SPSS .sav file says about its variables.
 
+use crate::WarningKind;
 use crate::encoding::TextEncoding;
 use crate::source::capacity;
 use crate::spss::encoding::find_encoding;
@@ -21,17 +22,9 @@ pub fn read_metadata<R: Read + Seek>(
 ) -> Result<Metadata> {
     let records = read_records(reader, header.endian)?;
     let data_offset = reader.stream_position()?;
-    let names: Vec<_> = records
-        .of_subtype(Subtype::Encoding)
-        .map(|record| &record.data[..])
-        .collect();
-    let code_pages: Vec<_> = records
-        .of_subtype(Subtype::IntegerInfo)
-        .filter_map(|record| read_i32_from(&record.data, 7 * 4, header.endian).ok())
-        .collect();
     let (encoding, unsupported_encoding) = match encoding {
         Some(encoding) => (encoding, None),
-        None => find_encoding(&names, &code_pages),
+        None => recorded_encoding(&records, header.endian),
     };
 
     let mut variables = Vec::with_capacity(records.variables.len());
@@ -71,6 +64,19 @@ pub fn read_metadata<R: Read + Seek>(
         value_labels,
         diagnostics: None,
     })
+}
+
+/// The encoding that the file says its text is in: see [`find_encoding`].
+fn recorded_encoding(records: &Records, endian: Endian) -> (TextEncoding, Option<WarningKind>) {
+    let names: Vec<_> = records
+        .of_subtype(Subtype::Encoding)
+        .map(|record| &record.data[..])
+        .collect();
+    let code_pages: Vec<_> = records
+        .of_subtype(Subtype::IntegerInfo)
+        .filter_map(|record| read_i32_from(&record.data, 7 * 4, endian).ok())
+        .collect();
+    find_encoding(&names, &code_pages)
 }
 
 /// Adds what the extension records say about the variables.
