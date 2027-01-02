@@ -44,6 +44,14 @@ pub(crate) fn decode_number(endian: Endian, bytes: &[u8]) -> Option<f64> {
         .map(f64::from_bits)
 }
 
+/// [`decode_number`] for cells of 8 little-endian bytes, which most are: faster,
+/// as there is nothing to find out for each cell.
+#[inline]
+pub(crate) fn decode_double(bytes: &[u8]) -> Option<f64> {
+    let number = f64::from_le_bytes(*bytes.first_chunk()?);
+    (!number.is_nan()).then_some(number)
+}
+
 /// Which special missing value a cell is: 1 for `.A` to 26 for `.Z`, 27 for
 /// `._`. `None` for numbers and for `.`, the plain missing value.
 ///
@@ -79,6 +87,20 @@ mod tests {
         );
         assert_eq!(decode_number(Endian::Little, &f64::NAN.to_le_bytes()), None);
         assert_eq!(decode_number(Endian::Little, &[]), None);
+    }
+
+    #[test]
+    fn doubles_are_decoded_as_any_other_number() {
+        // -0, subnormal numbers and missing values with tags included.
+        let missing = f64::from_bits(0xffff_fe00_0000_0000);
+        for number in [0.0, -0.0, 1.5, -1e300, 5e-324, f64::MAX, f64::INFINITY] {
+            let decoded = decode_double(&number.to_le_bytes());
+            assert_eq!(decoded.map(f64::to_bits), Some(number.to_bits()));
+        }
+        for number in [f64::NAN, -f64::NAN, missing] {
+            assert_eq!(decode_double(&number.to_le_bytes()), None);
+        }
+        assert_eq!(decode_double(&[0; 7]), None);
     }
 
     #[test]

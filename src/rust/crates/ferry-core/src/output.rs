@@ -10,7 +10,7 @@ use crate::diagnostics::{DateTally, Diagnostics, TextFlaws, TextTally};
 use crate::distinct::DistinctTexts;
 use crate::encoding::TextEncoding;
 use crate::error::{ReadError, ReadResult};
-use crate::text_utils::up_to_nul;
+use crate::text_utils::{up_to_nul, valid_utf8};
 use crate::times::TimeKind;
 use crate::variables::label_field;
 use ahash::RandomState;
@@ -208,7 +208,7 @@ impl OutputColumn {
                     // Most columns have a few labels, much shorter in all than
                     // the 8 KB it would allocate by default.
                     texts: StringViewBuilder::with_capacity(0).with_fixed_block_size(512),
-                    last: None,
+                    recent: [None; RECENT_KEYS],
                     keys: Vec::with_capacity(rows),
                     nulls: NullBufferBuilder::new(rows),
                     buf: String::new(),
@@ -264,6 +264,16 @@ pub(crate) fn text_field(name: impl Into<String>) -> Field {
     Field::new_dictionary(name, DataType::UInt32, DataType::Utf8View, true)
 }
 
+const RECENT_KEYS: usize = 32;
+
+/// Where in [`Keyed::recent`] `key` is, if it is there. Its bits are mixed, as
+/// those of small whole numbers only differ in a few of the highest.
+#[inline]
+fn recent_slot(key: u64) -> usize {
+    const BITS: u32 = RECENT_KEYS.ilog2();
+    (key.wrapping_mul(0x9e37_79b9_7f4a_7c15) >> (u64::BITS - BITS)) as usize
+}
+
 struct Keyed<R, W> {
     field: Range<usize>,
     read: R,
@@ -271,8 +281,9 @@ struct Keyed<R, W> {
     /// Where in `texts` the text of each key so far is.
     codes: HashMap<u64, u32, RandomState>,
     texts: StringViewBuilder,
-    /// The row before's key and its code, as rows often repeat it.
-    last: Option<(u64, u32)>,
+    /// Keys seen lately and their codes, each at its [`recent_slot`]: most
+    /// columns have few keys, which are then found without `codes`.
+    recent: [Option<(u64, u32)>; RECENT_KEYS],
     keys: Vec<u32>,
     nulls: NullBufferBuilder,
     buf: String,
@@ -282,9 +293,11 @@ impl<R, W> Keyed<R, W>
 where
     W: Fn(u64, &mut String, &mut StringViewBuilder),
 {
+    #[inline]
     fn code(&mut self, key: u64) -> u32 {
-        if let Some((last, code)) = self.last
-            && last == key
+        let slot = recent_slot(key);
+        if let Some((recent, code)) = self.recent[slot]
+            && recent == key
         {
             return code;
         }
@@ -293,7 +306,7 @@ where
         if code == next {
             (self.write)(key, &mut self.buf, &mut self.texts);
         }
-        self.last = Some((key, code));
+        self.recent[slot] = Some((key, code));
         code
     }
 }
@@ -304,11 +317,16 @@ where
     W: Fn(u64, &mut String, &mut StringViewBuilder),
 {
     fn push(&mut self, rows: &[u8], row_len: usize) {
-        for row in rows.chunks_exact(row_len) {
-            let key = row.get(self.field.clone()).and_then(&mut self.read);
-            self.nulls.append(key.is_some());
-            let code = key.map_or(0, |key| self.code(key));
-            self.keys.push(code);
+        // As many rows at a time as a word has bits, for which are not null.
+        for rows in rows.chunks(64 * row_len) {
+            let mut valid = 0_u64;
+            for (i, row) in rows.chunks_exact(row_len).enumerate() {
+                let key = row.get(self.field.clone()).and_then(&mut self.read);
+                valid |= u64::from(key.is_some()) << i;
+                let code = key.map_or(0, |key| self.code(key));
+                self.keys.push(code);
+            }
+            self.nulls.append_word(valid, rows.len() / row_len);
         }
     }
 
@@ -683,7 +701,7 @@ impl TextDecoder {
     /// The text of `bytes` (see [`TextEncoding::decode_into`]).
     pub(crate) fn decode<'a>(&'a mut self, bytes: &'a [u8]) -> &'a str {
         if (self.encoding == TextEncoding::UTF_8 || self.encoding.is_ascii(bytes))
-            && let Ok(text) = std::str::from_utf8(bytes)
+            && let Some(text) = valid_utf8(bytes)
         {
             return text;
         }
@@ -749,6 +767,39 @@ mod tests {
             let found: Vec<&str> = column.values().as_string_view().iter().flatten().collect();
             assert_eq!(found, texts);
             assert_eq!(column.keys().iter().collect::<Vec<_>>(), keys);
+        }
+    }
+
+    #[test]
+    fn more_values_than_are_remembered_have_their_own_labels() {
+        let read = |cell: &[u8]| {
+            let value = f64::from_le_bytes(cell.try_into().ok()?);
+            (!value.is_nan()).then_some(value)
+        };
+        for n_labels in [2, RECENT_KEYS, 10 * RECENT_KEYS] {
+            let labels = (0..n_labels).map(|i| (i as f64, format!("label {i}")));
+            let column = OutputColumn::labelled("x", 0..8, Arc::new(labels.collect()), read);
+            let decoder = RowDecoder::new(vec![column], 8);
+            // In an order in which they push each other out, some missing.
+            let rows: Vec<Option<usize>> = (0..2000_usize)
+                .map(|i| (i % 7 != 3).then_some(i * i % n_labels))
+                .collect();
+            let bytes: Vec<u8> = rows
+                .iter()
+                .flat_map(|row| row.map_or(f64::NAN, |i| i as f64).to_le_bytes())
+                .collect();
+
+            let mut batch = decoder.batch(rows.len());
+            // Pieces of 100 rows, which aren't a multiple of 64.
+            for piece in bytes.chunks(8 * 100) {
+                batch.push(piece);
+            }
+            let batch = batch.finish().unwrap();
+            let column = batch.column(0).as_dictionary::<UInt32Type>();
+            let texts = column.downcast_dict::<StringViewArray>().unwrap();
+            let expected = rows.iter().map(|row| row.map(|i| format!("label {i}")));
+            let texts = texts.into_iter().map(|text| text.map(str::to_string));
+            assert!(texts.eq(expected), "{n_labels} labels");
         }
     }
 
